@@ -483,20 +483,12 @@ func blockTop(h *heights, line int, below bool, is func(b *block) bool) (float64
 func (d *DiffState) deletedTop(line int) float64 {
 	ed := &d.eds[1]
 	h := &ed.view.heights
-	n := d.shownLines(ed.view.text)
+	n := d.shownLines(ed.view.text, false)
 	for i, hk := range d.model.hunks {
 		if line < hk.A0 || line >= hk.A1 {
 			continue
 		}
-		// Where prepare put the block: above the change's first new line,
-		// or below the last line the diff shows.
-		at, below := hk.B0, false
-		if at >= n {
-			at, below = n-1, true
-		}
-		if at < 0 {
-			return 0
-		}
+		at, below := deletedAt(hk.B0, n)
 		// The line's top in the block by the tops prepare kept with it,
 		// which an edit since the last frame leaves as they were.
 		var blk block
