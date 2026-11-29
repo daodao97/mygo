@@ -462,7 +462,7 @@ func TestLayoutInputs(t *testing.T) {
 		"listRow rowIndex rowsOf focusGroup groupSelects segment activeDescendant nameFrom nameJoin labelledBy focusTo " +
 		"keyShortcuts accGrid accSet " +
 		"setPos setSize choosesItems search description invalid readOnly multiline describedBy errorMessage followX sort level expandable " +
-		"chooseMany serial ignoreInput handleDoubleClick accessHidden accessDisabled stateRead themed lift ringOffset ringColor ringSet clipping zIndex zOrder " +
+		"chooseMany serial ignoreInput handleDoubleClick passClick accessHidden accessDisabled stateRead themed lift ringOffset ringColor ringSet clipping zIndex zOrder " +
 		"roleDescription controls hasPopup popupSet " +
 		"touchHold touchPointer keyboardDismiss"
 	known := map[string]bool{}

@@ -43,14 +43,14 @@ func (s *diffSide) hunkOf(line int) int {
 	return -1
 }
 
-// empty reports whether the side's text is empty, as of a file added or
-// deleted: the hunks count no lines of it, as git does, though its
-// editor keeps one, which is not numbered, selected or commented on.
+// empty reports whether the side's text has no lines, as of a file added
+// or deleted: the hunks count none of it, as git does, though its editor
+// keeps one, which is not numbered, selected or commented on.
 func (s *diffSide) empty() bool {
 	if s.old {
-		return s.d.eds[0].view.text.Len() == 0
+		return s.d.noLines(s.d.eds[0].view.text, true)
 	}
-	return s.d.eds[1].view.text.Len() == 0
+	return s.d.noLines(s.d.eds[1].view.text, false)
 }
 
 func (s *diffSide) colors(ed *editor) diffColors { return ed.theme.diff(isDark(ed.theme.Background)) }

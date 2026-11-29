@@ -706,8 +706,13 @@ type SurfaceEvent struct {
 	Code   KeyCode
 	Mods   Modifiers
 	Repeat bool
-	Text   string
-	Caret  int
+	// Handled, where a backend sets it on KeyPressed, is set to whether
+	// a handler of the content acted on the key (HandleInput, OnTextKey),
+	// rather than a text input keeping it to type, whose text the input
+	// method brings after it. A key taken either way reports true.
+	Handled *bool
+	Text    string
+	Caret   int
 	// Snapshot places the caret at From + Caret after a TextInput replacement.
 	// UIKit sends snapshots of its surrounding-text proxy this way.
 	Snapshot bool

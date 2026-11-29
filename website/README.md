@@ -28,6 +28,16 @@ a day for screenshots), and
 keeps the last good copy to serve while GitHub fails. `vite dev` serves them
 through the same code; the page fetches the list once it opens.
 
+`/contributors` draws the repository as a galaxy of its files, with who
+wrote what in each area. Its data is the history that
+`scripts/contributors.ts` writes from git and GitHub, which
+`.github/workflows/contributors.yml` publishes every day on the
+`contributors` branch and the page fetches once it opens, as `/measures`
+fetches the benchmarks. `vite dev` serves the history of the checkout
+instead, at `/api/contributors.json`, which it writes with the same script
+the first time the page asks for it after each commit (a few seconds, most
+of them asking GitHub for the authors' logins).
+
 Pages of the docs are rendered from the markdown when the site is built:
 the order of the sidebar comes from the lists of `docs/README.md`, pages in
 directories keep their path (`plugins/fetch.md` is `/docs/plugins/fetch`),

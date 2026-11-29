@@ -305,6 +305,11 @@ type diffPartial struct {
 	// the patch's "\ No newline at end of file" lines say: the texts end
 	// without one either way.
 	oldNoEOL, newNoEOL bool
+	// oldBlank and newBlank tell that a text is of one empty line, which
+	// is empty but a line of the file, while the texts are of the versions
+	// oldVer and newVer SetPatch made (noLines).
+	oldBlank, newBlank bool
+	oldVer, newVer     uint64
 }
 
 // SetPatch shows a file's patch without the files: its hunks' lines,
@@ -360,6 +365,8 @@ func (d *DiffState) SetPatch(p FilePatch) {
 		}
 	}
 	pt.old, pt.new = NewBuffer(old.String()), NewBuffer(nw.String())
+	pt.oldBlank, pt.newBlank = oldLine == 1 && old.Len() == 0, newLine == 1 && nw.Len() == 0
+	pt.oldVer, pt.newVer = pt.old.Version(), pt.new.Version()
 	pt.old.setRestarts(pt.oldStarts)
 	pt.new.setRestarts(pt.newStarts)
 	d.Editable = false

@@ -1130,6 +1130,161 @@ func TestDiffLineTop(t *testing.T) {
 	}
 }
 
+// A file added or deleted has an empty side, which shows no line: the diff
+// is as high as the other side's lines, which LineTop of either side's
+// count of lines tells, 0 for the empty one.
+func TestDiffEmptySideShowsNoLine(t *testing.T) {
+	for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
+		for _, text := range []string{"a\nb\nc\n", "a\nb\nc"} {
+			for _, deleted := range []bool{true, false} {
+				d := &DiffState{Old: NewBuffer(text), New: NewBuffer(""), Layout: layout, FitContent: true}
+				oldN, newN := 3, 0
+				what := "deleted"
+				if !deleted {
+					d.Old, d.New = NewBuffer(""), NewBuffer(text)
+					oldN, newN = 0, 3
+					what = "added"
+				}
+				tt := ui.NewTester(func(c *ui.Context) { DiffView(c, d).FillWidth() }, 800, 600)
+				tt.Frame()
+				tt.Frame()
+				want := 3 * float64(d.eds[1].view.lineHeight)
+				if got := d.ViewportHeight(); got != want {
+					t.Errorf("layout %v, %q %s: the diff is %v high, want %v", layout, text, what, got, want)
+				}
+				if a, b := d.LineTop(DiffOld, oldN), d.LineTop(DiffNew, newN); a != want || b != want {
+					t.Errorf("layout %v, %q %s: the old side ends at %v, the new at %v, want %v", layout, text, what, a, b, want)
+				}
+				// As a minimap takes the height, from the buffer's lines.
+				if a, b := d.LineTop(DiffOld, d.Old.LineCount()), d.LineTop(DiffNew, d.New.LineCount()); a != want || b != want {
+					t.Errorf("layout %v, %q %s: past the buffers' lines, the old side at %v, the new at %v, want %v", layout, text, what, a, b, want)
+				}
+			}
+		}
+	}
+}
+
+// Each line of a file deleted is at its own top, as what an app shows by a
+// line is placed: in a unified view, among the deleted lines above the
+// empty text's hidden line, whether the texts are compared or a patch
+// shows them under its hunk's header.
+func TestDiffDeletedFileLineTop(t *testing.T) {
+	patch, err := ParsePatch("diff --git a/x.go b/x.go\ndeleted file mode 100644\n--- a/x.go\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
+		for _, fromPatch := range []bool{false, true} {
+			d, top := &DiffState{Old: NewBuffer("a\nb\nc\n"), Layout: layout}, 0.0
+			if fromPatch {
+				d.SetPatch(patch[0])
+				top = diffSeparatorHeight
+			}
+			tt := ui.NewTester(func(c *ui.Context) { DiffView(c, d).Fill() }, 800, 600)
+			tt.Frame()
+			tt.Frame()
+			lh := float64(d.eds[1].view.lineHeight)
+			for line := range 3 {
+				if got, want := d.LineTop(DiffOld, line), top+float64(line)*lh; got != want {
+					t.Errorf("layout %v, patch %v: deleted line %d at %v, want %v", layout, fromPatch, line, got, want)
+				}
+			}
+		}
+	}
+}
+
+// A file of one empty line, added or deleted, shows that line, numbered 1,
+// as git does, whether its texts are compared or a patch shows it: the
+// patch's text of it is as empty as one with no line, but has the line.
+func TestDiffOneEmptyLine(t *testing.T) {
+	added, err := ParsePatch("diff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := ParsePatch("diff --git a/x b/x\ndeleted file mode 100644\n--- a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name     string
+		old, new string
+		patch    []FilePatch
+		role     ui.Role
+		number   [2]string // read in a split view, and in a unified one
+	}{
+		{"added", "", "\n", nil, ui.RoleInsertion, [2]string{"Line 1", "Line 1"}},
+		{"added patch", "", "", added, ui.RoleInsertion, [2]string{"Line 1", "Line 1"}},
+		{"deleted", "\n", "", nil, ui.RoleDeletion, [2]string{"Line 1", "Old line 1"}},
+		{"deleted patch", "", "", deleted, ui.RoleDeletion, [2]string{"Line 1", "Old line 1"}},
+	} {
+		for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
+			d, top := &DiffState{Old: NewBuffer(c.old), New: NewBuffer(c.new), Layout: layout, FitContent: true}, 0.0
+			if c.patch != nil {
+				d.SetPatch(c.patch[0])
+				top = diffSeparatorHeight
+			}
+			tt := ui.NewTester(func(c *ui.Context) { DiffView(c, d).FillWidth() }, 800, 600)
+			tt.Frame()
+			tt.Frame()
+			lh := float64(d.eds[1].view.lineHeight)
+			if a, b := d.LineTop(DiffOld, d.Old.LineCount()), d.LineTop(DiffNew, d.New.LineCount()); a != top+lh || b != top+lh {
+				t.Errorf("%s, layout %v: the old side ends at %v, the new at %v, want %v", c.name, layout, a, b, top+lh)
+			}
+			line, ok := tt.AccessByRole(c.role, "")
+			if !ok || line.Description != c.number[layout] || float64(line.Bounds.Y) != top || float64(line.Bounds.H) != lh {
+				t.Errorf("%s, layout %v: the line is read %q at %+v (%v), want %q at %v", c.name, layout, line.Description, line.Bounds, ok, c.number[layout], top)
+			}
+		}
+	}
+}
+
+// A patch's empty line with lines added around it stands across from the
+// same line of the new text in a split view.
+func TestDiffSplitAlignsAPatchsEmptyLine(t *testing.T) {
+	p, err := ParsePatch("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,3 @@\n+before\n \n+after\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &DiffState{}
+	d.SetPatch(p[0])
+	tt := ui.NewTester(func(c *ui.Context) { DiffView(c, d).Fill() }, 800, 600)
+	tt.Frame()
+	tt.Frame()
+	if a, b := d.LineTop(DiffOld, 0), d.LineTop(DiffNew, 1); a != b || b <= diffSeparatorHeight {
+		t.Errorf("the empty line at %v on the old side, at %v on the new", a, b)
+	}
+}
+
+// A patch's texts that Revert or Accept edits are compared as any texts:
+// an empty one has no line, on either side, though the patch's had one.
+func TestDiffPatchEditedToEmpty(t *testing.T) {
+	for _, c := range []struct {
+		name, patch string
+		edit        func(d *DiffState)
+	}{
+		{"reverted", "@@ -0,0 +1 @@\n+x\n", func(d *DiffState) { d.Revert(0) }},
+		{"reverted to a blank line", "@@ -1 +1 @@\n-\n+x\n", func(d *DiffState) { d.Revert(0) }},
+		{"accepted", "@@ -1 +1 @@\n-x\n+\n", func(d *DiffState) { d.Accept(0) }},
+	} {
+		p, err := ParsePatch("diff --git a/x b/x\n--- a/x\n+++ b/x\n" + c.patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
+			d := &DiffState{Layout: layout, FitContent: true}
+			d.SetPatch(p[0])
+			tt := ui.NewTester(func(c *ui.Context) { DiffView(c, d).FillWidth() }, 800, 600)
+			tt.Frame()
+			c.edit(d)
+			tt.Frame()
+			tt.Frame()
+			if a, b := d.LineTop(DiffOld, 1), d.LineTop(DiffNew, 1); d.Old.Len()+d.New.Len() != 0 || a != diffSeparatorHeight || b != diffSeparatorHeight {
+				t.Errorf("%s, layout %v: to %q and %q, the old side ends at %v, the new at %v, want both at %v", c.name, layout, d.Old.String(), d.New.String(), a, b, diffSeparatorHeight)
+			}
+		}
+	}
+}
+
 // KeepScrollbars shows the diff's thumb with the pointer away, and
 // NoScrollbars takes it away, with its room, on both sides.
 func TestDiffScrollbarsKeptAndHidden(t *testing.T) {
