@@ -2014,7 +2014,7 @@ func (e *node) FocusWithin() bool {
 	}
 	rt := e.c.rt
 	rt.withinRead = true
-	if rt.insp.isForced(e.id, forceFocusWithin) {
+	if rt.insp.isForced(e.id, forceFocusWithin) || e.Focused() {
 		return true
 	}
 	for s := rt.states[rt.focused]; s != nil; s = rt.states[s.parent] {

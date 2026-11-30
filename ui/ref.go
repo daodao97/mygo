@@ -19,6 +19,7 @@ type refState struct {
 	window            *Context
 	element           Element
 	id                uint64
+	focusID           uint64
 	options           FocusOptions
 	requested, closed bool
 	selectAll         bool // select all of the text with the requested focus
@@ -172,7 +173,7 @@ func (c *Context) Resolve(ref Handle) Element {
 func (r Handle) Focused(c *Context) bool {
 	rt := c.runtime()
 	b := (&r).binding(rt, false)
-	return b != nil && !b.closed && b.id != 0 && rt.focused == b.id && rt.windowFocus()
+	return b != nil && !b.closed && b.id != 0 && rt.focused == b.focusID && rt.windowFocus()
 }
 
 func (r Handle) FocusWithin(c *Context) bool {
@@ -213,6 +214,7 @@ func (rt *engine) applyFocusRequests() {
 		}
 		if n := b.element.lookup(); n != nil {
 			b.id = n.id
+			b.focusID = n.focusTarget().id
 		}
 		if !b.requested {
 			continue
@@ -222,15 +224,16 @@ func (rt *engine) applyFocusRequests() {
 			continue
 		}
 		b.id = n.id
+		b.focusID = n.focusTarget().id
 		opts := b.options
 		b.requested, b.options = false, FocusOptions{}
-		if rt.focused != b.id {
+		if rt.focused != b.focusID {
 			n.Focus(opts)
 			rt.consumed = true
 		}
 		if b.selectAll {
 			b.selectAll = false
-			if s := rt.states[b.id]; s != nil && s.editor != nil {
+			if s := rt.states[b.focusID]; s != nil && s.editor != nil {
 				s.editor.selectAll()
 				rt.blinkStart = rt.now()
 			}
