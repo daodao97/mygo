@@ -1358,9 +1358,14 @@ func (w *window) ShowInactive() {
 		defer w.surface.fillUnder()
 	}
 	if w.showMaximized {
-		// Maximizing activates the window; there is no inactive variant.
 		w.showMaximized = false
-		procShowWindow.Call(w.hwnd, swShowMaximized)
+		if theBackend.background {
+			w.behindForeground()
+		}
+		w.showMaximizedInactive()
+		if theBackend.background {
+			w.behindForeground()
+		}
 		return
 	}
 	if !theBackend.background {
