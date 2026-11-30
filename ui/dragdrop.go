@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/transfer"
@@ -375,28 +377,35 @@ func (rt *engine) dragScroll() {
 	if rt.incoming == nil && (d == nil || d.canceled || d.native) {
 		return
 	}
-	const edge = 32
-	for _, id := range rt.hitChain(rt.pointerX, rt.pointerY) {
-		s := rt.states[id]
-		if s == nil || s.flags&flagScrollY == 0 {
-			continue
+	chain := rt.hitChain(rt.pointerX, rt.pointerY)
+	var s *state
+	for _, id := range chain {
+		if st := rt.states[id]; st != nil && st.flags&flagScrollY != 0 {
+			s = st
+			break
 		}
-		var dy float32
-		_, y := s.local(rt.pointerX, rt.pointerY)
-		switch top, bottom := y, s.h-y; {
-		case top < edge:
-			dy = -(edge - top) / 2
-		case bottom < edge:
-			dy = (edge - bottom) / 2
+	}
+	// A list's rows keep it as their target off it, above or below it or
+	// over a bar covering its end (valueTarget): it scrolls on there, as
+	// it does while rows are chosen dragging (scrollDragSelect).
+	if d != nil && !d.native && !d.canceled && d.over != 0 && !slices.Contains(chain, d.over) {
+		if o := rt.states[d.over]; o != nil && o.flags&flagScrollY != 0 {
+			s = o
 		}
-		if dy != 0 && scrollBy(s, 0, dy) {
-			rt.animating = true
-			// The element under the pointer changes as the content moves.
-			if d != nil && !d.native && !d.canceled {
-				d.over = rt.valueTarget(rt.pointerX, rt.pointerY, d.value)
-			}
-		}
+	}
+	if s == nil {
 		return
+	}
+	// The edges are those of the part not under the bars the scroll bars
+	// keep clear of (ScrollbarInsets), which the pointer reaches.
+	_, y := s.local(rt.pointerX, rt.pointerY)
+	dy := dragScrollSpeed(y-s.barInset[0], s.h-s.barInset[0]-s.barInset[2])
+	if dy != 0 && scrollBy(s, 0, dy) {
+		rt.animating = true
+		// The element under the pointer changes as the content moves.
+		if d != nil && !d.native && !d.canceled {
+			d.over = rt.valueTarget(rt.pointerX, rt.pointerY, d.value)
+		}
 	}
 }
 

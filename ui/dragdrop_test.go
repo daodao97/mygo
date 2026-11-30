@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -200,6 +201,53 @@ func TestListReorder(t *testing.T) {
 	tt.Release(50, e.Y)
 	if len(moves) != 0 {
 		t.Errorf("rows dropped beside the list moved: %v", moves)
+	}
+}
+
+// A list running under bars floating over its ends, which its scroll bars
+// keep clear of (ScrollbarInsets), scrolls as a row dragged nears a bar,
+// and on over it, where the row still drops (#2592).
+func TestListReorderScrollsUnderBars(t *testing.T) {
+	var moves [][]int
+	s := ListState{Reorder: func(rows []int, to int) { moves = append(moves, append(slices.Clone(rows), to)) }}
+	tt := coreNewTester(func(c *context) {
+		coreBox(c).Fill().Children(func() {
+			coreList(c, &s, 60, func(i int) {
+				coreText(c, fmt.Sprint("row ", i)).Padding(8)
+			}).Fill().Padding(64, 0, 84).ScrollbarInsets(64, 0, 84, 0)
+			coreBox(c).Absolute().Left(0).Top(0).Size(300, 64).Background(Color{A: 1})
+			coreBox(c).Absolute().Left(0).Bottom(0).Size(300, 84).Background(Color{A: 1})
+		})
+	}, 300, 400)
+	st := s.frame.e.st
+	r, _ := tt.Find("row 2")
+	hold := func(y float32) float64 {
+		was := st.scrollY
+		tt.Move(r.X+10, y)
+		for range 10 {
+			tt.Advance(16 * time.Millisecond)
+		}
+		return st.scrollY - was
+	}
+	tt.Press(r.X+10, r.Y+r.H/2)
+	tt.Move(r.X+10, r.Y)
+	if d := hold(150); d != 0 {
+		t.Fatalf("held in the middle, the list scrolled %v", d)
+	}
+	near := hold(400 - 84 - 8)
+	over := hold(400 - 20)
+	if near <= 0 || over <= near {
+		t.Fatalf("held above the bottom bar the list scrolled %v, over it %v", near, over)
+	}
+	if d := tt.rt.drag; d == nil || d.over != s.frame.e.id {
+		t.Fatalf("over the bottom bar, the row is over %v", d)
+	}
+	if up := hold(20); up >= 0 {
+		t.Fatalf("over the top bar the list scrolled %v", up)
+	}
+	tt.Release(r.X+10, 400-20)
+	if len(moves) != 1 || moves[0][1] <= 8 {
+		t.Errorf("dropped over the bottom bar after scrolling: moves %v", moves)
 	}
 }
 
