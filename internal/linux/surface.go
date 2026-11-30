@@ -1364,6 +1364,10 @@ func initSurfaceCallbacks() {
 			return false
 		}
 		if typ != 42 {
+			if typ == 37 {
+				// A touch gives the keyboard as a press does.
+				s.w.layerPressed()
+			}
 			// Taken here, the touch reaches no touch-event handler: GTK's
 			// own makes the first finger the mouse.
 			s.touchEvent(typ, event)

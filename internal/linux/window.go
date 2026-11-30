@@ -85,8 +85,10 @@ type window struct {
 	layer   bool
 	layerAt *platform.Point
 	// overlay tells that the layer surface is an always-on-top window
-	// (initOverlay), which never takes the keyboard by itself.
-	overlay bool
+	// (initOverlay), which never takes the keyboard by itself. layerWaits
+	// tells that it showed inactive, taking the keyboard at the first press.
+	overlay    bool
+	layerWaits bool
 
 	closed       bool
 	programmatic bool
@@ -1920,6 +1922,7 @@ func initWindowCallbacks() {
 			// A web view's page drags the window it is in (StartDrag).
 			w = w.top()
 		}
+		w.layerPressed()
 		w.altAlone = false
 		// GdkEventButton: time 20, button 52, x_root 64, y_root 72.
 		w.press.time = field[uint32](event, 20)

@@ -33,3 +33,36 @@ func TestOverlayWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestLayerMode asks for the keyboard of a layer surface alone as Show
+// shows a panel, on demand for an overlay, and, as ShowInactive shows one,
+// for none on KWin until the first press, which activates a surface on
+// demand as it maps, but on demand elsewhere, where only a press on a
+// surface already on demand gives it the keyboard.
+func TestLayerMode(t *testing.T) {
+	for _, c := range []struct {
+		take, overlay, old, kwin bool
+		mode                     int32
+		waits                    bool
+	}{
+		{take: true, mode: keyboardExclusive},
+		{take: true, kwin: true, mode: keyboardExclusive},
+		{take: true, overlay: true, mode: keyboardOnDemand},
+		{take: true, overlay: true, kwin: true, mode: keyboardOnDemand},
+		{mode: keyboardOnDemand},
+		{overlay: true, mode: keyboardOnDemand},
+		{kwin: true, mode: keyboardNone, waits: true},
+		{overlay: true, kwin: true, mode: keyboardNone, waits: true},
+		// Before gtk-layer-shell 0.6: interactive or not.
+		{take: true, old: true, mode: keyboardExclusive},
+		{old: true, mode: keyboardNone, waits: true},
+		{old: true, kwin: true, mode: keyboardNone, waits: true},
+		{take: true, overlay: true, old: true, mode: keyboardNone},
+		{overlay: true, old: true, mode: keyboardNone},
+	} {
+		mode, waits := layerMode(c.take, c.overlay, c.old, c.kwin)
+		if mode != c.mode || waits != c.waits {
+			t.Errorf("layerMode(take %v, overlay %v, old %v, kwin %v) = %d, %v, want %d, %v", c.take, c.overlay, c.old, c.kwin, mode, waits, c.mode, c.waits)
+		}
+	}
+}

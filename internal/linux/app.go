@@ -72,6 +72,9 @@ type Backend struct {
 	// compositorDecorates reports a tiling Wayland compositor that
 	// decorates windows itself, and wants no buttons of GTK's (titlebar.go).
 	compositorDecorates bool
+	// onKWin reports KWin under Wayland, which activates a layer surface
+	// that takes the keyboard on demand as it maps (layerMode).
+	onKWin bool
 	// announceCSD tells a Wayland compositor that a window decorates
 	// itself, so that it draws no title bar (gdk_wayland_window_announce_csd).
 	announceCSD func(window ptr)
@@ -158,10 +161,10 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 		gTypeCheckInstanceIsA(gdkDisplayGetDefault(), waylandType())
 	// KWin prefers them too, but it draws title bars, with buttons where
 	// KDE's layout puts GTK's. It alone offers its title bars' palette.
-	b.compositorDecorates = onWayland &&
-		bind(libGDK, &prefersSSD, "gdk_wayland_display_prefers_ssd") && prefersSSD(gdkDisplayGetDefault()) &&
-		!(bind(libGDK, &offers, "gdk_wayland_display_query_registry") &&
-			offers(gdkDisplayGetDefault(), cs("org_kde_kwin_server_decoration_palette_manager")))
+	b.onKWin = onWayland && bind(libGDK, &offers, "gdk_wayland_display_query_registry") &&
+		offers(gdkDisplayGetDefault(), cs("org_kde_kwin_server_decoration_palette_manager"))
+	b.compositorDecorates = onWayland && !b.onKWin &&
+		bind(libGDK, &prefersSSD, "gdk_wayland_display_prefers_ssd") && prefersSSD(gdkDisplayGetDefault())
 	if onWayland {
 		bind(libGDK, &b.announceCSD, "gdk_wayland_window_announce_csd")
 		bind(libGDK, &b.waylandSurface, "gdk_wayland_window_get_wl_surface")

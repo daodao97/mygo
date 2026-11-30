@@ -705,7 +705,7 @@ How each platform shows them:
 |---|---|---|---|
 | window | an `NSPanel` with the nonactivating style, never the main window | a utility window (`_NET_WM_WINDOW_TYPE_UTILITY`), kept above, out of the taskbar and the pager; a surface of the overlay layer under Wayland (gtk-layer-shell) | a topmost tool window (`WS_EX_TOOLWINDOW`), owned by a hidden window, so it never has a taskbar button, with Windows 11's rounded corners, but frameless with `DisableShadow` and `DisableResize` |
 | workspaces | every Space, as a full-screen auxiliary (`CanJoinAllSpaces`, `FullScreenAuxiliary`), out of Mission Control and the window cycle | every workspace (sticky) | the virtual desktop it shows on |
-| keyboard | the key window, the app staying inactive | the active window; on a layer surface, exclusively while it shows | the foreground window, which the key press of a global shortcut lets it take |
+| keyboard | the key window, the app staying inactive | the active window; on a layer surface, exclusively while it shows, or on demand when `ShowInactive` shows it, which on KWin it asks for only at the first press on it | the foreground window, which the key press of a global shortcut lets it take |
 
 Under Wayland, where apps neither place nor raise their windows, a panel
 is a surface of the layer shell where the compositor speaks the protocol
