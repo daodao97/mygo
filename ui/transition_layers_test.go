@@ -24,12 +24,12 @@ func TestExitTransitionReleasesGroupLayer(t *testing.T) {
 			}
 			coreBox(c).Key("page").Transition(ElementTransition{Exit: &Motion{}, Duration: 100 * time.Millisecond}).
 				Background(RGB(255, 255, 255)).Children(func() {
-					for range 5 {
-						coreRow(c).Padding(6, 12).Radius(12).Background(RGB(251, 235, 225)).Children(func() {
-							coreText(c, "the quick brown fox jumps over the lazy dog")
-						})
-					}
-				})
+				for range 5 {
+					coreRow(c).Padding(6, 12).Radius(12).Background(RGB(251, 235, 225)).Children(func() {
+						coreText(c, "the quick brown fox jumps over the lazy dog")
+					})
+				}
+			})
 		}, 200, 150)
 		show = false
 		tt.Frame()
