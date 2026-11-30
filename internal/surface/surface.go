@@ -25,7 +25,7 @@ type Conn struct {
 	// ContentCorners, where it is not nil, returns the radius, in DIPs,
 	// that the content cuts its frames' corners to, as the system keeps
 	// the window's square (a transparent frameless window with a
-	// CornerRadius on Windows 10), or 0 while they are square anyway
+	// CornerRadius on Windows 10 or Linux), or 0 while they are square anyway
 	// (maximized, full screen). Each frame asks it. Main thread only.
 	ContentCorners func() float64
 	// Escape is called with an Escape that no element or shortcut of the

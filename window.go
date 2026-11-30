@@ -192,7 +192,11 @@ type WindowOptions struct {
 	// in place of the system's, and still widens them near the rounded
 	// corners of a display, as it does its own. Windows 11 rounds a
 	// frameless window given one with the corners of its own windows,
-	// whatever the radius; Linux does not round it.
+	// whatever the radius. On Windows 10 and Linux, whose windows keep
+	// square corners, a Transparent frameless window's native UI cuts its
+	// frames to the radius itself, as does, on Linux, a Transparent one
+	// with a hidden title bar (TitleBarHidden, TitleBarHiddenInset), which
+	// the window manager does not decorate.
 	CornerRadius int
 	// Opacity of the window between 0 and 1 (default 1).
 	Opacity float64
@@ -344,7 +348,7 @@ type Window struct {
 	// panel is WindowOptions.Panel.
 	panel bool
 	// cornerRadius is WindowOptions.CornerRadius: the content rounds its
-	// own corners to it where the system does not (Windows 10).
+	// own corners to it where the system does not (Windows 10, Linux).
 	cornerRadius int
 	// transparent is WindowOptions.Transparent: the window shows what is
 	// behind it, so that the arc of its corners has something to show.
@@ -1125,8 +1129,9 @@ func (w *Window) IsFocused() bool { return get(w, platform.Window.IsFocused) }
 // and the title bar (on macOS 26, 26 with TitleBarHiddenInset's toolbar
 // and 16 without one); on Windows 11, the 8 of its rounded windows. It is 0 where the corners are square (full screen, a maximized
 // window on Windows, Linux, browsers) or the system does not tell it: a
-// transparent frameless window on Windows 10 rounds its content's corners
-// itself, at its WindowOptions.CornerRadius, as the system keeps them square.
+// transparent frameless window on Windows 10 or Linux rounds its content's
+// corners itself, at its WindowOptions.CornerRadius, as the system keeps them
+// square.
 func (w *Window) CornerRadius() float64 { return get(w, platform.Window.CornerRadius) }
 
 // Minimize minimizes the window.
