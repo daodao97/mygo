@@ -475,6 +475,47 @@ func TestUpdaterSource(t *testing.T) {
 	}
 }
 
+// cancelBeforeCommit observes the fully extracted native payload, so cancellation
+// happens after verification/extraction and before the replacement boundary.
+type cancelBeforeCommit struct {
+	context.Context
+	parent   string
+	observed bool
+}
+
+func (c *cancelBeforeCommit) Err() error {
+	matches, _ := filepath.Glob(filepath.Join(c.parent, ".*.update-*", "app", "*"))
+	for _, path := range matches {
+		if filepath.Base(path) == "main" || strings.HasSuffix(path, ".app") {
+			c.observed = true
+			return context.Canceled
+		}
+	}
+	return nil
+}
+
+func TestUpdaterCanceledBeforeCommit(t *testing.T) {
+	for _, delta := range []bool{false, true} {
+		t.Run(fmt.Sprint("delta=", delta), func(t *testing.T) {
+			from := ""
+			if delta {
+				from = "1.1.9"
+			}
+			_, key, manifest, _ := updateServer(t, "1.2.0", "new version", from)
+			target, main := installedApp(t)
+			ctx := &cancelBeforeCommit{Context: context.Background(), parent: filepath.Dir(target)}
+			err := installUpdate(ctx, httpGet, manifest, key, "1.1.9", target, nil)
+			if !ctx.observed || !errors.Is(err, context.Canceled) {
+				t.Fatalf("commit cancellation: observed=%v, err=%v", ctx.observed, err)
+			}
+			content, err := os.ReadFile(main)
+			if err != nil || string(content) != "v1" {
+				t.Fatalf("canceled update replaced installation: %q, %v", content, err)
+			}
+		})
+	}
+}
+
 // A gateway failing for a moment is asked again, and an error that stays
 // is returned.
 func TestHTTPGetRetries(t *testing.T) {

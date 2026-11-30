@@ -349,6 +349,9 @@ func installUpdate(ctx context.Context, get update.Getter, m update.Manifest, ke
 	if d := m.Delta(current); d != nil {
 		err := applyDelta(ctx, get, *d, pub, m.Version, target, work, unpacked, progress)
 		if err == nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return swap(unpacked, target)
 		}
 		if ctx.Err() != nil {
@@ -374,6 +377,9 @@ func installUpdate(ctx context.Context, get update.Getter, m update.Manifest, ke
 	err = update.ExtractArchive(f, unpacked)
 	f.Close()
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return swap(unpacked, target)
@@ -562,15 +568,21 @@ func swapFiles(dir, target string) error {
 	}
 	suffix := ".old-" + strconv.Itoa(os.Getpid())
 	var moved, placed [][2]string // renamed: old name, new name
-	undo := func() {
+	undo := func(cause error) error {
 		for i := len(placed) - 1; i >= 0; i-- {
-			if rename(placed[i][1], placed[i][0]) != nil {
-				_ = os.RemoveAll(placed[i][1])
+			if err := rename(placed[i][1], placed[i][0]); err != nil {
+				cause = errors.Join(cause, fmt.Errorf("returning installed update %q: %w", placed[i][1], err))
+				if err := os.RemoveAll(placed[i][1]); err != nil {
+					cause = errors.Join(cause, fmt.Errorf("removing installed update %q: %w", placed[i][1], err))
+				}
 			}
 		}
 		for i := len(moved) - 1; i >= 0; i-- {
-			_ = rename(moved[i][1], moved[i][0])
+			if err := rename(moved[i][1], moved[i][0]); err != nil {
+				cause = errors.Join(cause, fmt.Errorf("restoring update backup %q: %w", moved[i][1], err))
+			}
 		}
+		return cause
 	}
 	moveAside := func(dst string) error {
 		aside := filepath.Join(target, "."+filepath.Base(dst)+suffix)
@@ -604,21 +616,18 @@ func swapFiles(dir, target string) error {
 		}
 	}
 	if err := update.WriteFileList(dir, append(names, left...)); err != nil {
-		undo()
-		return err
+		return undo(err)
 	}
 
 	for _, name := range append(names, update.FileList) {
 		src, dst := filepath.Join(dir, name), filepath.Join(target, name)
 		if _, err := os.Lstat(dst); err == nil {
 			if err := moveAside(dst); err != nil {
-				undo()
-				return err
+				return undo(err)
 			}
 		}
 		if err := rename(src, dst); err != nil {
-			undo()
-			return err
+			return undo(err)
 		}
 		placed = append(placed, [2]string{src, dst})
 	}
