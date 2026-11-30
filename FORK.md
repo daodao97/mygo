@@ -349,6 +349,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ## 待提交上游的候选（尚未提交）
 
+- `0406ebc6`：`ui` 把「取文本本身」的元素（`HandleInput` + `TextCaret`，如终端）留下的打字按键当作已处理，macOS 因此跳过输入法，终端只在**抬起**按键时才收到字母，快速连打时前一个字母会丢（上游 #2419 只处理了有 editor 的文本框）。修在 `ui/input.go` 的 `keyDownPhysical`：这类元素留下的打字按键不置 `keyHandled`（新增 `focusTakesTextItself`）。测试 `ui.TestKeyHandledTakesTextItself` 和 `internal/e2e.TestContentWindowTerminalTypesOnPress` 在修复前失败。上游同步时注意这条要移植成上游的写法。
 - 搜索匹配以宽字符结尾时，上游的 `viewportMatches` 少高亮最后一个单元格（fork 原来的 `Highlights` 处理过）。
 - reflow 后上游的搜索保留了匹配，但丢失了选中状态（查找栏显示“0 of 1”）。
 - `fae3d440`：frame-why 诊断和 `LoopFPS`（提交时去掉 `AGENTS.md` 的改动）。
