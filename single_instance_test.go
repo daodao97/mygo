@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -318,5 +319,67 @@ func TestReadSecondInstanceWithoutEOF(t *testing.T) {
 	msg := wait.For(t, "the message to be read", read)
 	if !slices.Equal(msg.Args, []string{"--open", "a.txt"}) || msg.WorkingDir != "/work" {
 		t.Errorf("read %+v", msg)
+	}
+}
+
+func TestSingleInstanceBeforeReady(t *testing.T) {
+	if !App.RequestSingleInstanceLock() {
+		t.Fatal("first instance did not acquire ownership")
+	}
+	file := filepath.Join(t.TempDir(), "forwarded.txt")
+	if err := os.WriteFile(file, []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 3)
+	defer App.OnSecondInstance(func([]string, string) { got <- "activation" })()
+	defer App.OnOpenFile(func(path string) { got <- path })()
+	defer App.OnOpenURL(func(raw string) { got <- raw })()
+	var savedExt, savedSchemes string
+	onMain(func() {
+		savedExt, savedSchemes = packageFileExtensions, packageURLSchemes
+		packageFileExtensions, packageURLSchemes = "txt", "mygo-test"
+		App.mu.Lock()
+		App.ready = false
+		App.mu.Unlock()
+	})
+	defer onMain(func() {
+		packageFileExtensions, packageURLSchemes = savedExt, savedSchemes
+		App.mu.Lock()
+		App.ready = true
+		App.mu.Unlock()
+	})
+	cmd := exec.Command(os.Args[0], "-test.run=^$", file, "mygo-test://queued")
+	cmd.Env = append(os.Environ(), "MYGO_TEST_SECOND_INSTANCE=1")
+	out, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(out)) != "forwarded\npassed the foreground on" {
+		t.Fatalf("second instance: %s %v", out, err)
+	}
+	// Ensure accept goroutine has queued the callback before checking.
+	wait.Until(t, "whenReady queue to receive the forwarded launch", func() bool {
+		App.mu.Lock()
+		defer App.mu.Unlock()
+		return len(App.whenReady) > 0
+	})
+	select {
+	case event := <-got:
+		t.Fatalf("delivered before ready: %s", event)
+	default:
+	}
+	onMain(func() {
+		App.mu.Lock()
+		App.ready = true
+		fns := App.whenReady
+		App.whenReady = nil
+		App.mu.Unlock()
+		for _, fn := range fns {
+			fn()
+		}
+	})
+	seen := map[string]bool{}
+	for range 3 {
+		seen[wait.For(t, "queued second-instance event", got)] = true
+	}
+	if !seen["activation"] || !seen[file] || !seen["mygo-test://queued"] {
+		t.Fatalf("queued events: %v", seen)
 	}
 }
