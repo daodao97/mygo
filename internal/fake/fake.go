@@ -644,6 +644,9 @@ type Window struct {
 	// AsyncCallback, when set, receives CallAsyncFunction calls to answer
 	// through reply whenever it wants, on the main thread.
 	AsyncCallback func(body string, reply func(string, error))
+	// CaptureCallback, when set, receives CapturePage calls to answer
+	// through reply whenever it wants, on the main thread.
+	CaptureCallback func(reply func([]byte, error))
 	// OnEval, when set, receives the scripts passed to Eval instead of
 	// recording them.
 	OnEval func(js string)
@@ -871,7 +874,13 @@ func (w *Window) IsAudioMuted() bool                 { w.mu.Lock(); defer w.mu.U
 func (w *Window) OpenDevTools()                      { w.mu.Lock(); w.devtools = true; w.mu.Unlock() }
 func (w *Window) CloseDevTools()                     { w.mu.Lock(); w.devtools = false; w.mu.Unlock() }
 func (w *Window) IsDevToolsOpened() bool             { w.mu.Lock(); defer w.mu.Unlock(); return w.devtools }
-func (w *Window) CapturePage(cb func([]byte, error)) { cb([]byte("png"), nil) }
+func (w *Window) CapturePage(cb func([]byte, error)) {
+	if w.CaptureCallback != nil {
+		w.CaptureCallback(cb)
+		return
+	}
+	cb([]byte("png"), nil)
+}
 func (w *Window) Print()                             {}
 
 // TogglePictureInPicture moves the page's video into picture in picture

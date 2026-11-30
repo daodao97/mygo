@@ -1438,7 +1438,12 @@ func TestEvalAfterQuit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"while stopping: " + errLoopStopped.Error() + "\n", "stopped: " + errDestroyed.Error() + "\n"} {
+	for _, want := range []string{
+		"while stopping: " + errLoopStopped.Error() + "\n",
+		"stopped: " + errDestroyed.Error() + "\n",
+		"capture while stopping: " + errLoopStopped.Error() + "\n",
+		"capture stopped: " + errDestroyed.Error() + "\n",
+	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -1457,6 +1462,8 @@ func evalAfterQuit() {
 		}
 		_, err := w.Page().Eval("1")
 		fmt.Printf("%s: %v\n", when, err)
+		_, err = w.CapturePage()
+		fmt.Printf("capture %s: %v\n", when, err)
 	}
 	fb.IgnoresQuit = true
 	stopGrace = 0

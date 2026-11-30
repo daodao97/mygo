@@ -1926,7 +1926,8 @@ func (p *Page) ToggleDevTools() {
 func (p *Page) Print() { p.w.page(platform.Window.Print) }
 
 // CapturePage returns a PNG screenshot of the visible page. For a window
-// showing Content it renders the content as it is.
+// showing Content it renders the content as it is. It returns an error if
+// the window closes before the screenshot is ready.
 func (w *Window) CapturePage() ([]byte, error) {
 	if w.content {
 		return w.captureContent()
@@ -1935,14 +1936,26 @@ func (w *Window) CapturePage() ([]byte, error) {
 		png []byte
 		err error
 	}
-	ch := make(chan result, 1)
+	// Closing and a late native reply may both answer before await resumes.
+	ch := make(chan result, 2)
+	ran := false
+	var off func()
 	w.do(func(n platform.Window) {
+		ran = true
+		if nativeCalls.stopped {
+			deliver(ch, result{err: errLoopStopped})
+			return
+		}
+		off = w.onClosed.add(func() { deliver(ch, result{err: errDestroyed}) }, false)
 		n.CapturePage(func(png []byte, err error) { deliver(ch, result{png, err}) })
 	})
-	if w.IsDestroyed() {
+	if !ran {
 		return nil, errDestroyed
 	}
 	r := await(ch)
+	if off != nil {
+		off()
+	}
 	return r.png, r.err
 }
 
