@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -250,6 +251,29 @@ func hdiutilBusy(err error) bool {
 	return strings.Contains(err.Error(), "Resource busy")
 }
 
+// Require the domain and code in the same error record, with a complete code.
+var stapleNetworkLost = regexp.MustCompile(`\bError Domain=NSURLErrorDomain[ \t]+Code=-1005(?:[^0-9A-Za-z_.+-]|$)`)
+
+// stapleRetrying retries only a lost connection while retrieving Apple's ticket.
+func stapleRetrying(path string) error {
+	return stapleRetryingWith(path, command, time.Sleep)
+}
+
+func stapleRetryingWith(path string, run func(string, ...string) error, sleep func(time.Duration)) error {
+	var err error
+	for i := range 5 {
+		err = run("xcrun", "stapler", "staple", path)
+		if err == nil {
+			return nil
+		}
+		if i == 4 || !stapleNetworkLost.MatchString(err.Error()) {
+			return err
+		}
+		sleep(time.Duration(2<<i) * time.Second)
+	}
+	return err
+}
+
 // setFinderFlags sets the Finder flags of a file or folder, which are
 // stored at offset 8 of its com.apple.FinderInfo attribute.
 func setFinderFlags(path string, flags uint16) error {
@@ -264,7 +288,7 @@ func notarize(n *Notarize, dmg string) error {
 	if err := submitNotary(n, dmg, filepath.Base(dmg)); err != nil {
 		return err
 	}
-	return command("xcrun", "stapler", "staple", dmg)
+	return stapleRetrying(dmg)
 }
 
 // notarizeApp notarizes an app bundle and staples the ticket to it. The
@@ -283,7 +307,7 @@ func notarizeApp(n *Notarize, app string) error {
 	if err := submitNotary(n, zip, filepath.Base(app)); err != nil {
 		return err
 	}
-	return command("xcrun", "stapler", "staple", app)
+	return stapleRetrying(app)
 }
 
 // submitNotary submits file to Apple's notary service, as what it names,
