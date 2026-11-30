@@ -107,6 +107,13 @@ var ct struct {
 	weightTrait           uintptr
 	symbolicTrait         uintptr
 	srgbName              uintptr
+	fontCopyVariationAxes func(font uintptr) uintptr
+	fontCopyVariation     func(font uintptr) uintptr
+	descriptorVariation   func(desc, identifier uintptr, value float64) uintptr
+	variationAxisID       uintptr
+	variationAxisMin      uintptr
+	variationAxisMax      uintptr
+	variationAxisDefault  uintptr
 	fontWithDescriptor    func(desc uintptr, size float64, matrix uintptr) uintptr
 	uiFontForLanguage     func(typ uint32, size float64, language uintptr) uintptr
 	fontWithTraits        func(font uintptr, size float64, matrix uintptr, value, mask uint32) uintptr
@@ -248,6 +255,13 @@ func loadCoreText() error {
 	ct.traitsAttribute = value(text, "kCTFontTraitsAttribute")
 	ct.weightTrait = value(text, "kCTFontWeightTrait")
 	ct.symbolicTrait = value(text, "kCTFontSymbolicTrait")
+	bind(text, &ct.fontCopyVariationAxes, "CTFontCopyVariationAxes")
+	bind(text, &ct.fontCopyVariation, "CTFontCopyVariation")
+	bind(text, &ct.descriptorVariation, "CTFontDescriptorCreateCopyWithVariation")
+	ct.variationAxisID = value(text, "kCTFontVariationAxisIdentifierKey")
+	ct.variationAxisMin = value(text, "kCTFontVariationAxisMinimumValueKey")
+	ct.variationAxisMax = value(text, "kCTFontVariationAxisMaximumValueKey")
+	ct.variationAxisDefault = value(text, "kCTFontVariationAxisDefaultValueKey")
 	bind(text, &ct.fontWithDescriptor, "CTFontCreateWithFontDescriptor")
 	bind(text, &ct.availableFamilyNames, "CTFontManagerCopyAvailableFontFamilyNames")
 	bind(text, &ct.uiFontForLanguage, "CTFontCreateUIFontForLanguage")
@@ -920,7 +934,53 @@ func withFeatures(font uintptr, fs []feature) uintptr {
 // registeredFont returns the font of the face of a registered family that
 // best matches a style, owned.
 func registeredFont(faces []registeredFace, style Style) uintptr {
-	return ct.fontWithDescriptor(registeredDesc(faces, style), float64(style.FontSize()), 0)
+	desc := registeredDesc(faces, style)
+	font := ct.fontWithDescriptor(desc, float64(style.FontSize()), 0)
+	if font == 0 {
+		return 0
+	}
+	axes := ct.fontCopyVariationAxes(font)
+	if axes == 0 {
+		return font
+	}
+	defer ct.release(axes)
+	identifier, weight := registeredWeightVariation(axes, style.weight())
+	if identifier == 0 {
+		return font
+	}
+	// Named instances approximate CSS weights. Set only wght, preserving
+	// the selected face's italic and other variation coordinates.
+	variable := ct.descriptorVariation(desc, identifier, weight)
+	if variable != 0 {
+		defer ct.release(variable)
+		if exact := ct.fontWithDescriptor(variable, float64(style.FontSize()), 0); exact != 0 {
+			ct.release(font)
+			return exact
+		}
+	}
+	return font
+}
+
+// registeredWeightVariation returns a borrowed wght identifier and a CSS
+// weight clamped to its supported range, or 0 for fonts without that axis.
+func registeredWeightVariation(axes uintptr, weight int) (uintptr, float64) {
+	for i := 0; i < ct.arrayGetCount(axes); i++ {
+		axis := ct.arrayGetValueAtIndex(axes, i)
+		identifier := ct.dictionaryGetValue(axis, ct.variationAxisID)
+		var tag int64
+		if identifier == 0 || !ct.numberGetValue(identifier, cfNumberSInt64Type, unsafe.Pointer(&tag)) || tag != 0x77676874 { // wght
+			continue
+		}
+		var lo, hi float64
+		minimum := ct.dictionaryGetValue(axis, ct.variationAxisMin)
+		maximum := ct.dictionaryGetValue(axis, ct.variationAxisMax)
+		if minimum != 0 && maximum != 0 &&
+			ct.numberGetValue(minimum, cfNumberFloat64Type, unsafe.Pointer(&lo)) &&
+			ct.numberGetValue(maximum, cfNumberFloat64Type, unsafe.Pointer(&hi)) {
+			return identifier, max(lo, min(float64(weight), hi))
+		}
+	}
+	return 0, 0
 }
 
 // registeredDesc returns the descriptor of the face of a registered family
