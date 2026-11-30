@@ -1228,7 +1228,14 @@ func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, code KeyCod
 	}
 	if h := rt.focusHandler(); h != nil && !rt.claimed(k) && rt.deliver(h, InputEvent{Kind: InputKeyDown, Key: key, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat}) {
 		rt.blinkStart = rt.now()
-		rt.keyHandled = true
+		// An element that takes text itself, as a terminal (TextCaret), gets
+		// the text of a key that types one from the input method, which the
+		// element keeps the key for: the key is no handler's, so macOS still
+		// types it. The text of a key the element acted on, as its OnKey, it
+		// drops as it comes.
+		if !(typesText(k) && rt.focusTakesTextItself()) {
+			rt.keyHandled = true
+		}
 		return true
 	}
 	if s := rt.states[rt.focused]; s != nil && s.editor != nil && s.editor.onTextKey != nil && s.flags&flagEditable != 0 &&

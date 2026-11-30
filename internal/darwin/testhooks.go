@@ -1265,6 +1265,28 @@ func TestKeyFlags(handle uintptr, code uint16, chars string, flags uint) bool {
 	return true
 }
 
+// TestKeyDown presses a key in a window showing native UI, through its
+// input method, as TestKey does but without letting go of it, until
+// TestKeyUp: a terminal types a key as it goes down, not as it goes up.
+func TestKeyDown(handle uintptr, code uint16, chars string) bool {
+	w := theBackend.byNSWindow[id(handle)]
+	if w == nil || w.surface == nil {
+		return false
+	}
+	sendKeyEvent(w, 10 /* NSEventTypeKeyDown */, code, chars, 0)
+	return true
+}
+
+// TestKeyUp lets go of a key TestKeyDown pressed.
+func TestKeyUp(handle uintptr, code uint16, chars string) bool {
+	w := theBackend.byNSWindow[id(handle)]
+	if w == nil || w.surface == nil {
+		return false
+	}
+	sendKeyEvent(w, 11 /* NSEventTypeKeyUp */, code, chars, 0)
+	return true
+}
+
 // sendKeyToWindow sends a key down and up to a window, as the keyboard does.
 func sendKeyToWindow(w *window, code uint16, chars string, shift bool) {
 	var flags uint
@@ -1278,13 +1300,21 @@ func sendKeyToWindow(w *window, code uint16, chars string, shift bool) {
 // flags held, as the keyboard does.
 func sendKeyFlags(w *window, code uint16, chars string, flags uint) {
 	withPool(func() {
+		for _, typ := range []uint{10, 11} { // NSEventTypeKeyDown, KeyUp
+			sendKeyEvent(w, typ, code, chars, flags)
+		}
+	})
+}
+
+// sendKeyEvent sends one key event of type typ (NSEventTypeKeyDown,
+// KeyUp) to a window.
+func sendKeyEvent(w *window, typ uint, code uint16, chars string, flags uint) {
+	withPool(func() {
 		number := sendInt(w.win, "windowNumber")
 		s := nsString(chars)
-		for _, typ := range []uint{10, 11} { // NSEventTypeKeyDown, KeyUp
-			ev := msgKeyEvent(class("NSEvent"), sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
-				typ, NSPoint{}, flags, 0, number, 0, s, s, false, code)
-			send(w.win, "sendEvent:", uintptr(ev))
-		}
+		ev := msgKeyEvent(class("NSEvent"), sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+			typ, NSPoint{}, flags, 0, number, 0, s, s, false, code)
+		send(w.win, "sendEvent:", uintptr(ev))
 	})
 }
 

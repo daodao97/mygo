@@ -260,6 +260,18 @@ func pressKeyFlags(w *mygo.Window, code uint16, chars string, flags uint) (ok bo
 	return ok
 }
 
+// pressKeyDown presses a key without letting go of it, until pressKeyUp.
+func pressKeyDown(w *mygo.Window, code uint16, chars string) (ok bool) {
+	mygo.RunOnMain(func() { ok = darwin.TestKeyDown(w.NativeHandle(), code, chars) })
+	return ok
+}
+
+// pressKeyUp lets go of a key pressKeyDown pressed.
+func pressKeyUp(w *mygo.Window, code uint16, chars string) (ok bool) {
+	mygo.RunOnMain(func() { ok = darwin.TestKeyUp(w.NativeHandle(), code, chars) })
+	return ok
+}
+
 // dragFiles drags files from another application to (x, y) and drops them
 // there, as AppKit does: the surface is the view under the pointer, in the
 // content or over a page, whose drag it hands to the page's web view.
