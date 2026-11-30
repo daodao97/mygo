@@ -91,7 +91,9 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 	case platform.SurfaceFrame:
 		rt.surfaceFrame()
 	case platform.SurfaceResize:
-		rt.requestFrame()
+		// A native layout can resize the surface while a frame is building.
+		// The replacement frame must survive requestFrame's inFrame guard.
+		rt.changed()
 	case platform.SurfaceShown:
 		// A video goes on from where it stood out of sight.
 		rt.shown = rt.now()

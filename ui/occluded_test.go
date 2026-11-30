@@ -256,3 +256,39 @@ func TestOccludedHoldsWithAccessibility(t *testing.T) {
 		t.Errorf("accessibility reads %q, not what the window shows now", o.shows())
 	}
 }
+
+func TestCaptureBuildsPendingFrame(t *testing.T) {
+	o := newOccludedHost(t, false)
+	o.frame()
+	o.s.occluded = true
+	o.count = 1
+	o.rt.changed()
+	if !o.frameAsked || o.rt.held {
+		t.Fatalf("expected a requested frame not yet held: pending %v, held %v", o.frameAsked, o.rt.held)
+	}
+	if w, h, pixels := o.capture(); w == 0 || h == 0 || len(pixels) == 0 || o.shows() != "1" {
+		t.Fatalf("capture returned %dx%d showing %q before the surface delivered its frame", w, h, o.shows())
+	}
+	accessNode(t, o.rt.accessTree(), platform.RoleText, "1")
+}
+
+func TestCaptureConsumesPendingPressOnce(t *testing.T) {
+	o := newOccludedHost(t, false)
+	d := &demo{name: "Ada", volume: 30}
+	o.rt.view = d.view
+	o.frame()
+	button := accessNode(t, o.rt.accessTree(), platform.RoleButton, "Increment")
+	o.event(platform.SurfaceEvent{Kind: platform.AccessAction, ID: button.ID, Action: platform.AccessPress})
+	if d.count != 0 {
+		t.Fatalf("press ran before a frame: %d", d.count)
+	}
+	o.capture()
+	if d.count != 1 {
+		t.Fatalf("capture did not consume the queued press: %d", d.count)
+	}
+	o.capture()
+	o.frame()
+	if d.count != 1 {
+		t.Fatalf("capture or the following surface frame repeated a press: %d", d.count)
+	}
+}
