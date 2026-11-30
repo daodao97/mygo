@@ -737,7 +737,15 @@ features GTK 4 lacks become X11-only code beside it.
   extended for the shadow, which its invisible borders cast: extended, it
   shows as a white line along the top. Other windows without a caption
   extend it by a pixel, without which a window with no borders has no
-  shadow. The build comes from `RtlGetVersion`, which no manifest changes.
+  shadow. A frameless window without a shadow, borders or a
+  `CornerRadius` is a popup (`WS_POPUP`, `drawsAll`): Windows gives every
+  overlapped window a caption, whatever its style, and keeps a window
+  with one at least as large as the caption and its buttons (136 by 39
+  pixels at 100%), which `WM_GETMINMAXINFO` does not lower; DWM does not
+  round such a panel either, whose rounded corners come with a border and
+  a shadow. A shadow or borders given later (`SetHasShadow`,
+  `SetResizable`) bring the caption back (`fitStyle`). The build comes
+  from `RtlGetVersion`, which no manifest changes.
 - The top edge of a window without a caption (`topedge.go`), which
   `WM_NCCALCSIZE` gives to the client area, where the webview's or the
   surface's window answers `HTCLIENT`, is a child window above them: a
