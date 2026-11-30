@@ -136,6 +136,9 @@ paragraphs selected, as a document joins them with blank lines as text
 and writes HTML too to keep their formatting, and
 `SelectedTexts` returns those parts, for a menu item copying them
 otherwise. A paragraph whose text grows at its end keeps the selection.
+`Selecting` reports whether the pointer is still selecting, pressed on
+the text and held down: an app that offers something to do with the
+selection, as a button beside it, shows it once `Selecting` turns false.
 
 Nested `Selectable` containers have separate selections. Buttons and
 text inputs keep their own interaction; their labels do not join the

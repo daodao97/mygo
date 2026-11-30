@@ -4809,6 +4809,9 @@ either.
   only grew at its end keeps the selection, as a reply streaming in. A
   container's `CopyData` makes what Copy writes from the parts
   `SelectedTexts` returns: each paragraph's ID, text and runes selected.
+  `Selecting` reads the drag (`textSelection.dragging`, or a lone
+  paragraph's editor's) without a flag, as `Pressed` would set one that
+  takes the text out of the selection.
 - **Tables** (`ui/table.go`, `ui/editable.go`). A table's rows are a
   `List`'s that scrolls both ways: the list lays its rows out at least as
   wide as the columns ask (`rowMinW`), and the header, outside the list,

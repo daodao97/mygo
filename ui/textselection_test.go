@@ -811,3 +811,48 @@ func TestContentTransitionSelectionPaintOrder(t *testing.T) {
 		tt.rt.close()
 	}
 }
+
+// TestSelectableSelecting checks that Selecting holds while the pointer
+// selects text, in a container and on a paragraph alone, turns false as
+// it lets go with the selection made, and keeps the text selectable.
+func TestSelectableSelecting(t *testing.T) {
+	const first, second = "Alpha beta", "Gamma delta"
+	for _, shared := range []bool{true, false} {
+		var selecting bool
+		tt := coreNewTester(func(c *context) {
+			if shared {
+				selecting = coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() {
+					coreText(c, first)
+					coreText(c, second)
+				}).Selecting()
+			} else {
+				selecting = coreText(c, first+"\n"+second).Selectable().Selecting()
+			}
+		}, 300, 150)
+		from, to, at := first, second, 3
+		if !shared {
+			from, to, at = first+"\n"+second, first+"\n"+second, len(first)+4
+		}
+		x0, y0 := selectableAt(t, tt, from, 2)
+		x1, y1 := selectableAt(t, tt, to, at)
+		if selecting {
+			t.Fatalf("shared=%v: selecting before a press", shared)
+		}
+		tt.Press(x0, y0)
+		if !selecting {
+			t.Errorf("shared=%v: not selecting while pressed", shared)
+		}
+		tt.Move(x1, y1)
+		if !selecting {
+			t.Errorf("shared=%v: not selecting while dragging", shared)
+		}
+		tt.Release(x1, y1)
+		if selecting {
+			t.Errorf("shared=%v: still selecting after the release", shared)
+		}
+		tt.Key(Cmd, KeyC)
+		if want := "pha beta\nGam"; tt.Clipboard() != want {
+			t.Errorf("shared=%v: copied %q, want %q", shared, tt.Clipboard(), want)
+		}
+	}
+}
