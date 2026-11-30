@@ -144,6 +144,9 @@ func (d *wavDecoder) Read(dst []float32) (int, error) {
 		dst[i] = v
 	}
 	d.pos += int64(n)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return n * d.channels, err
+	}
 	return n * d.channels, nil
 }
 
