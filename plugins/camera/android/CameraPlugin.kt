@@ -6,6 +6,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -16,7 +17,9 @@ import java.io.File
 class CameraPlugin : MyGoPlugin {
     private class Cam(val view: PreviewView) {
         val capture = ImageCapture.Builder().build()
+        var useCases: Array<UseCase> = emptyArray()
         var bound = false
+        var disposed = false
         var error = "the camera is not running"
     }
 
@@ -36,6 +39,9 @@ class CameraPlugin : MyGoPlugin {
 
     private fun start(c: Cam, front: Boolean) {
         PluginHost.requestPermissions(arrayOf(Manifest.permission.CAMERA)) { granted ->
+            if (c.disposed) {
+                return@requestPermissions
+            }
             if (!granted) {
                 c.error = "the app may not use the camera"
                 return@requestPermissions
@@ -43,6 +49,9 @@ class CameraPlugin : MyGoPlugin {
             val ctx = PluginHost.context
             val future = ProcessCameraProvider.getInstance(ctx)
             future.addListener({
+                if (c.disposed) {
+                    return@addListener
+                }
                 val owner = PluginHost.activity as? LifecycleOwner
                 if (owner == null) {
                     c.error = "no window to show the camera in"
@@ -50,8 +59,10 @@ class CameraPlugin : MyGoPlugin {
                 }
                 val preview = Preview.Builder().build().also { it.surfaceProvider = c.view.surfaceProvider }
                 val which = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val cases = arrayOf<UseCase>(preview, c.capture)
+                c.useCases = cases
                 runCatching {
-                    future.get().bindToLifecycle(owner, which, preview, c.capture)
+                    future.get().bindToLifecycle(owner, which, *cases)
                     c.bound = true
                 }.onFailure {
                     c.error = it.toString()
@@ -83,8 +94,12 @@ class CameraPlugin : MyGoPlugin {
                     })
             }
             "dispose" -> {
+                c.disposed = true
+                c.bound = false
                 cams.remove(id)
-                runCatching { ProcessCameraProvider.getInstance(PluginHost.context).get().unbindAll() }
+                if (c.useCases.isNotEmpty()) {
+                    runCatching { ProcessCameraProvider.getInstance(PluginHost.context).get().unbind(*c.useCases) }
+                }
                 reply.success(null)
             }
             else -> reply.failure(PluginFailure("NoMethod", method))
