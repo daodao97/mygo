@@ -1009,6 +1009,7 @@ func (rt *engine) animateExits(root *node, now time.Time, still, instant bool) {
 		id, r, p := x.id, x.r, x.p
 		s := r.sample(r.gone.moved(r.t.Exit, r.collapse, still), now)
 		if r.moving == 0 {
+			dropGhostLayers(r.ghost)
 			delete(rt.trans, id)
 			continue
 		}
@@ -1131,6 +1132,15 @@ func ghostOf(e *node) *node {
 		}
 	}
 	return g
+}
+
+// dropGhostLayers lets go of the layers the finished ghost and its children
+// painted into, as their state is no longer built into the frame.
+func dropGhostLayers(e *node) {
+	e.st.effectLayer = nil
+	for c := e.first; c != nil; c = c.next {
+		dropGhostLayers(c)
+	}
 }
 
 // animateColors moves e's background and border colors, once its styleFn
