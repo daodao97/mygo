@@ -521,12 +521,11 @@ func TestHTTPGetRetries(t *testing.T) {
 // A server that accepts the connection and never answers is given up on,
 // rather than holding a check open until the socket times out.
 func TestHTTPGetHeaderTimeout(t *testing.T) {
-	transport := httpClient().Transport.(*http.Transport)
 	defer func(r []time.Duration, d time.Duration) {
-		httpRetries, transport.ResponseHeaderTimeout = r, d
-	}(httpRetries, transport.ResponseHeaderTimeout)
+		httpRetries, httpHeaderTimeout = r, d
+	}(httpRetries, httpHeaderTimeout)
 	httpRetries = []time.Duration{time.Millisecond}
-	transport.ResponseHeaderTimeout = 50 * time.Millisecond
+	httpHeaderTimeout = 50 * time.Millisecond
 
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -535,12 +534,14 @@ func TestHTTPGetHeaderTimeout(t *testing.T) {
 	defer srv.Close()
 	defer close(block)
 
-	start := time.Now()
-	if _, err := httpGet(t.Context(), srv.URL+"/file"); err == nil {
-		t.Fatal("a server that never answers returned no error")
+	if _, err := httpGet(t.Context(), srv.URL+"/file"); err == nil || !strings.Contains(err.Error(), "no response within") {
+		t.Fatalf("a server that never answers: %v", err)
 	}
-	if waited := time.Since(start); waited > 5*time.Second {
-		t.Fatalf("waited %v for the headers of a response", waited)
+	// The deadline holds for the app's transport too, which has none.
+	Updater.SetHTTPClient(&http.Client{Transport: &http.Transport{}})
+	defer Updater.SetHTTPClient(nil)
+	if _, err := httpGet(t.Context(), srv.URL+"/file"); err == nil || !strings.Contains(err.Error(), "no response within") {
+		t.Fatalf("a server that never answers, through the app's client: %v", err)
 	}
 }
 
