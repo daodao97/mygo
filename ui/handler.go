@@ -181,7 +181,11 @@ func (e *node) ObserveInput(fn func(ev InputEvent)) *node {
 // TextCaret has the element take text from the system's input methods
 // while it has the keyboard focus, with their composition at r, the caret,
 // relative to the element's box: candidate windows show there. Its
-// InputText and Compose events (HandleInput) bring the text.
+// InputText and Compose events (HandleInput) bring the text. A key that
+// types text comes first, as InputKeyDown, and its text after it even when
+// fn took the key: the input method has it, which an Option chord types a
+// character with on macOS (Option+F, ƒ), so an element acting on such a
+// key itself drops the InputText that follows it.
 func (e *node) TextCaret(r Rect) *node {
 	e.caret, e.takesText = r, true
 	return e

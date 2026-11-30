@@ -1219,7 +1219,11 @@ func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, code KeyCod
 	}
 	if h := rt.focusHandler(); h != nil && !rt.claimed(k) && rt.deliver(h, InputEvent{Kind: InputKeyDown, Key: key, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat}) {
 		rt.blinkStart = rt.now()
-		rt.keyHandled = true
+		// An element taking text itself (TextCaret), as a terminal, takes
+		// the keys that type to wait for their text, which the input
+		// method brings after them as InputText: kept to type, as a text
+		// input keeps them. It drops the text of one it acted on itself.
+		rt.keyHandled = !(typesText(k) && h.editor == nil && h.takesText)
 		return true
 	}
 	if s := rt.states[rt.focused]; s != nil && s.editor != nil && s.editor.onTextKey != nil && s.flags&flagEditable != 0 &&

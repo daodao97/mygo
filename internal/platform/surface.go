@@ -649,7 +649,10 @@ type SurfaceEvent struct {
 	// Handled, where a backend sets it on KeyPressed, is set to whether
 	// a handler of the content acted on the key (HandleInput, OnTextKey),
 	// rather than a text input keeping it to type, whose text the input
-	// method brings after it. A key taken either way reports true.
+	// method brings after it. A typing key that an element taking text
+	// itself (ui's TextCaret) takes is kept to type too: its text comes
+	// as an event the element may drop. A key taken either way reports
+	// true.
 	Handled *bool
 	Text    string
 	Caret   int
