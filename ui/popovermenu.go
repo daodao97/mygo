@@ -1334,8 +1334,11 @@ func (m *menuParts) drawnItem(d *drawnMenu, it *platform.MenuItem, mi *MenuItem,
 	}
 	switch {
 	case !it.Enabled:
+		// TextMuted is the look of an item that cannot run: it is not
+		// faded again as a disabled element, which would leave it near
+		// 2:1 on the panel.
 		color = t.TextMuted
-		row.TextColor(color)
+		row.TextColor(color).DimDisabled(false)
 		if row.highlighted {
 			row.Background(t.SurfaceHover)
 		}
