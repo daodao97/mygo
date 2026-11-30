@@ -152,6 +152,55 @@ func TestListReorder(t *testing.T) {
 	if len(moves) != 3 || !slices.Equal(moves[2], []int{5, 0}) {
 		t.Errorf("moves %v, items %q", moves, items)
 	}
+	// Dragging past the list's top or bottom edge keeps the drop indicator
+	// and reorders to the start or end.
+	chosen.Clear()
+	b, _ = tt.Find("b")
+	tt.Press(b.X, b.Y+b.H/2)
+	tt.Move(b.X, b.Y)
+	tt.Move(b.X, -20)
+	if s.frame.e.paintAfterFn == nil {
+		t.Fatal("drop indicator disappeared when pointer moved above the list")
+	}
+	tt.Release(b.X, -20)
+	if len(moves) != 4 || !slices.Equal(moves[3], []int{5, 0}) || items[0] != "b" {
+		t.Errorf("drop above list: moves %v, items %q", moves, items)
+	}
+	b, _ = tt.Find("b")
+	tt.Press(b.X, b.Y+b.H/2)
+	tt.Move(b.X, b.Y+b.H)
+	tt.Move(b.X, 450)
+	if s.frame.e.paintAfterFn == nil {
+		t.Fatal("drop indicator disappeared when pointer moved below the list")
+	}
+	tt.Release(b.X, 450)
+	if len(moves) != 5 || !slices.Equal(moves[4], []int{0, 6}) || items[5] != "b" {
+		t.Errorf("drop below list: moves %v, items %q", moves, items)
+	}
+
+	// Beside the list, as over a sidebar, the rows have no place.
+	items = []string{"a", "b", "c", "d", "e", "f"}
+	moves = nil
+	tt = coreNewTester(func(c *context) {
+		coreRow(c).Fill().Children(func() {
+			coreBox(c).Size(100, 400)
+			coreList(c, &s, len(items), func(i int) {
+				coreText(c, items[i]).Padding(8)
+			}).Grow(1)
+		})
+	}, 300, 400)
+	b, _ = tt.Find("b")
+	e, _ = tt.Find("e")
+	tt.Press(b.X, b.Y+b.H/2)
+	tt.Move(b.X, b.Y)
+	tt.Move(50, e.Y)
+	if tt.rt.drag == nil || tt.rt.drag.over != 0 {
+		t.Errorf("the rows over the sidebar are over %v", tt.rt.drag)
+	}
+	tt.Release(50, e.Y)
+	if len(moves) != 0 {
+		t.Errorf("rows dropped beside the list moved: %v", moves)
+	}
 }
 
 // A list's rows dragged out with DragRows drag the value it makes of them,

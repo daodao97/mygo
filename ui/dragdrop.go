@@ -141,14 +141,30 @@ func (e *node) takes(accepts func(any) bool) {
 	e.st.accepts = accepts
 }
 
-// valueTarget returns the innermost element at (x, y) taking value.
+// valueTarget returns the innermost element at (x, y) taking value. Rows
+// of a list being reordered keep the list as their target while the
+// pointer is above or below it, or over what covers its ends, as a bar
+// floating over them: the rows go to its first or last place. Beside the
+// list, as over a sidebar, they have none.
 func (rt *engine) valueTarget(x, y float32, value any) uint64 {
 	for _, id := range rt.hitChain(x, y) {
-		if s := rt.states[id]; s != nil && s.flags&flagValueDrop != 0 && s.flags&flagDisabled == 0 && s.accepts != nil && s.accepts(value) {
+		if s := rt.states[id]; takesValue(s, value) {
 			return id
 		}
 	}
+	if d, ok := value.(*rowDrag); ok && d.s.frame.e != nil {
+		if s := rt.states[d.s.frame.e.id]; takesValue(s, value) {
+			if lx, _ := s.local(x, y); lx >= 0 && lx < s.w {
+				return s.id
+			}
+		}
+	}
 	return 0
+}
+
+// takesValue reports whether s takes value dropped on it.
+func takesValue(s *state, value any) bool {
+	return s != nil && s.flags&flagValueDrop != 0 && s.flags&flagDisabled == 0 && s.accepts != nil && s.accepts(value)
 }
 
 // dragMove starts dragging the source pressed once the pointer moved
