@@ -1153,8 +1153,30 @@ func (b *Backend) watchAnchorPresses() {
 }
 
 // flyoutAnchoredAt returns the focusable flyout that shows in a panel
-// whose anchor is under the press ev in its parent, or nil.
+// whose parent anchor or tray button is under the press ev, or nil.
 func (b *Backend) flyoutAnchoredAt(ev id) *window {
+	// A status item's window is not one of byNSWindow's application windows.
+	// Eat only primary presses so secondary clicks still open the tray menu.
+	if sendInt(ev, "type") == 1 {
+		for _, w := range b.byNSWindow {
+			if w.opts.Flyout == nil || w.popover != 0 || !w.flyout.Focusable || w.closed || !sendBool(w.win, "isVisible") {
+				continue
+			}
+			t, ok := w.flyout.Tray.(*tray)
+			if !ok || t == nil || t.button == 0 {
+				continue
+			}
+			win := send(t.button, "window")
+			if win == 0 || send(ev, "window") != win {
+				continue
+			}
+			p := msgPointFromView(t.button, sel("convertPoint:fromView:"), msgPoint(ev, sel("locationInWindow")), 0)
+			bounds := msgRect(t.button, sel("bounds"))
+			if p.X >= bounds.Origin.X && p.Y >= bounds.Origin.Y && p.X < bounds.Origin.X+bounds.Size.Width && p.Y < bounds.Origin.Y+bounds.Size.Height {
+				return w
+			}
+		}
+	}
 	p := b.byNSWindow[send(ev, "window")]
 	if p == nil || p.closed {
 		return nil

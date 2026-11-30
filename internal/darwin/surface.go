@@ -1372,8 +1372,9 @@ func registerSurfaceClass() {
 			}
 		}),
 		method("setFrameSize:", func(self id, cmd objc.SEL, size NSSize) {
+			previous := msgRect(self, sel("bounds")).Size
 			sendSuperSize(self, "MyGoSurfaceView", cmd, size)
-			if s := b().surfaceOf(self); s != nil {
+			if s := b().surfaceOf(self); s != nil && previous != size {
 				s.resized = true
 				s.send(platform.SurfaceEvent{Kind: platform.SurfaceResize})
 				send(self, "setNeedsDisplay:", 1)
