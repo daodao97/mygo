@@ -851,8 +851,9 @@ features GTK 4 lacks become X11-only code beside it.
   nothing GDI draws: it has no menu bar, like a window without a caption,
   and the buttons of its hidden title bar, layered without a bitmap too,
   show their pixels through DirectComposition (`compositor.go`), on a
-  Direct3D 11 device the windows share (`internal/gpu/d3d11/device`,
-  which links none of the renderer). A device found invalid after a
+  Direct3D 11 device shared with the native window renderers
+  (`internal/gpu/d3d11/device`, which links none of the renderer).
+  With WARP the compositor has its own device. A device found invalid after a
   failed draw, or whose GPU device signals its removed event
   (`ID3D11Device4::RegisterDeviceRemovedEvent`, waited for by a
   goroutine), is made again, and every window's buttons draw again;
@@ -5914,14 +5915,15 @@ either.
     context (`shared.go`), with the shaders, input layout and states, which
     never change: a device costs the driver tens of megabytes, which a
     window each would multiply (#1517). Each keeps its swap chain and what
-    its frames change, and the device goes with the last of them. They draw
+    its frames change. On hardware the Windows compositor borrows the
+    same device, which goes with its last borrower. They draw
     on the main thread, each frame binding all it draws with; the device is
     multithread protected (`ID3D10Multithread`) all the same, so that DXGI's
     calls on a swap chain from another thread are serialized with the
-    context's. A renderer made after the device was removed makes a new
-    one; those holding the old one fail their next frame (`Render`), and
-    their windows make them again on the new one, as after any failed
-    frame. A device made with WARP gives way the same way to one on the GPU
+    context's. The compositor or a renderer can first detect device
+    removal. Renderers holding the old device fail their next frame
+    (`Render`), and their windows make them again on the new one, as
+    after any failed frame. A device made with WARP gives way the same way to one on the GPU
     once a renderer made can make one, as a window drawing in software
     tries from time to time. It draws
     into a flip-model swap
