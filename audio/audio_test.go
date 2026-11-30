@@ -769,3 +769,78 @@ func TestMixDoesNotAllocate(t *testing.T) {
 		t.Error("the sound still plays")
 	}
 }
+
+type fakeDecoder struct{}
+
+func (d fakeDecoder) SampleRate() int             { return 44100 }
+func (d fakeDecoder) Channels() int               { return 2 }
+func (d fakeDecoder) Len() int64                  { return 44100 }
+func (d fakeDecoder) Read([]float32) (int, error) { return 0, io.EOF }
+func (d fakeDecoder) SetPosition(int64) error     { return nil }
+
+type readCloseSeeker struct {
+	*bytes.Reader
+	closed atomic.Bool
+}
+
+func (r *readCloseSeeker) Close() error { r.closed.Store(true); return nil }
+
+// The player's volume, pan and speed are gains a game sets, clamped to
+// the ranges they take.
+func TestPlayerSettings(t *testing.T) {
+	p := NewPlayer(fakeDecoder{})
+	defer p.Close()
+	if p.Volume() != 1 || p.Pan() != 0 || p.Speed() != 1 {
+		t.Fatalf("volume %v, pan %v, speed %v", p.Volume(), p.Pan(), p.Speed())
+	}
+	if p.SetVolume(-3).Volume() != 0 || p.SetVolume(2).Volume() != 2 {
+		t.Error("a volume not clamped to 0 and above")
+	}
+	if p.SetPan(-2).Pan() != -1 || p.SetPan(3).Pan() != 1 || p.SetPan(0.5).Pan() != 0.5 {
+		t.Error("a pan not clamped to the speakers")
+	}
+	if p.SetSpeed(0).Speed() != 1 || p.SetSpeed(-1).Speed() != 1 || p.SetSpeed(math.Inf(1)).Speed() != 1 {
+		t.Error("a non-positive or infinite speed took")
+	}
+	if p.SetSpeed(32).Speed() != 16 || p.SetSpeed(0.5).Speed() != 0.5 {
+		t.Error("a speed not clamped to 16")
+	}
+}
+
+// The volume everything plays at is a gain too.
+func TestGlobalVolume(t *testing.T) {
+	SetVolume(0.5)
+	defer SetVolume(1)
+	if Volume() != 0.5 {
+		t.Errorf("volume %v, want 0.5", Volume())
+	}
+	SetVolume(-2)
+	if Volume() != 0 {
+		t.Errorf("volume %v, want 0", Volume())
+	}
+}
+
+// OpenStream opens a player of the format the data starts with, and
+// closing it closes a reader that closes.
+func TestOpenStream(t *testing.T) {
+	RegisterFormat("faketone", "FAKE", func(r io.ReadSeeker) (Decoder, error) {
+		return fakeDecoder{}, nil
+	})
+	p, err := OpenStream(bytes.NewReader([]byte("FAKEdata")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+
+	r := &readCloseSeeker{Reader: bytes.NewReader([]byte("FAKEdata"))}
+	p, err = OpenStream(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+	wait.Until(t, "the reader closes", func() bool { return r.closed.Load() })
+
+	if _, err := OpenStream(bytes.NewReader([]byte("NOTHING"))); err == nil {
+		t.Error("a stream of no known format opened")
+	}
+}
