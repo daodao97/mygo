@@ -41,8 +41,8 @@ type Options struct {
 	// CheckRedirect limits the redirects followed when the request's
 	// redirect mode is "follow".
 	Client *http.Client
-	// Allow, when not nil, decides whether pages may make a request; a
-	// request it refuses rejects with an error.
+	// Allow, when not nil, decides whether pages may make a request,
+	// including each redirect followed; a request it refuses rejects with an error.
 	Allow func(r *http.Request) bool
 }
 
@@ -127,6 +127,9 @@ func (s *service) fetch(ctx context.Context, req request, send func(part) error)
 			}
 		} else if len(via) >= 20 { // as browsers
 			return errors.New("too many redirects")
+		}
+		if s.opts.Allow != nil && !s.opts.Allow(next) {
+			return fmt.Errorf("the app does not allow requests to %s", next.URL.Redacted())
 		}
 		redirected = true
 		return nil
