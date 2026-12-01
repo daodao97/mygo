@@ -157,7 +157,7 @@ func (e *node) spanStyle() (Span, float32) {
 		s.UnderlineOffset, s.offsetSet = t.decoOffset, true
 	}
 	if t.set&setStroke != 0 {
-		s.strokeWidth, s.strokeColor, s.strokeSet = t.strokeWidth, t.strokeColor, true
+		s.Stroke, s.strokeSet = TextStroke{t.strokeWidth, t.strokeColor}, true
 	}
 	if t.set&setShadow != 0 {
 		s.Shadow, s.shadowSet = t.shadow, true
@@ -198,7 +198,7 @@ func (e *node) spanStyle() (Span, float32) {
 			s.DecorationColor, s.decoColorSet = r.decoColor, r.decoColor.A == 0
 		}
 		if r.set&setStroke != 0 {
-			s.strokeWidth, s.strokeColor, s.strokeSet = r.strokeWidth, r.strokeColor, true
+			s.Stroke, s.strokeSet = TextStroke{r.strokeWidth, r.strokeColor}, true
 		}
 		if r.set&setShadow != 0 {
 			s.Shadow, s.shadowSet = r.shadow, true
@@ -220,8 +220,9 @@ func (s Span) faded(alpha float32) Span {
 		s.DecorationColor = c.Alpha(alpha)
 		s.decoColorSet = s.DecorationColor.A == 0
 	}
-	if s.strokeSet {
-		s.strokeColor = s.strokeColor.Alpha(alpha)
+	if _, ok := s.stroke(); ok {
+		s.Stroke.color = s.Stroke.color.Alpha(alpha)
+		s.strokeSet = true
 	}
 	if _, ok := s.shadow(); ok {
 		s.Shadow.color = s.Shadow.color.Alpha(alpha)
@@ -264,8 +265,8 @@ func over(s, base Span) Span {
 		// takes its corners and padding.
 		s.Radius, s.PaddingX, s.PaddingY, s.PaddingStart = base.Radius, base.PaddingX, base.PaddingY, base.PaddingStart
 	}
-	if !s.strokeSet {
-		s.strokeWidth, s.strokeColor, s.strokeSet = base.strokeWidth, base.strokeColor, base.strokeSet
+	if _, ok := s.stroke(); !ok {
+		s.Stroke, s.strokeSet = base.Stroke, base.strokeSet
 	}
 	if _, ok := s.shadow(); !ok {
 		s.Shadow, s.shadowSet = base.Shadow, base.shadowSet
