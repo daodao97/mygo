@@ -391,7 +391,7 @@ flyout too: see [a dialog over a flyout](#a-dialog-over-a-flyout).
 
 ## Flyouts
 
-A flyout is a window without a frame, a background or a taskbar button,
+A flyout is a window without a frame or a taskbar button,
 owned by its parent and placed next to a rectangle of it, its anchor: the
 list of a combo box, a hover card, a popover with a form. Unlike an
 [overlay](ui/overlays.md) of native UI or a popover of the page, it may
@@ -410,6 +410,10 @@ fl := mygo.NewFlyout(mygo.FlyoutOptions{
 	Content:   ui.View(app.suggestions),
 })
 ```
+
+`BackgroundColor` fills the flyout behind its page or native UI, in the
+syntax of `WindowOptions.BackgroundColor`, and makes it opaque instead of
+transparent.
 
 The anchor is in DIPs relative to the parent's content area, which is
 what `ui.Element.Bounds` gives for the element that opens the flyout; a
@@ -459,7 +463,9 @@ on the side `Placement` names, or the opposite one; the rest of the
 placement, and `Gap`, do not apply. As AppKit's popovers do, it has the
 keyboard while it shows, and with `Focusable` it closes as the user clicks
 elsewhere. Its content draws no background over the material: in native
-UI, `c.Vibrancy()` reports it, so a view draws its own panel elsewhere:
+UI, `c.Vibrancy()` reports it, so a view draws its own panel elsewhere.
+`BackgroundColor` replaces the material with that color, arrow included
+(macOS 14), and `c.Vibrancy()` then reports none:
 
 ```go
 func (app *App) about(c *ui.Context) {
