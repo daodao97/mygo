@@ -56,9 +56,13 @@ type method struct {
 	// is (streams).
 	chans   []bool
 	streams bool
-	result  reflect.Type
-	hasErr  bool
-	pc      uintptr
+	// sources marks the parameters that are sources (*Source[T]), which
+	// the page fills, and hasSources tells that any is.
+	sources    []bool
+	hasSources bool
+	result     reflect.Type
+	hasErr     bool
+	pc         uintptr
 }
 
 type eventInfo struct {
@@ -224,15 +228,21 @@ func newMethod(service, name string, fn reflect.Value) (*method, error) {
 	for i := start; i < ft.NumIn(); i++ {
 		p := ft.In(i)
 		isChan := p.Implements(channelParamType)
+		isSource := p.Implements(sourceParamType)
 		t := p
 		if isChan {
 			t = reflect.Zero(p).Interface().(channelParam).valueType()
+		}
+		if isSource {
+			t = reflect.Zero(p).Interface().(sourceParam).valueType()
 		}
 		if err := validateType(t); err != nil {
 			return nil, fmt.Errorf("mygo: %s: parameter %d: %w", where, i-start+1, err)
 		}
 		mi.params = append(mi.params, p)
 		mi.chans = append(mi.chans, isChan)
+		mi.sources = append(mi.sources, isSource)
+		mi.hasSources = mi.hasSources || isSource
 		mi.streams = mi.streams || isChan
 	}
 	switch ft.NumOut() {
@@ -264,6 +274,9 @@ func newMethod(service, name string, fn reflect.Value) (*method, error) {
 func validateType(t reflect.Type) error {
 	if hasChannel(t, map[reflect.Type]bool{}) {
 		return fmt.Errorf("type %s holds a Channel, which can only be a parameter", t)
+	}
+	if hasSource(t, map[reflect.Type]bool{}) {
+		return fmt.Errorf("type %s holds a Source, which can only be a parameter", t)
 	}
 	return tsgen.Validate(t)
 }
@@ -304,6 +317,17 @@ func (m *method) call(w *Window, page, parent context.Context, token string, arg
 			cancel()
 		}()
 	}
+	var srcs []*source
+	if m.hasSources {
+		// The sources close when the method returns, before its result is
+		// sent; the page's send rejects from then on. The hooks have been
+		// set since Bind named the type.
+		defer func() {
+			if hooks := sourceHooksPtr.Load(); hooks != nil {
+				hooks.close(srcs)
+			}
+		}()
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic: %v", r)
@@ -332,6 +356,26 @@ func (m *method) call(w *Window, page, parent context.Context, token string, arg
 			in = append(in, v)
 			continue
 		}
+		if m.sources[i] {
+			// The page passes the id of its source.
+			var id int64
+			if i < len(args) {
+				_ = json.Unmarshal(args[i], &id)
+			}
+			if id <= 0 {
+				return nil, fmt.Errorf("invalid argument %d: not a Source", i+1)
+			}
+			hooks := sourceHooksPtr.Load()
+			if hooks == nil {
+				return nil, fmt.Errorf("invalid argument %d: not a Source", i+1)
+			}
+			s := hooks.newSource(w, page, ctx, id, token)
+			srcs = append(srcs, s)
+			v := reflect.New(t.Elem())
+			v.Interface().(sourceParam).init(s)
+			in = append(in, v)
+			continue
+		}
 		if m.variadic && i == last {
 			for j := i; j < len(args); j++ {
 				v, err := decodeArg(args[j], t.Elem(), j)
@@ -353,7 +397,8 @@ func (m *method) call(w *Window, page, parent context.Context, token string, arg
 		in = append(in, v)
 	}
 	// Middleware wraps only the invocation: the arguments decode once,
-	// here, whatever their kind, and channels close in the defer above.
+	// here, whatever their kind, and channels and sources close in the
+	// defers above.
 	// It gets a copy of in, which keeps in from escaping to the heap on
 	// the path of apps without middleware.
 	if r := runners.Load(); r != nil {

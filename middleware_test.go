@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -313,13 +314,23 @@ type mwPoint struct{ X, Y int }
 type mwKinds struct{}
 
 // All takes a parameter of each kind method.call decodes: the context, a
-// value, a struct, a pointer, a channel and a variadic tail.
-func (mwKinds) All(ctx context.Context, n int, p mwPoint, ptr *string, ch *Channel[string], rest ...string) (string, error) {
+// value, a struct, a pointer, a channel, a source and a variadic tail.
+func (mwKinds) All(ctx context.Context, n int, p mwPoint, ptr *string, ch *Channel[string], src *Source[string], rest ...string) (string, error) {
 	if err := ch.Send("streamed"); err != nil {
 		return "", err
 	}
+	var got []string
+	for v, err := range src.Values() {
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		got = append(got, v)
+	}
 	v, _ := ctx.Value(mwKey{}).(string)
-	return fmt.Sprintf("%d %d,%d %s %v %s", n, p.X, p.Y, *ptr, rest, v), nil
+	return fmt.Sprintf("%d %d,%d %s %v %v %s", n, p.X, p.Y, *ptr, got, rest, v), nil
 }
 
 // Missing takes two values; the page passes only the first.
@@ -335,13 +346,19 @@ func TestMiddlewareAroundEachParameterKind(t *testing.T) {
 	})
 	_, fw := testWindow(t, WindowOptions{})
 
-	page(fw, `{"t":"call","id":1,"k":"tok","m":"MwKinds.All","a":[7,{"X":1,"Y":2},"p",5,"a","b"]}`)
+	page(fw, `{"t":"call","id":1,"k":"tok","m":"MwKinds.All","a":[7,{"X":1,"Y":2},"p",5,6,"a","b"]}`)
+	page(fw, `{"t":"src-push","c":6,"k":"tok","p":"up1"}`)
+	page(fw, `{"t":"src-push","c":6,"k":"tok","p":"up2"}`)
+	page(fw, `{"t":"src-end","c":6,"k":"tok"}`)
 	reply := received(t, fw, func(m map[string]any) bool { return m["t"] == "reply" && m["id"] == float64(1) })
-	if reply["ok"] != true || reply["v"] != "7 1,2 p [a b] mw" {
-		t.Errorf("reply = %v, want ok with 7 1,2 p [a b] mw", reply)
+	if reply["ok"] != true || reply["v"] != "7 1,2 p [up1 up2] [a b] mw" {
+		t.Errorf("reply = %v, want ok with 7 1,2 p [up1 up2] [a b] mw", reply)
 	}
-	var streamed, ended bool
+	var streamed, ended, srcClosed bool
 	for _, m := range pageMessages(t, fw) {
+		if m["t"] == "src-close" && m["c"] == float64(6) {
+			srcClosed = true
+		}
 		if m["t"] == "chan" && m["c"] == float64(5) {
 			if m["end"] == true {
 				ended = true
@@ -352,6 +369,9 @@ func TestMiddlewareAroundEachParameterKind(t *testing.T) {
 	}
 	if !streamed || !ended {
 		t.Errorf("channel: streamed %v, closed %v; want both", streamed, ended)
+	}
+	if !srcClosed {
+		t.Error("the source did not close when the method returned")
 	}
 
 	page(fw, `{"t":"call","id":2,"k":"tok","m":"MwKinds.Missing","a":[4]}`)
@@ -364,14 +384,17 @@ func TestMiddlewareAroundEachParameterKind(t *testing.T) {
 		t.Fatalf("middleware saw %d calls, want 2", len(calls))
 	}
 	args := calls[0].Args
-	if calls[0].Method != "MwKinds.All" || len(args) != 6 {
-		t.Fatalf("Call = %+v, want MwKinds.All with 6 arguments", calls[0])
+	if calls[0].Method != "MwKinds.All" || len(args) != 7 {
+		t.Fatalf("Call = %+v, want MwKinds.All with 7 arguments", calls[0])
 	}
-	if args[0] != 7 || args[1] != (mwPoint{1, 2}) || *args[2].(*string) != "p" || args[4] != "a" || args[5] != "b" {
+	if args[0] != 7 || args[1] != (mwPoint{1, 2}) || *args[2].(*string) != "p" || args[5] != "a" || args[6] != "b" {
 		t.Errorf("Args = %v", args)
 	}
 	if _, ok := args[3].(*Channel[string]); !ok {
 		t.Errorf("Args[3] = %T, want *Channel[string]", args[3])
+	}
+	if _, ok := args[4].(*Source[string]); !ok {
+		t.Errorf("Args[4] = %T, want *Source[string]", args[4])
 	}
 	if a := calls[1].Args; len(a) != 2 || a[0] != 4 || a[1] != 0 {
 		t.Errorf("Missing's Args = %v, want [4 0]", a)

@@ -18,8 +18,9 @@ type Call struct {
 	Method string
 	// Args are the call's decoded arguments, without the leading
 	// context.Context a method may take: the values the method receives,
-	// to read, not to modify. A channel parameter (*Channel[T]) appears
-	// as itself.
+	// to read, not to modify. A channel (*Channel[T]) or source
+	// (*Source[T]) parameter appears as itself: receiving from a source
+	// here takes its values from the method.
 	Args []any
 }
 
