@@ -28,8 +28,7 @@ func contentWindow(t *testing.T, view func(c *ui.Context)) (*Window, *fake.Windo
 	t.Helper()
 	w := NewWindow(WindowOptions{Width: 300, Height: 200, Content: ui.View(view)})
 	t.Cleanup(w.Destroy)
-	wins := fb.Windows()
-	fw := wins[len(wins)-1]
+	fw := fakeWindow(w)
 	s := fw.FakeSurface()
 	if s == nil {
 		t.Fatal("the window has no surface")
@@ -46,8 +45,7 @@ func TestContentReadyToShow(t *testing.T) {
 	t.Cleanup(w.Destroy)
 	ready := make(chan struct{}, 2)
 	w.OnReadyToShow(func() { ready <- struct{}{} })
-	wins := fb.Windows()
-	s := wins[len(wins)-1].FakeSurface()
+	s := fakeWindow(w).FakeSurface()
 	onMain(func() {}) // what the window posted ran
 	if len(ready) != 0 {
 		t.Fatal("ready before its first frame")
@@ -89,8 +87,7 @@ func TestContentViewRunsAfterNewWindow(t *testing.T) {
 		})
 		w = NewWindow(opts)
 		t.Cleanup(w.Destroy)
-		wins := fb.Windows()
-		return w, wins[len(wins)-1]
+		return w, fakeWindow(w)
 	}
 
 	var titles []string
@@ -129,13 +126,14 @@ func TestContentViewRunsAfterNewWindow(t *testing.T) {
 		var w *Window
 		w = NewWindow(WindowOptions{Title: "Hidden frame", Content: ui.View(func(c *ui.Context) {
 			ui.Text(c, w.Title())
-			visibleInFrame = append(visibleInFrame, fb.Windows()[len(fb.Windows())-1].IsVisible())
+			visibleInFrame = append(visibleInFrame, fakeWindow(w).IsVisible())
 		})})
 		t.Cleanup(w.Destroy)
-		fb.Windows()[len(fb.Windows())-1].FakeSurface().Frame()
+		fw = fakeWindow(w)
+		fw.FakeSurface().Frame()
 	})
 	onMain(func() {})
-	if fw := fb.Windows()[len(fb.Windows())-1]; !slices.Equal(visibleInFrame, []bool{false}) || !fw.IsVisible() {
+	if !slices.Equal(visibleInFrame, []bool{false}) || !fw.IsVisible() {
 		t.Errorf("visible in the frame drawn hidden: %v, then %v", visibleInFrame, fw.IsVisible())
 	}
 	onMain(func() { fb.FramesOnShow = true })
@@ -145,7 +143,7 @@ func TestContentViewRunsAfterNewWindow(t *testing.T) {
 	onMain(func() { fb.FramesOnShow = false })
 	w := NewWindow(WindowOptions{Content: ui.View(func(c *ui.Context) {})})
 	t.Cleanup(w.Destroy)
-	if fw := fb.Windows()[len(fb.Windows())-1]; !fw.IsVisible() {
+	if fw := fakeWindow(w); !fw.IsVisible() {
 		t.Error("not shown by NewWindow called from another goroutine")
 	}
 	onMain(func() { fb.FramesOnShow = true })
@@ -188,7 +186,7 @@ func TestContentFirstFrameWaits(t *testing.T) {
 			ui.Text(c, "hello")
 		})})
 		t.Cleanup(w.Destroy)
-		fw = fb.Windows()[len(fb.Windows())-1]
+		fw = fakeWindow(w)
 		// The system draws the first frame on NewWindow's turn.
 		fw.FakeSurface().Frame()
 	})
@@ -310,8 +308,7 @@ func testContentTitleBar(t *testing.T, style TitleBarStyle) {
 	view := func(c *ui.Context) { bar = c.TitleBar() }
 	w := NewWindow(WindowOptions{Width: 300, Height: 200, TitleBarStyle: style, TitleBarHeight: 52, Content: ui.View(view)})
 	t.Cleanup(w.Destroy)
-	wins := fb.Windows()
-	fw := wins[len(wins)-1]
+	fw := fakeWindow(w)
 	s := fw.FakeSurface()
 	onMain(func() {
 		w.native = &contentTitleBarWindow{Window: w.native, t: t}
@@ -515,8 +512,7 @@ func TestContentHiddenWindowButtons(t *testing.T) {
 	view := func(c *ui.Context) { bar = c.TitleBar() }
 	w := NewWindow(WindowOptions{Width: 300, Height: 200, TitleBarStyle: TitleBarHidden, HideWindowButtons: true, Content: ui.View(view)})
 	t.Cleanup(w.Destroy)
-	wins := fb.Windows()
-	fw := wins[len(wins)-1]
+	fw := fakeWindow(w)
 	if !fw.Opts.HideWindowButtons {
 		t.Error("the backend was not told to hide the window buttons")
 	}
@@ -544,8 +540,7 @@ func TestContentMaximizeButton(t *testing.T) {
 	}
 	w := NewWindow(WindowOptions{Width: 300, Height: 200, TitleBarStyle: TitleBarHidden, HideWindowButtons: true, Content: ui.View(view)})
 	t.Cleanup(w.Destroy)
-	wins := fb.Windows()
-	fw := wins[len(wins)-1]
+	fw := fakeWindow(w)
 	s := fw.FakeSurface()
 	onMain(func() {
 		w.native = &contentTitleBarWindow{Window: w.native, t: t}

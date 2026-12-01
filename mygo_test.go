@@ -103,11 +103,17 @@ func testWindow(t *testing.T, opts WindowOptions) (*Window, *fake.Window) {
 	t.Helper()
 	w := NewWindow(opts)
 	t.Cleanup(w.Destroy)
-	wins := fb.Windows()
-	fw := wins[len(wins)-1]
+	fw := fakeWindow(w)
 	// Like a page loaded with LoadHTML.
 	onMain(func() { fw.H.NavigationCommitted("about:blank") })
 	return w, fw
+}
+
+// fakeWindow returns the fake native window of w. Not the backend's last
+// window: what a test before left running, as a document it had opened,
+// can create one at any time.
+func fakeWindow(w *Window) *fake.Window {
+	return onMainValue(func() *fake.Window { return w.native.(*fake.Window) })
 }
 
 // readyWindow is testWindow for a window whose page is loaded.
