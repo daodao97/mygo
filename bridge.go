@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/bridge"
 	"github.com/egoist/mygo/internal/platform"
@@ -177,8 +178,9 @@ const (
 )
 
 // evalCanceled, a hook of tests, runs after eval delivered the
-// cancellation of its context.
-var evalCanceled func()
+// cancellation of its context. Cancellations run on goroutines of their
+// own, which may outlive the test that set it, so it is atomic.
+var evalCanceled atomic.Pointer[func()]
 
 // eval returns the JSON result of code, which shares the memory of the
 // page's answer.
@@ -195,8 +197,8 @@ func (w *Window) eval(ctx context.Context, code string) (jsontext.Value, error) 
 	ch := make(chan result, 3)
 	stop := context.AfterFunc(ctx, func() {
 		deliver(ch, result{err: ctx.Err()})
-		if evalCanceled != nil {
-			evalCanceled()
+		if f := evalCanceled.Load(); f != nil {
+			(*f)()
 		}
 	})
 	defer stop()

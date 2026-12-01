@@ -323,8 +323,8 @@ func TestSplitGapSamePassAndKey(t *testing.T) {
 	ttPlain := NewTester(func(c *Context) {
 		Split(c, &plainLeft, func() { Box(c).Fill() }, func() { Box(c).Fill() }).Fill()
 	}, 300, 100)
-	plainAllocs := testing.AllocsPerRun(20, func() { ttPlain.Frame() })
-	gapAllocs := testing.AllocsPerRun(20, func() { tt.Frame() })
+	plainAllocs := allocsPerRun(t, 20, func() { ttPlain.Frame() })
+	gapAllocs := allocsPerRun(t, 20, func() { tt.Frame() })
 	if gapAllocs > plainAllocs {
 		t.Fatalf("SplitGap frame allocs = %v, want <= plain Split (%v)", gapAllocs, plainAllocs)
 	}

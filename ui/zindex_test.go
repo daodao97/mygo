@@ -358,7 +358,7 @@ func TestZIndexAllocs(t *testing.T) {
 		plain.Frame()
 		raised.Frame()
 	}
-	a, b := testing.AllocsPerRun(50, plain.Frame), testing.AllocsPerRun(50, raised.Frame)
+	a, b := allocsPerRun(t, 50, plain.Frame), allocsPerRun(t, 50, raised.Frame)
 	if b > a {
 		t.Errorf("a frame allocates %.0f times with z-indexes, %.0f without", b, a)
 	}

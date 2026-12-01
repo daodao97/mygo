@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ebitengine/purego"
+
+	"github.com/egoist/mygo/internal/media"
 	"github.com/egoist/mygo/internal/wait"
 	"github.com/egoist/mygo/ui"
 )
@@ -85,6 +88,121 @@ func TestShortWebMSeeksOverHTTP(t *testing.T) {
 		})
 		p.Close()
 	}
+}
+
+// TestStaleDownloadBuffering checks that a video over HTTP plays when the
+// last buffering message of its download is a stale one, under 100%,
+// after the download buffer stopped buffering: that element posts its
+// messages after it lets go of its lock, so two of its threads can post
+// theirs in the wrong order, as for a short AVI whose index, at its end,
+// the demuxer reads as the last of it comes. It posts no other after it.
+func TestStaleDownloadBuffering(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "rgb.webm", time.Time{}, bytes.NewReader(rgbWebM))
+	}))
+	t.Cleanup(srv.Close)
+	eng, err := newEngine(source{url: srv.URL + "/rgb.webm"})
+	if err != nil {
+		t.Skip(err)
+	}
+	defer eng.Close()
+	e := eng.(*gstEngine)
+	dl := elementOfType(t, e.pipe, "GstDownloadBuffer")
+	wait.Until(t, "the first picture, and the whole video downloaded", func() bool {
+		st, err := e.State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.mu.Lock()
+		buffering := e.buffering
+		e.mu.Unlock()
+		busy, ok := downloadBufferingOf(dl)
+		return st == media.Ready && !buffering && ok && !busy
+	})
+	var newBuffering func(src uintptr, percent int32) uintptr
+	var setStats func(msg uintptr, mode, avgIn, avgOut int32, left int64)
+	var post func(el, msg uintptr) bool
+	lib := gstLib(t)
+	purego.RegisterLibFunc(&newBuffering, lib, "gst_message_new_buffering")
+	purego.RegisterLibFunc(&setStats, lib, "gst_message_set_buffering_stats")
+	purego.RegisterLibFunc(&post, lib, "gst_element_post_message")
+	msg := newBuffering(dl, 1)
+	setStats(msg, gstBufferingDownload, 0, 0, -1)
+	post(dl, msg)
+	eng.Play()
+	wait.Until(t, "the end", func() bool {
+		st, err := e.State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st == media.Ended
+	})
+}
+
+// downloadBufferingOf asks a download buffer whether it buffers.
+func downloadBufferingOf(el uintptr) (busy, ok bool) {
+	q := gstQueryNewBuffering(gstFormatPercent)
+	defer gstMiniObjectUnref(q)
+	if !gstElementQuery(el, q) {
+		return false, false
+	}
+	var b, percent int32
+	gstQueryParseBufferingPercent(q, &b, &percent)
+	return b != 0, true
+}
+
+func gstLib(t *testing.T) uintptr {
+	t.Helper()
+	lib, err := purego.Dlopen("libgstreamer-1.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lib
+}
+
+// elementOfType is the element of a type in a bin, or in the bins in it,
+// which it waits for: a playbin makes its elements as it learns the
+// stream.
+func elementOfType(t *testing.T, bin uintptr, typeName string) uintptr {
+	t.Helper()
+	var iterate func(bin uintptr) uintptr
+	var next func(it uintptr, v *gValue) int32
+	var free func(it uintptr)
+	var getObject func(v *gValue) uintptr
+	lib := gstLib(t)
+	purego.RegisterLibFunc(&iterate, lib, "gst_bin_iterate_recurse")
+	purego.RegisterLibFunc(&next, lib, "gst_iterator_next")
+	purego.RegisterLibFunc(&free, lib, "gst_iterator_free")
+	gobject, err := purego.Dlopen("libgobject-2.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	purego.RegisterLibFunc(&getObject, gobject, "g_value_get_object")
+	var found uintptr
+	wait.Until(t, "the playbin's "+typeName, func() bool {
+		want := gTypeFromName(typeName)
+		if want == 0 {
+			return false
+		}
+		it := iterate(bin)
+		defer free(it)
+		for {
+			var v gValue
+			r := next(it, &v)
+			if r != 1 { // GST_ITERATOR_OK; a resync tries again
+				return false
+			}
+			el := getObject(&v)
+			// G_OBJECT_TYPE: the first word of its class, its first word.
+			typ := *(*uintptr)(cptr(*(*uintptr)(cptr(el))))
+			gValueUnset(&v)
+			if typ == want {
+				found = el // the bin keeps it
+				return true
+			}
+		}
+	})
+	return found
 }
 
 // sound.mp4 is 0.5 s of silent AAC in MP4, with no video, made with

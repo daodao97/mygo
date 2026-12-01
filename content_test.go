@@ -487,7 +487,7 @@ func TestContentMenuRightToLeft(t *testing.T) {
 			ui.Row(c).Direction(ui.RightToLeft).Size(100, 100).ContextMenu(func(m *ui.Menu) { m.Item("Right to left") })
 		})
 	}
-	_, _, s := contentWindow(t, view)
+	_, fw, s := contentWindow(t, view)
 	for _, x := range []float64{50, 150} {
 		onMain(func() {
 			s.Send(platform.SurfaceEvent{Kind: platform.PointerDown, X: x, Y: 50, Button: 1})
@@ -497,7 +497,7 @@ func TestContentMenuRightToLeft(t *testing.T) {
 		onMain(func() {}) // the menu, posted
 	}
 	var got []string
-	for _, p := range fb.Popups() {
+	for _, p := range fb.WindowPopups(fw) {
 		got = append(got, fmt.Sprintf("%s %v", p.Menu.Items[0].Label, p.Menu.RightToLeft))
 	}
 	if want := []string{"Left to right false", "Right to left true"}; !slices.Equal(got, want) {

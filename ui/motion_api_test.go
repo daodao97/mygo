@@ -479,7 +479,7 @@ func TestInViewMargin(t *testing.T) {
 			below, above = card.InViewMargin(0, 0, 80, 0), card.InViewMargin(80, 0, 0, 0)
 			inside, deep = card.InViewMargin(-50), card.InViewMargin(-90)
 			sides, unused = card.InViewMargin(80, 0), card.InViewMargin()
-			allocs = testing.AllocsPerRun(10, func() { card.InViewMargin(80) })
+			allocs = allocsPerRun(t, 10, func() { card.InViewMargin(80) })
 		})
 	}, 200, 400)
 	tt.Frame()

@@ -360,24 +360,32 @@ func (b *Backend) SetApplicationMenu(m *platform.Menu) {
 	b.mu.Unlock()
 }
 
-// PopupMenu notes the context menu shown, which Popups returns.
-func (b *Backend) PopupMenu(m *platform.Menu, _ platform.Window, pos *platform.Point) {
+// PopupMenu notes the context menu shown, which WindowPopups returns.
+func (b *Backend) PopupMenu(m *platform.Menu, w platform.Window, pos *platform.Point) {
 	b.mu.Lock()
-	b.popups = append(b.popups, Popup{Menu: m, Pos: pos})
+	b.popups = append(b.popups, Popup{Menu: m, Window: w, Pos: pos})
 	b.mu.Unlock()
 }
 
-// Popup is a context menu shown at Pos.
+// Popup is a context menu shown over Window (nil for none) at Pos.
 type Popup struct {
-	Menu *platform.Menu
-	Pos  *platform.Point
+	Menu   *platform.Menu
+	Window platform.Window
+	Pos    *platform.Point
 }
 
-// Popups returns the context menus shown, in order.
-func (b *Backend) Popups() []Popup {
+// WindowPopups returns the context menus shown over w, in order. The
+// backend outlives tests, so each reads the menus of its own windows.
+func (b *Backend) WindowPopups(w platform.Window) []Popup {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return slices.Clone(b.popups)
+	var out []Popup
+	for _, p := range b.popups {
+		if p.Window == w {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {

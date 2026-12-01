@@ -650,7 +650,7 @@ func TestMenuAllocs(t *testing.T) {
 			if chosen != -1 {
 				t.Fatalf("row %d chosen from a menu not shown", chosen)
 			}
-			return testing.AllocsPerRun(50, tt.Frame)
+			return allocsPerRun(t, 50, tt.Frame)
 		}
 		without := frame(none)
 		for kind, name := range map[int]string{contextMenu: "ContextMenu", menuButton: "Menu"} {

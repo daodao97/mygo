@@ -95,7 +95,10 @@ const (
 
 	gstStateChangeAsync = 2
 
-	gstFormatTime = 3
+	gstFormatTime    = 3
+	gstFormatPercent = 5
+
+	gstBufferingDownload = 1
 
 	gstSeekFlagFlush    = 1
 	gstSeekFlagAccurate = 2
@@ -121,9 +124,21 @@ const (
 	// gstMessageTypeOffset is where a GstMessage keeps its type, after
 	// its GstMiniObject (GST_MESSAGE_TYPE).
 	gstMessageTypeOffset = 64
+	// gstMessageSrcOffset is where it keeps its source, after its type
+	// and timestamp (GST_MESSAGE_SRC).
+	gstMessageSrcOffset = gstMessageTypeOffset + 16
 	// gstBufferPTSOffset is where a GstBuffer keeps its PTS, after its
 	// GstMiniObject and pool (GST_BUFFER_PTS).
 	gstBufferPTSOffset = 72
+)
+
+// Asked for a download's buffering, as a buffering message of one may be
+// stale (downloadBuffering).
+var (
+	gstMessageParseBufferingStats func(msg uintptr, mode, avgIn, avgOut *int32, left *int64)
+	gstQueryNewBuffering          func(format int32) uintptr
+	gstQueryParseBufferingPercent func(query uintptr, busy, percent *int32)
+	gstElementQuery               func(el, query uintptr) bool
 )
 
 // gValue is a GValue: its type, and two words of value.
@@ -168,6 +183,10 @@ func loadGStreamer() error {
 		purego.RegisterLibFunc(&gstBusTimedPopFiltered, gst, "gst_bus_timed_pop_filtered")
 		purego.RegisterLibFunc(&gstMessageParseError, gst, "gst_message_parse_error")
 		purego.RegisterLibFunc(&gstMessageParseBuffering, gst, "gst_message_parse_buffering")
+		purego.RegisterLibFunc(&gstMessageParseBufferingStats, gst, "gst_message_parse_buffering_stats")
+		purego.RegisterLibFunc(&gstQueryNewBuffering, gst, "gst_query_new_buffering")
+		purego.RegisterLibFunc(&gstQueryParseBufferingPercent, gst, "gst_query_parse_buffering_percent")
+		purego.RegisterLibFunc(&gstElementQuery, gst, "gst_element_query")
 		purego.RegisterLibFunc(&gstMiniObjectUnref, gst, "gst_mini_object_unref")
 		purego.RegisterLibFunc(&gstObjectUnref, gst, "gst_object_unref")
 		purego.RegisterLibFunc(&gstElementSeek, gst, "gst_element_seek")
@@ -294,9 +313,11 @@ type gstEngine struct {
 	// it did. A seek waits for those, as a seek asked for while another
 	// goes is dropped by matroskademux reading a stream (HTTP, in push
 	// mode), and as the pipeline's ASYNC_DONE tells neither which it ends.
-	prerolled  bool
-	seeking    bool
-	changing   bool
+	prerolled bool
+	seeking   bool
+	changing  bool
+	// playing is whether the pipeline was last asked to play.
+	playing    bool
 	seekTo     time.Duration
 	seekSet    bool
 	rate       float64
@@ -583,6 +604,8 @@ func (e *gstEngine) handle(msg uintptr, kind uint32) {
 		if e.seekSet || first && e.rate != 1 {
 			e.seekLocked(e.seekTo)
 		}
+		// It plays once it settled (applyState).
+		e.applyState()
 	case gstMessageEOS:
 		if e.state == media.Loading && !e.sinkHadPicture() {
 			// It played to its end, and no picture reached the sink, as
@@ -617,6 +640,9 @@ func (e *gstEngine) handle(msg uintptr, kind uint32) {
 		var percent int32
 		gstMessageParseBuffering(msg, &percent)
 		e.buffering = percent < 100
+		if busy, ok := downloadBuffering(msg); ok {
+			e.buffering = busy
+		}
 		switch {
 		case e.buffering && e.state == media.Ready:
 			e.state = media.Buffering
@@ -630,6 +656,32 @@ func (e *gstEngine) handle(msg uintptr, kind uint32) {
 	if e.wake != nil {
 		go e.wake()
 	}
+}
+
+// downloadBuffering reports whether the element that posted a buffering
+// message of a download, as the playbin's download buffer of a video over
+// HTTP, buffers now, which the message may no longer tell: that element
+// works the message out under its lock and posts it after, so the threads
+// that write what came and read what the demuxer asks for can post theirs
+// in the wrong order, the last a stale one under 100%, as when a demuxer
+// reads the end of a short file the instant all of it came. It posts no
+// other, and a video taken as buffering for good would never play.
+func downloadBuffering(msg uintptr) (busy, ok bool) {
+	var mode, in, out int32
+	var left int64
+	gstMessageParseBufferingStats(msg, &mode, &in, &out, &left)
+	src := *(*uintptr)(unsafe.Add(cptr(msg), gstMessageSrcOffset))
+	if mode != gstBufferingDownload || src == 0 {
+		return false, false
+	}
+	q := gstQueryNewBuffering(gstFormatPercent)
+	defer gstMiniObjectUnref(q)
+	if !gstElementQuery(src, q) {
+		return false, false
+	}
+	var b, percent int32
+	gstQueryParseBufferingPercent(q, &b, &percent)
+	return b != 0, true
 }
 
 // missingDecoder is the media type of a missing-plugin message of a
@@ -682,15 +734,30 @@ func goString(p *byte) string {
 
 // applyState plays the pipeline when the player plays it, unless a
 // stream fills its buffer.
+//
+// It plays only once it settled: prerolled, with no seek or change of its
+// state under way, whose end applies it again (handle). A pipeline asked
+// to play while it prerolls goes on to play by itself once it prerolled,
+// on a thread of GStreamer's, and a pause asked for meanwhile, as a
+// player paused as soon as it shows its first picture is, could leave it
+// waiting for good for a preroll that never came, its seeks with it.
 func (e *gstEngine) applyState() {
 	if e.closed {
 		return
 	}
-
-	state := int32(gstStatePaused)
 	if e.wantPlay && !e.buffering && e.state != media.Ended && e.state != media.Failed {
-		state = gstStatePlaying
+		if e.prerolled && !e.seeking && !e.changing {
+			e.setState(gstStatePlaying)
+		}
+		return
 	}
+	e.setState(gstStatePaused)
+}
+
+// setState asks the pipeline for state, noting a change it completes
+// later.
+func (e *gstEngine) setState(state int32) {
+	e.playing = state == gstStatePlaying
 	if gstElementSetState(e.pipe, state) == gstStateChangeAsync {
 		e.changing = true
 	}
@@ -789,12 +856,19 @@ func (e *gstEngine) Seek(d time.Duration) {
 // seekLocked seeks the pipeline to d at the rate, or keeps d for once it
 // prerolled, or prerolled again: of the seeks asked for meanwhile, as a
 // slider dragged asks for them, the last goes.
+//
+// A pipeline that plays pauses first: one seeking as it plays prerolls
+// again and goes on to play by itself, as one asked to play while it
+// prerolls does (applyState). It plays again once the seek ended.
 func (e *gstEngine) seekLocked(d time.Duration) {
 	if e.closed {
 		return
 	}
 	e.seekTo, e.seekSet = d, true
 	e.lastPosNs = int64(d)
+	if e.playing {
+		e.setState(gstStatePaused)
+	}
 	if !e.prerolled || e.seeking || e.changing {
 		return
 	}

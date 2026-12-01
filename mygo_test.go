@@ -1393,8 +1393,9 @@ func TestEvalLateReply(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	delivered := make(chan struct{})
 	var once sync.Once
-	evalCanceled = func() { once.Do(func() { close(delivered) }) }
-	t.Cleanup(func() { evalCanceled = nil })
+	canceled := func() { once.Do(func() { close(delivered) }) }
+	evalCanceled.Store(&canceled)
+	t.Cleanup(func() { evalCanceled.Store(nil) })
 	fw.AsyncCallback = func(body string, reply func(string, error)) {
 		postMain(func() {
 			cancel()

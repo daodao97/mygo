@@ -1460,6 +1460,25 @@ func TestRegisterAppFontReachesSystemsNewMakes(t *testing.T) {
 	}
 }
 
+// A System New made takes the app's fonts registered since its last
+// layout as a frame reads its Generation, before the frame's first
+// layout: that layout would otherwise change the generation the frame
+// started with, and the next frame lay out everything again, and drop
+// the layouts elements hold, as TestHeldText found after a test that
+// registered a font.
+func TestGenerationTakesAppFonts(t *testing.T) {
+	s := New()
+	s.Layout(Params{Text: "before", Style: Style{Size: 13}})
+	if err := RegisterAppFont(gomono.TTF, "MyGo Test Generation Mono"); err != nil {
+		t.Fatal(err)
+	}
+	gen := s.Generation()
+	s.Layout(Params{Text: "after", Style: Style{Size: 13}})
+	if got := s.Generation(); got != gen {
+		t.Errorf("the first layout after a font registered changed the generation from %d to %d", gen, got)
+	}
+}
+
 // Registering an app's font again, the same data under the same family,
 // does nothing: neither Shared nor a System New makes registers it again,
 // as each Tester's would, which kept a font again in each (#1902). The

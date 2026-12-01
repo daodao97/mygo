@@ -1333,9 +1333,15 @@ func (s *System) LayoutsMade() uint64 {
 // its layouts, as it lets go of its fonts (EndFrame) or takes other ones:
 // the layouts it returned before are then to be made anew. Until then they
 // still draw, with the fonts they were made with.
+//
+// A System New made takes the app's fonts registered since it last
+// looked first, as its next layout would: a frame that reads the
+// generation as it starts then lays out with the generation its layouts
+// have, rather than one its first layout changes.
 func (s *System) Generation() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.takeAppFonts()
 	return s.gen
 }
 
