@@ -384,6 +384,46 @@ text, the tags of formatting that models write (`<b>`, `<i>`, `<u>`,
 `<s>`, `<code>`, `<kbd>`, `<mark>`, `<sub>`, `<sup>` and `<br>`) apply;
 `HTML` builds HTML blocks, as for `<details>` or `<think>`.
 
+## Front matter
+
+The metadata at the start of a document, YAML between `---` lines or TOML
+between `+++` lines, is read with the `ExtFrontmatter` extension, which
+`Default` leaves out: a reply that opens with a thematic break and has
+another further down is not front matter.
+
+```go
+app.md.EnableFrontmatter()
+```
+
+The fences stand alone on the document's first line and on a later one,
+the closing fence the opening one's. Without a closing fence there is no
+front matter, and the lines read as CommonMark does.
+
+A view shows it as a collapsible block of code, closed at first, its
+metadata highlighted as YAML or TOML: nothing reads it as either, so
+lists, nested maps and values on several lines show as written.
+`EnableFrontmatter` enables the extension and its collapsible view when
+setting up the options, preserving other extensions (or using `Default`
+when none are set). Setting `Options.Extensions` to include
+`parser.ExtFrontmatter` alone reads the metadata but leaves its default
+view hidden; apps that only parse or hide metadata do not link the
+collapsible UI. `HideFrontmatter` hides an enabled view. `Block` builds it
+as you like instead, from the block's `Info`, `yaml` or `toml`, and `Lines`, the
+metadata between the fences. To read it, parse the source once, as it is
+loaded, not in `Block`, which runs every frame:
+
+```go
+d := parser.New(parser.Default | parser.ExtFrontmatter)
+d.Set(src)
+if d.Len() > 1 && d.Block(1).Kind == parser.Frontmatter {
+	meta := parseYAML(d.Lines(1)) // with the YAML library of your choice
+}
+```
+
+`Stream` shows the lines as CommonMark does until the closing fence's line
+is complete, so front matter streaming in shows for a moment as a thematic
+break and a heading.
+
 ## Styling
 
 A view looks as the window does, in its fonts and colors. `Theme` sets
@@ -438,6 +478,8 @@ their descriptions, and code blocks groups named by their language,
 with a Copy code button. A task's check box is read-only, or, with
 `OnTask`, named by the task's text, takes the focus, and asks for the
 other state when assistive technology presses it, as a click does.
+Front matter is a group named Front matter, whose header is a disclosure,
+expanded or collapsed.
 
 ## The parser
 
@@ -468,7 +510,9 @@ Blocks and inlines are flat slices in document order, each with its
 byte range in the source (`Start` and `End`) and the index after its
 children (`Next`). `Inlines` parses a block's inlines the first time it
 is asked. `New(ext)` reads other extensions than `Default`, and
-`SetStreaming` completes the end as `Stream` does.
+`SetStreaming` completes the end as `Stream` does. With `ExtFrontmatter`,
+the document's first block may be a `Frontmatter`, whose lines (`Lines`)
+are the metadata, unparsed.
 
 As GitHub's spec has it, `HTML` escapes the raw tags whose content a
 browser reads to their end — `title`, `textarea`, `style`, `xmp`,
