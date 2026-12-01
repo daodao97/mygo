@@ -83,7 +83,7 @@ func validate(t reflect.Type, seen map[reflect.Type]bool) error {
 		return validate(t.Elem(), seen)
 	case reflect.Map:
 		k := t.Key()
-		if k.Kind() != reflect.String && !isNumber(k.Kind()) && !implements(k, textMarshaler) {
+		if k.Kind() != reflect.String && !isNumber(k.Kind()) && !implements(k, textMarshaler) && !implements(k, textAppender) {
 			return fmt.Errorf("map key type %s cannot be encoded as JSON", k)
 		}
 		return validate(t.Elem(), seen)
