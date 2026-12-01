@@ -102,6 +102,17 @@ func TestValues(t *testing.T) {
 	}
 }
 
+func TestValueUintptr(t *testing.T) {
+	got, err := value(uintptr(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sqlitecore.Value{Type: sqlitecore.Integer, Int: 7}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("value = %#v, want %#v", got, want)
+	}
+}
+
 func TestSQLiteFeatures(t *testing.T) {
 	db := testDB(t, ":memory:")
 	if v := query(t, db, "SELECT sqlite_version()").Values[0][0]; v != "3.53.4" {
