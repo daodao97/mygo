@@ -209,6 +209,14 @@ It also gets files dropped on the app's Dock icon (macOS) and files passed
 on the command line. As with deep links, the single instance lock makes the
 first instance get the files of later ones on Windows and Linux.
 
+For command-line launches, including `go run`, call
+`mygo.App.SetFileExtensions("md", ".markdown")` before `Run` to add file
+types to the ones from `fileAssociations`. The match uses the last
+extension and ignores case. Calling it again replaces the runtime list,
+and calling it with none clears that list. The running instance uses its
+current list for forwarded launches. Declare system file associations in
+`mygo.config.ts` for the file manager to offer the app.
+
 Apps whose windows each show a file get this and the rest of what
 document-based apps do from [documents](documents.md).
 

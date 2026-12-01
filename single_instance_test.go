@@ -326,11 +326,14 @@ func TestSingleInstanceBeforeReady(t *testing.T) {
 	if !App.RequestSingleInstanceLock() {
 		t.Fatal("first instance did not acquire ownership")
 	}
-	file := filepath.Join(t.TempDir(), "forwarded.txt")
-	if err := os.WriteFile(file, []byte("ok"), 0600); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	packaged, registered := filepath.Join(dir, "forwarded.txt"), filepath.Join(dir, "forwarded.NOTE")
+	for _, file := range []string{packaged, registered} {
+		if err := os.WriteFile(file, []byte("ok"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	got := make(chan string, 3)
+	got := make(chan string, 4)
 	defer App.OnSecondInstance(func([]string, string) { got <- "activation" })()
 	defer App.OnOpenFile(func(path string) { got <- path })()
 	defer App.OnOpenURL(func(raw string) { got <- raw })()
@@ -348,8 +351,9 @@ func TestSingleInstanceBeforeReady(t *testing.T) {
 		App.ready = true
 		App.mu.Unlock()
 	})
-	cmd := exec.Command(os.Args[0], "-test.run=^$", file, "mygo-test://queued")
-	cmd.Env = append(os.Environ(), "MYGO_TEST_SECOND_INSTANCE=1")
+	cmd := exec.Command(os.Args[0], "-test.run=^$", "forwarded.txt", "forwarded.NOTE", "mygo-test://queued")
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "MYGO_TEST_SECOND_INSTANCE=1")
 	out, err := cmd.Output()
 	if err != nil || strings.TrimSpace(string(out)) != "forwarded\npassed the foreground on" {
 		t.Fatalf("second instance: %s %v", out, err)
@@ -365,6 +369,10 @@ func TestSingleInstanceBeforeReady(t *testing.T) {
 		t.Fatalf("delivered before ready: %s", event)
 	default:
 	}
+	// Queued file arguments use the receiver's configuration when it
+	// delivers them, even if the configuration changed after forwarding.
+	App.SetFileExtensions("note")
+	defer App.SetFileExtensions()
 	onMain(func() {
 		App.mu.Lock()
 		App.ready = true
@@ -376,10 +384,10 @@ func TestSingleInstanceBeforeReady(t *testing.T) {
 		}
 	})
 	seen := map[string]bool{}
-	for range 3 {
+	for range 4 {
 		seen[wait.For(t, "queued second-instance event", got)] = true
 	}
-	if !seen["activation"] || !seen[file] || !seen["mygo-test://queued"] {
+	if !seen["activation"] || !seen[packaged] || !seen[registered] || !seen["mygo-test://queued"] {
 		t.Fatalf("queued events: %v", seen)
 	}
 }

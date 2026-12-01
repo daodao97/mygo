@@ -83,9 +83,15 @@ func TestMain(m *testing.M) {
 	App.SetName("MyGoTest")
 	// Keep running when tests close their windows.
 	App.OnWindowAllClosed(func() {})
-	App.WhenReady(func() {
-		go func() { os.Exit(m.Run()) }()
-	})
+	if ext := os.Getenv("MYGO_TEST_FILE_EXTENSION"); ext != "" {
+		App.SetFileExtensions(ext)
+		App.OnOpenFile(func(path string) { fmt.Println(path) })
+		whenLaunched(func() { os.Exit(0) })
+	} else {
+		App.WhenReady(func() {
+			go func() { os.Exit(m.Run()) }()
+		})
+	}
 	if err := App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

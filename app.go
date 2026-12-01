@@ -97,6 +97,10 @@ type Application struct {
 	onWindowCreated   listeners[func(*Window)]
 
 	onNotificationClick listeners[func(string)]
+
+	// fileExtensions is the immutable set of runtime extensions. mu guards
+	// replacing it and taking a snapshot for command-line file delivery.
+	fileExtensions map[string]struct{}
 }
 
 // App is the application singleton.
@@ -666,9 +670,10 @@ func (a *Application) OnOpenURL(fn func(url string)) (off func()) {
 // OnOpenFile is called when a file is opened with the application: one of
 // the types of fileAssociations in mygo.config.ts opened from the file manager,
 // a file dropped on the Dock icon (macOS), or one passed on the command
-// line. Register it before Run to receive the files the app was launched
-// with; on Windows and Linux, RequestSingleInstanceLock makes the first
-// instance get those of later ones.
+// line with an extension from fileAssociations or SetFileExtensions.
+// Register it before Run to receive the files the app was launched with.
+// On Windows and Linux, RequestSingleInstanceLock makes the first instance
+// get those of later ones.
 func (a *Application) OnOpenFile(fn func(path string)) (off func()) {
 	return a.onOpenFile.add(fn, false)
 }

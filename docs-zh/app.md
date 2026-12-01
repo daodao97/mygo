@@ -144,6 +144,8 @@ mygo.App.OnOpenFile(func(path string) {
 
 它也会收到拖放到应用 Dock 图标上的文件（macOS），以及命令行传入的文件。与深度链接一样，单一实例锁让第一个实例在 Windows 和 Linux 上收到后续实例的文件。
 
+通过命令行启动时（包括 `go run`），可在 `Run` 之前调用 `mygo.App.SetFileExtensions("md", ".markdown")`，补充 `fileAssociations` 中的文件类型。匹配只看文件名最后一个扩展名，忽略大小写。再次调用会替换运行时列表，不带参数调用会清空该列表。已运行的实例使用当前列表处理转发来的启动参数。要让文件管理器提供此应用作为打开方式，请在 `mygo.config.ts` 中声明系统文件关联。
+
 每个窗口各显示一个文件的应用，可以通过[文稿](documents.md)功能实现上述行为，以及文稿类应用的其他功能。
 
 ## 最近使用的文稿
