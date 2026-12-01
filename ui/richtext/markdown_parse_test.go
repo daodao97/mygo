@@ -63,8 +63,8 @@ func TestParseMarkdown(t *testing.T) {
 		{"a  \nb", TextOf(para(ParagraphStyle{}, Run{Text: "a"}), para(ParagraphStyle{}, Run{Text: "b"}))},
 		{"1. a\\\n   b", TextOf(para(ParagraphStyle{List: Numbers}, Run{Text: "a"}), para(ParagraphStyle{Indent: 1}, Run{Text: "b"}))},
 		{"| a | b |\n|---|---|\n| 1 | **2** |", TextOf(
-			para(ParagraphStyle{}, Run{Text: "a\tb", Attributes: bold}),
-			para(ParagraphStyle{}, Run{Text: "1\t"}, Run{Text: "2", Attributes: bold}),
+			para(ParagraphStyle{Row: HeaderRow, Columns: "--"}, Run{Text: "a\tb"}),
+			para(ParagraphStyle{Row: BodyRow, Columns: "--"}, Run{Text: "1\t"}, Run{Text: "2", Attributes: bold}),
 		)},
 		{"x <u>under *it*</u> <b>b</b>", TextOf(para(ParagraphStyle{}, Run{Text: "x "}, Run{Text: "under ", Attributes: Attributes{Underline: true}},
 			Run{Text: "it", Attributes: Attributes{Underline: true, Italic: true}}, Run{Text: " "}, Run{Text: "b", Attributes: bold}))},
@@ -282,9 +282,9 @@ func TestParseMarkdownEdgeCases(t *testing.T) {
 			name: "table_breaks_in_header_and_cells",
 			src:  "| **a<br>b** | c |\n|---|---|\n| **x**<br> | *y* |\n| | |",
 			want: TextOf(
-				para(ParagraphStyle{}, Run{Text: "a\nb\tc", Attributes: bold}),
-				para(ParagraphStyle{}, Run{Text: "x", Attributes: bold}, Run{Text: "\n\t"}, Run{Text: "y", Attributes: italic}),
-				para(ParagraphStyle{}, Run{Text: "\t"}),
+				para(ParagraphStyle{Row: HeaderRow, Columns: "--"}, Run{Text: "a\u2028b", Attributes: bold}, Run{Text: "\tc"}),
+				para(ParagraphStyle{Row: BodyRow, Columns: "--"}, Run{Text: "x", Attributes: bold}, Run{Text: "\u2028\t"}, Run{Text: "y", Attributes: italic}),
+				para(ParagraphStyle{Row: BodyRow, Columns: "--"}, Run{Text: "\t"}),
 			),
 		},
 		{

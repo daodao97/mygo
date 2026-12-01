@@ -65,6 +65,13 @@ func (t Text) Markdown() string {
 			quote = listQuote + under + quote[len(listQuote):]
 		}
 		switch {
+		case st.Row != NoRow:
+			end := tableEnd(paras, i)
+			// quote holds the item's column when it is under one.
+			writeMarkdownTable(&b, paras[i:end], quote)
+			i = end - 1
+			prevList = false
+			continue
 		case st.CodeBlock:
 			fence := "```"
 			for k := i; k < len(paras) && paras[k].Style.CodeBlock; k++ {
