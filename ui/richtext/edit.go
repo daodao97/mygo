@@ -59,11 +59,31 @@ func (v *view) replace(start, end int, s string) {
 	}
 	// The caret moves inside the edit, so that its step's selection after
 	// is where redo puts it.
+	if spans, ins, plain, ok := keepCells(d.text, start, end, s); ok {
+		// A table keeps its cells: what's between its tabs goes, they stay.
+		if len(spans) == 0 && ins == "" {
+			return // Backspace at a cell's start: nothing to take
+		}
+		s = ins
+		caret := start + utf8.RuneCountInString(s)
+		v.lockedEdit(func(e *Edit) {
+			for k := len(spans) - 1; k >= 0; k-- {
+				e.ReplaceString(spans[k][0], spans[k][1], "", attrs)
+			}
+			if plain {
+				unrow(e, start)
+			}
+			e.ReplaceString(start, start, s, attrs)
+			d.anchor, d.caret = caret, caret
+		})
+	} else {
+		caret := start + utf8.RuneCountInString(s)
+		v.lockedEdit(func(e *Edit) {
+			e.ReplaceString(start, end, s, attrs)
+			d.anchor, d.caret = caret, caret
+		})
+	}
 	caret := start + utf8.RuneCountInString(s)
-	v.lockedEdit(func(e *Edit) {
-		e.ReplaceString(start, end, s, attrs)
-		d.anchor, d.caret = caret, caret
-	})
 	v.selAnchor, v.caret = caret, caret
 	if s == "" && start < end {
 		// Typing again where text was deleted gets its attributes, until
@@ -231,6 +251,10 @@ func (v *view) enter() {
 	a, z := v.selection()
 	p := v.shown.paraAt(v.caret)
 	st := v.para(p).style
+	if st.Row != NoRow && a == z {
+		v.tableEnter()
+		return
+	}
 	ps := v.shown.paraStart(p)
 	pe := ps + v.para(p).n
 	if a == z && ps == pe {
