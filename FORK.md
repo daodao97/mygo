@@ -301,6 +301,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | `desktopcontrol` | `plugins/desktopcontrol` | 从 Miya 下沉的 macOS 显示器/窗口、ScreenCaptureKit JPEG、键鼠、AX 对话框与 gamma 遮屏；纯 Go，无网络入口，授权与租约由使用方负责 |
 | `Network.PathStatus` / `OnPathChanged` | `network_path.go` | 通过可选接口 `platform.NetworkPathSource` 扩展上游的 `NetworkModule` |
 | `Router.Reset` / `History` / `Transitioning` / JSON 持久化 | `ui/router*.go` | 上游只有 `Back`/`Forward`/`Go`/`Push`/`Replace`；Miya 使用 `Transitioning` |
+| imagepicker `Recent` / `Export` | `plugins/imagepicker` | iOS 列出相册最近的照片和视频（缩略图），按 ID 导出原文件；需要相册权限（`NSPhotoLibraryUsageDescription`），Android 暂报 NoMethod。**Miya 在用**（手机输入框面板第一排）。通用，可以提交上游 |
 | markdown `Options.Menu` | `ui/markdown/view.go` | 在视图自己的右键菜单（Copy、Select All、Copy as Markdown）后追加菜单项，传入选中内容的 Markdown；**Miya 在用**（回复的「引用」）。通用，可以提交上游 |
 | inline combobox | `ui/combobox.go` | 提交 `0f6c018e`、`bc60b9d5`；上游没有 |
 | `DecodeBitmapSize` | `ui/bitmap.go` | 按显示尺寸解码；依赖上游的 `Bitmap.remake` |

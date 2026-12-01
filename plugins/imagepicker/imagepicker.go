@@ -50,6 +50,73 @@ func Pick(ctx context.Context, o Options) ([]string, error) {
 	return r.Paths, err
 }
 
+// Access is what the user lets Recent read of their library.
+type Access string
+
+const (
+	// Full is the whole library.
+	Full Access = "full"
+	// Limited is the photos the user chose to share with the app.
+	Limited Access = "limited"
+	// Denied is none: the user declined, or the device restricts it.
+	Denied Access = "denied"
+)
+
+// RecentOptions are what Recent lists.
+type RecentOptions struct {
+	// Kind is what it lists: Images by default.
+	Kind Kind
+	// Limit is how many at most, the newest first: 30 by default.
+	Limit int
+	// Size is the side of the thumbnails in points: 200 by default.
+	Size float64
+}
+
+// Item is a photo or video of the user's library.
+type Item struct {
+	// ID names it to Export.
+	ID string `json:"id"`
+	// Thumbnail is the path of a square JPEG of it in the app's temporary
+	// directory.
+	Thumbnail string `json:"thumbnail"`
+	// Video is whether it is a video, Duration its length in seconds.
+	Video    bool    `json:"video"`
+	Duration float64 `json:"duration"`
+}
+
+// Recent lists the newest photos and videos of the user's library, as a
+// chat's composer offers them to attach. The first call asks the user for
+// the library (NSPhotoLibraryUsageDescription says why); when they decline
+// it returns Denied and no items. Unlike Pick, it needs that permission.
+// iOS only: elsewhere it reports errors.ErrUnsupported.
+func Recent(ctx context.Context, o RecentOptions) ([]Item, Access, error) {
+	if o.Kind == "" {
+		o.Kind = Images
+	}
+	if o.Limit <= 0 {
+		o.Limit = 30
+	}
+	if o.Size <= 0 {
+		o.Size = 200
+	}
+	var r struct {
+		Access Access `json:"access"`
+		Items  []Item `json:"items"`
+	}
+	err := mygo.Native(pluginID).Call(ctx, "recent", map[string]any{"kind": o.Kind, "limit": o.Limit, "size": o.Size}, &r)
+	return r.Items, r.Access, err
+}
+
+// Export writes the photo or video Recent listed as id to the app's
+// temporary directory, as it is in the library, and returns its path.
+func Export(ctx context.Context, id string) (string, error) {
+	var r struct {
+		Path string `json:"path"`
+	}
+	err := mygo.Native(pluginID).Call(ctx, "export", map[string]any{"id": id}, &r)
+	return r.Path, err
+}
+
 // Capture shows the camera, for a photo, and returns the path of a JPEG of it
 // in the app's temporary directory, "" when the user went back.
 func Capture(ctx context.Context) (string, error) {

@@ -2,13 +2,24 @@
   "mobile": {
     "id": "imagepicker",
     "ios": {
-      "sources": ["ios/*.swift"],
+      "sources": [
+        "ios/*.swift"
+      ],
       "class": "ImagePickerPlugin",
-      "frameworks": ["PhotosUI", "Photos"],
-      "infoPlist": {"NSCameraUsageDescription": "This app takes photos with the camera."}
+      "frameworks": [
+        "PhotosUI",
+        "Photos",
+        "AVFoundation"
+      ],
+      "infoPlist": {
+        "NSCameraUsageDescription": "This app takes photos with the camera.",
+        "NSPhotoLibraryUsageDescription": "This app shows your recent photos and videos to attach them."
+      }
     },
     "android": {
-      "sources": ["android/*.kt"],
+      "sources": [
+        "android/*.kt"
+      ],
       "class": "ImagePickerPlugin"
     }
   }
