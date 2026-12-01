@@ -291,7 +291,7 @@ func (b *Backend) Windows() []*Window {
 }
 
 func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler) (platform.Window, error) {
-	w := &Window{b: b, H: h, Opts: o, title: o.Title, zoom: o.Zoom, bounds: platform.Rect{X: o.X, Y: o.Y, Width: o.Width, Height: o.Height}, maximized: o.Maximized, full: o.FullScreen, opacity: o.Opacity}
+	w := &Window{b: b, H: h, Opts: o, title: o.Title, zoom: o.Zoom, bounds: platform.Rect{X: o.X, Y: o.Y, Width: o.Width, Height: o.Height}, maximized: o.Maximized, full: o.FullScreen, opacity: o.Opacity, alwaysOnTop: o.AlwaysOnTop}
 	if o.Surface {
 		w.surface = &Surface{w: w, Scale: 1}
 	}
@@ -589,13 +589,17 @@ type Window struct {
 	minimized bool
 	maximized bool
 	full      bool
-	zoom      float64
-	closed    bool
-	devtools  bool
-	pid       int  // SetProcessID
-	gpuPID    int  // SetGPUProcessID
-	audible   bool // SetAudible
-	muted     bool // SetAudioMuted
+	// alwaysOnTop is what SetAlwaysOnTop set last, and centers counts the
+	// calls of Center.
+	alwaysOnTop bool
+	centers     int
+	zoom        float64
+	closed      bool
+	devtools    bool
+	pid         int  // SetProcessID
+	gpuPID      int  // SetGPUProcessID
+	audible     bool // SetAudible
+	muted       bool // SetAudioMuted
 	// capture is the page's capture of each kind (SetCapture).
 	capture [platform.CaptureDisplay + 1]platform.CaptureState
 	pip     bool // TogglePictureInPicture
@@ -779,8 +783,8 @@ func (w *Window) SetMaximizable(bool)              {}
 func (w *Window) IsMaximizable() bool              { return w.Opts.Maximizable }
 func (w *Window) SetClosable(bool)                 {}
 func (w *Window) IsClosable() bool                 { return w.Opts.Closable }
-func (w *Window) SetAlwaysOnTop(bool)              {}
-func (w *Window) IsAlwaysOnTop() bool              { return w.Opts.AlwaysOnTop }
+func (w *Window) SetAlwaysOnTop(v bool)            { w.mu.Lock(); w.alwaysOnTop = v; w.mu.Unlock() }
+func (w *Window) IsAlwaysOnTop() bool              { w.mu.Lock(); defer w.mu.Unlock(); return w.alwaysOnTop }
 func (w *Window) Show() {
 	w.mu.Lock()
 	w.visible = true
@@ -799,8 +803,18 @@ func (w *Window) framesOnShow() {
 
 func (w *Window) Hide()           { w.mu.Lock(); w.visible = false; w.mu.Unlock() }
 func (w *Window) IsVisible() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.visible }
-func (w *Window) Focus()          { w.H.Focused() }
-func (w *Window) Blur()           { w.H.Blurred() }
+func (w *Window) Focus() {
+	w.mu.Lock()
+	w.focused = true
+	w.mu.Unlock()
+	w.H.Focused()
+}
+func (w *Window) Blur() {
+	w.mu.Lock()
+	w.focused = false
+	w.mu.Unlock()
+	w.H.Blurred()
+}
 func (w *Window) IsFocused() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.focused }
 
 // CornerRadius is the frameless window's WindowOptions.CornerRadius, as
@@ -820,15 +834,18 @@ func (w *Window) CornerRadius() float64 {
 // SetCornerRadius makes CornerRadius r, as a system that rounds the window.
 func (w *Window) SetCornerRadius(r float64) { w.mu.Lock(); w.radius = r; w.mu.Unlock() }
 
-func (w *Window) Minimize()                       { w.mu.Lock(); w.minimized = true; w.mu.Unlock(); w.H.Minimized() }
-func (w *Window) IsMinimized() bool               { w.mu.Lock(); defer w.mu.Unlock(); return w.minimized }
-func (w *Window) Maximize()                       { w.mu.Lock(); w.maximized = true; w.mu.Unlock(); w.H.Maximized() }
-func (w *Window) Unmaximize()                     { w.mu.Lock(); w.maximized = false; w.mu.Unlock(); w.H.Unmaximized() }
-func (w *Window) IsMaximized() bool               { w.mu.Lock(); defer w.mu.Unlock(); return w.maximized }
-func (w *Window) Restore()                        { w.mu.Lock(); w.minimized = false; w.mu.Unlock(); w.H.Restored() }
-func (w *Window) SetFullScreen(v bool)            { w.mu.Lock(); w.full = v; w.mu.Unlock() }
-func (w *Window) IsFullScreen() bool              { w.mu.Lock(); defer w.mu.Unlock(); return w.full }
-func (w *Window) Center()                         {}
+func (w *Window) Minimize()            { w.mu.Lock(); w.minimized = true; w.mu.Unlock(); w.H.Minimized() }
+func (w *Window) IsMinimized() bool    { w.mu.Lock(); defer w.mu.Unlock(); return w.minimized }
+func (w *Window) Maximize()            { w.mu.Lock(); w.maximized = true; w.mu.Unlock(); w.H.Maximized() }
+func (w *Window) Unmaximize()          { w.mu.Lock(); w.maximized = false; w.mu.Unlock(); w.H.Unmaximized() }
+func (w *Window) IsMaximized() bool    { w.mu.Lock(); defer w.mu.Unlock(); return w.maximized }
+func (w *Window) Restore()             { w.mu.Lock(); w.minimized = false; w.mu.Unlock(); w.H.Restored() }
+func (w *Window) SetFullScreen(v bool) { w.mu.Lock(); w.full = v; w.mu.Unlock() }
+func (w *Window) IsFullScreen() bool   { w.mu.Lock(); defer w.mu.Unlock(); return w.full }
+func (w *Window) Center()              { w.mu.Lock(); w.centers++; w.mu.Unlock() }
+
+// Centers returns how many times Center was called.
+func (w *Window) Centers() int                    { w.mu.Lock(); defer w.mu.Unlock(); return w.centers }
 func (w *Window) SetOpacity(v float64)            { w.mu.Lock(); w.opacity = v; w.mu.Unlock() }
 func (w *Window) Opacity() float64                { w.mu.Lock(); defer w.mu.Unlock(); return w.opacity }
 func (w *Window) SetHasShadow(bool)               {}
@@ -852,33 +869,33 @@ func (w *Window) SetThumbBar(buttons []platform.ThumbButton) error {
 }
 
 // ActiveAppearance reports what SetActiveAppearance set last.
-func (w *Window) ActiveAppearance() bool             { w.mu.Lock(); defer w.mu.Unlock(); return w.active }
-func (w *Window) SetMenu(m *platform.Menu)           { w.mu.Lock(); w.menu = m; w.mu.Unlock() }
-func (w *Window) StartDrag()                         {}
-func (w *Window) TitleBarDoubleClicked()             {}
-func (w *Window) LoadURL(url string)                 { w.mu.Lock(); w.url = url; w.mu.Unlock() }
-func (w *Window) LoadHTML(html, _ string)            { w.addHTML(html) }
-func (w *Window) LoadFile(path, _ string)            { w.mu.Lock(); w.url = "file://" + path; w.mu.Unlock() }
-func (w *Window) Reload(bool)                        {}
-func (w *Window) StopLoading()                       {}
-func (w *Window) GoBack()                            {}
-func (w *Window) GoForward()                         {}
-func (w *Window) CanGoBack() bool                    { return false }
-func (w *Window) CanGoForward() bool                 { return false }
-func (w *Window) URL() string                        { w.mu.Lock(); defer w.mu.Unlock(); return w.url }
-func (w *Window) IsLoading() bool                    { return false }
-func (w *Window) SetZoom(f float64)                  { w.mu.Lock(); w.zoom = f; w.mu.Unlock() }
-func (w *Window) Zoom() float64                      { w.mu.Lock(); defer w.mu.Unlock(); return w.zoom }
-func (w *Window) SetUserAgent(string)                {}
-func (w *Window) UserAgent() string                  { return "fake" }
-func (w *Window) ProcessID() int                     { w.mu.Lock(); defer w.mu.Unlock(); return w.pid }
-func (w *Window) GPUProcessID() int                  { w.mu.Lock(); defer w.mu.Unlock(); return w.gpuPID }
-func (w *Window) IsAudible() bool                    { w.mu.Lock(); defer w.mu.Unlock(); return w.audible }
-func (w *Window) SetAudioMuted(v bool)               { w.mu.Lock(); w.muted = v; w.mu.Unlock() }
-func (w *Window) IsAudioMuted() bool                 { w.mu.Lock(); defer w.mu.Unlock(); return w.muted }
-func (w *Window) OpenDevTools()                      { w.mu.Lock(); w.devtools = true; w.mu.Unlock() }
-func (w *Window) CloseDevTools()                     { w.mu.Lock(); w.devtools = false; w.mu.Unlock() }
-func (w *Window) IsDevToolsOpened() bool             { w.mu.Lock(); defer w.mu.Unlock(); return w.devtools }
+func (w *Window) ActiveAppearance() bool   { w.mu.Lock(); defer w.mu.Unlock(); return w.active }
+func (w *Window) SetMenu(m *platform.Menu) { w.mu.Lock(); w.menu = m; w.mu.Unlock() }
+func (w *Window) StartDrag()               {}
+func (w *Window) TitleBarDoubleClicked()   {}
+func (w *Window) LoadURL(url string)       { w.mu.Lock(); w.url = url; w.mu.Unlock() }
+func (w *Window) LoadHTML(html, _ string)  { w.addHTML(html) }
+func (w *Window) LoadFile(path, _ string)  { w.mu.Lock(); w.url = "file://" + path; w.mu.Unlock() }
+func (w *Window) Reload(bool)              {}
+func (w *Window) StopLoading()             {}
+func (w *Window) GoBack()                  {}
+func (w *Window) GoForward()               {}
+func (w *Window) CanGoBack() bool          { return false }
+func (w *Window) CanGoForward() bool       { return false }
+func (w *Window) URL() string              { w.mu.Lock(); defer w.mu.Unlock(); return w.url }
+func (w *Window) IsLoading() bool          { return false }
+func (w *Window) SetZoom(f float64)        { w.mu.Lock(); w.zoom = f; w.mu.Unlock() }
+func (w *Window) Zoom() float64            { w.mu.Lock(); defer w.mu.Unlock(); return w.zoom }
+func (w *Window) SetUserAgent(string)      {}
+func (w *Window) UserAgent() string        { return "fake" }
+func (w *Window) ProcessID() int           { w.mu.Lock(); defer w.mu.Unlock(); return w.pid }
+func (w *Window) GPUProcessID() int        { w.mu.Lock(); defer w.mu.Unlock(); return w.gpuPID }
+func (w *Window) IsAudible() bool          { w.mu.Lock(); defer w.mu.Unlock(); return w.audible }
+func (w *Window) SetAudioMuted(v bool)     { w.mu.Lock(); w.muted = v; w.mu.Unlock() }
+func (w *Window) IsAudioMuted() bool       { w.mu.Lock(); defer w.mu.Unlock(); return w.muted }
+func (w *Window) OpenDevTools()            { w.mu.Lock(); w.devtools = true; w.mu.Unlock() }
+func (w *Window) CloseDevTools()           { w.mu.Lock(); w.devtools = false; w.mu.Unlock() }
+func (w *Window) IsDevToolsOpened() bool   { w.mu.Lock(); defer w.mu.Unlock(); return w.devtools }
 func (w *Window) CapturePage(cb func([]byte, error)) {
 	if w.CaptureCallback != nil {
 		w.CaptureCallback(cb)
@@ -886,7 +903,7 @@ func (w *Window) CapturePage(cb func([]byte, error)) {
 	}
 	cb([]byte("png"), nil)
 }
-func (w *Window) Print()                             {}
+func (w *Window) Print() {}
 
 // ControlDownload records a control of a download, as the backends'
 // download controls (platform.DownloadAction) do it; tests link it in

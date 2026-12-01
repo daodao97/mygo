@@ -1231,7 +1231,8 @@ document start into the main frame. It installs:
 
 - `window.mygo`: `call(method, ...args)`, `callWith(method, args, options)`,
   `on(event, fn)`, `once`, the
-  `window` controls (`minimize`, `toggleMaximize`, `close`, …), `platform`,
+  `window` controls (`minimize`, `toggleMaximize`, `isFullScreen`,
+  `setSize`, `center`, …), `platform`,
   `windowId`, `version`. Frozen, so pages cannot tamper with it.
 - `window.__mygo.receive(messages)`, used by Go to deliver messages.
 - dom-ready notification and `--app-region: drag` handling for frameless
@@ -1339,8 +1340,8 @@ WebKit platforms and `window.chrome.webview.postMessage` on WebView2.
 Apps reach the injected runtime through the `mygo-runtime` npm package:
 `call`, `on`/`once`, typed `event<T>(name)`, `currentWindow` controls,
 `isMyGo`, `isCallError`, `runtime()` (which throws a helpful error outside a
-MyGo window) and the public types (`Runtime`, `WindowControls`, `Platform`),
-which the bridge shares. It holds no transport of its own: it delegates to
+MyGo window) and the public types (`Runtime`, `WindowControls`,
+`WindowBounds`, `Platform`), which the bridge shares. It holds no transport of its own: it delegates to
 `window.mygo`, so the injected script stays the single implementation of the
 protocol. The template depends on `^<version>` from npm, released in step
 with the Go module.
@@ -1454,7 +1455,12 @@ since the linker cannot tell which it calls: about 2.5 MB of a native UI
 app. So only apps that call `Bind` (or `Use` a plugin with a service) link
 it. MyGo's own service, `mygo:window` behind `window.mygo.window`, is bound
 by `bindFuncs`, from funcs, without it; `go build -ldflags=-dumpdep`
-prints `<ReflectMethod>` on what does it.
+prints `<ReflectMethod>` on what does it. Its title bar's controls are
+linked into every app, as the window's first page binds them; those that
+place the window (`setSize`, `getBounds`, …) reach more of `Window` and of
+the backend, so `BindWindowControls`, which an app calls, binds them into
+the same service (`register` lets MyGo's own services be bound in parts).
+Each signature shares one closure (`winDo`, `winIs`, …).
 
 JSON options (`jsonOptions` in `ipc.go`) are shared by calls and events:
 json/v2 defaults (nil slices encode as `[]`, case-sensitive names),

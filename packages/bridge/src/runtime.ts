@@ -517,6 +517,15 @@ export function createRuntime(
   };
 
   const win = (op: string) => () => call<any>(`mygo:window.${op}`);
+  const winWith =
+    (op: string) =>
+    (...args: unknown[]) =>
+      call<any>(`mygo:window.${op}`, ...args);
+  // lengths returns a rejection when a and b are not both finite numbers.
+  const lengths = (op: string, a: unknown, b: unknown): Promise<void> | undefined =>
+    Number.isFinite(a) && Number.isFinite(b)
+      ? undefined
+      : Promise.reject(new TypeError(`mygo: window.${op} takes finite numbers, got ${String(a)}, ${String(b)}`));
   const runtime: Runtime = Object.freeze({
     call,
     callWith,
@@ -545,9 +554,28 @@ export function createRuntime(
       unmaximize: win("Unmaximize"),
       toggleMaximize: win("ToggleMaximize"),
       isMaximized: win("IsMaximized"),
+      isMinimized: win("IsMinimized"),
       toggleFullScreen: win("ToggleFullScreen"),
+      setFullScreen: winWith("SetFullScreen"),
+      isFullScreen: win("IsFullScreen"),
       close: win("Close"),
       setTitle: (title: string) => call<void>("mygo:window.SetTitle", title),
+      focus: win("Focus"),
+      isFocused: win("IsFocused"),
+      // A window's lengths are whole DIPs in Go, and a page that measures
+      // its own title bar divides numbers: the window takes the nearest it
+      // can, as a compositor would. What is not a finite number would reach
+      // Go as null, which decodes as 0, so it is refused here.
+      setSize: (width: number, height: number) =>
+        lengths("setSize", width, height) ??
+        call<void>("mygo:window.SetSize", Math.round(width), Math.round(height)),
+      setPosition: (x: number, y: number) =>
+        lengths("setPosition", x, y) ??
+        call<void>("mygo:window.SetPosition", Math.round(x), Math.round(y)),
+      center: win("Center"),
+      setAlwaysOnTop: winWith("SetAlwaysOnTop"),
+      isAlwaysOnTop: win("IsAlwaysOnTop"),
+      getBounds: win("GetBounds"),
     }),
   });
 
