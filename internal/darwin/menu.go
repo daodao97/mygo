@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -1466,13 +1468,14 @@ func keyEquivalent(acc string) (string, uint) {
 	if a.Has(accelerator.Shift) {
 		mods |= 1 << 17
 	}
-	if len(a.Key) == 1 {
+	// A character key is one code point, of one byte or more ("é").
+	if utf8.RuneCountInString(a.Key) == 1 {
 		// AppKit matches a lower case letter with Shift in the mask to the
 		// press without Shift too: Command-W would choose an item of
 		// Shift-Command-W. The upper case letter, as Shift types it, matches
 		// the shifted press alone.
-		if k := a.Key[0]; a.Has(accelerator.Shift) && k >= 'a' && k <= 'z' {
-			return string(k - 'a' + 'A'), mods
+		if r, _ := utf8.DecodeRuneInString(a.Key); a.Has(accelerator.Shift) && unicode.IsLower(r) {
+			return string(unicode.ToUpper(r)), mods
 		}
 		return a.Key, mods
 	}

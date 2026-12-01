@@ -58,3 +58,40 @@ func TestShiftedKeyEquivalent(t *testing.T) {
 		}
 	}
 }
+
+// TestNonASCIIKeyEquivalent checks that a character key of more than one
+// byte, as é, is the item's key equivalent with its modifiers (#2618), and
+// that Shift makes it upper case as it does a letter of ASCII.
+func TestNonASCIIKeyEquivalent(t *testing.T) {
+	for _, c := range []struct {
+		acc  string
+		key  string
+		mods uint
+	}{
+		{"CmdOrCtrl+é", "é", 1 << 20},
+		{"CmdOrCtrl+Shift+é", "É", 1<<20 | 1<<17},
+		{"CmdOrCtrl+ß", "ß", 1 << 20},
+		{"Alt+ñ", "ñ", 1 << 19},
+		{"CmdOrCtrl+Shift+ü", "Ü", 1<<20 | 1<<17},
+	} {
+		if key, mods := keyEquivalent(c.acc); key != c.key || mods != c.mods {
+			t.Errorf("keyEquivalent(%q) = %q, %#x; want %q, %#x", c.acc, key, mods, c.key, c.mods)
+		}
+	}
+	load()
+	for _, c := range []struct {
+		acc   string
+		chars string
+		shift bool
+		want  bool
+	}{
+		{"CmdOrCtrl+é", "é", false, true},
+		{"CmdOrCtrl+é", "É", true, false},
+		{"CmdOrCtrl+Shift+é", "É", true, true},
+		{"CmdOrCtrl+Shift+é", "é", false, false},
+	} {
+		if got := shortcutMatches(c.acc, c.chars, c.shift); got != c.want {
+			t.Errorf("%s pressed as %q (Shift %v): chosen %v, want %v", c.acc, c.chars, c.shift, got, c.want)
+		}
+	}
+}
