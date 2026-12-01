@@ -77,9 +77,19 @@ func bindMiddlewareService(name string) *mwService {
 	return svc
 }
 
+// holdOutbox keeps the window's outbox from flushing, as sourceWindowSetup
+// does: enqueue posts a flush to the main loop, which TestMain keeps
+// running, and the flush would empty the outbox before the test reads it.
+func holdOutbox(w *Window) {
+	w.outMu.Lock()
+	w.flushing = true
+	w.outMu.Unlock()
+}
+
 // mwReply runs a call and decodes the reply it queued.
 func mwReply(t *testing.T, w *Window, method, args string) map[string]any {
 	t.Helper()
+	holdOutbox(w)
 	raw := fmt.Sprintf(`{"id":1,"k":"tok","m":%q,"a":%s}`, method, args)
 	handleCall(w, context.Background(), raw, true)
 	w.outMu.Lock()
@@ -244,6 +254,7 @@ func TestMiddlewareSkipsUntrustedCalls(t *testing.T) {
 		return next(ctx)
 	})
 	w := &Window{}
+	holdOutbox(w)
 	raw := `{"id":1,"k":"tok","m":"mwUntrusted.Echo","a":["hi",3]}`
 	handleCall(w, context.Background(), raw, false)
 	if ran {
