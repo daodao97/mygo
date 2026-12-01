@@ -1722,7 +1722,7 @@ func (rt *engine) updateTextInput() {
 			r := transformRect(s.world, Rect{X: s.x, Y: s.y, W: 1, H: s.h})
 			t.Caret = rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)})
 		}
-	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && rt.windowFocus() {
+	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && s.flags&flagDisabled == 0 && rt.windowFocus() {
 		// An element taking text itself: no text around the caret.
 		t.Active, t.NoInputMethod = true, s.noIME
 		r := transformRect(s.world, Rect{s.x + s.caret.X, s.y + s.caret.Y, s.caret.W, s.caret.H})

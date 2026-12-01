@@ -297,7 +297,7 @@ func (rt *engine) observe(chain []uint64, ev InputEvent) {
 // focusHandler returns the state of the focused element when it handles
 // its input.
 func (rt *engine) focusHandler() *state {
-	if s := rt.states[rt.focused]; s != nil && s.input != nil && rt.windowFocus() {
+	if s := rt.states[rt.focused]; s != nil && s.input != nil && s.flags&flagDisabled == 0 && rt.windowFocus() {
 		return s
 	}
 	return nil

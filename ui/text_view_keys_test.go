@@ -40,6 +40,34 @@ func TestTextViewKeysNotHandled(t *testing.T) {
 	}
 }
 
+func TestDisabledFocusedHandlerDoesNotTakeKeys(t *testing.T) {
+	disabled := false
+	keys := 0
+	var rt *engine
+	tt := coreNewTester(func(c *context) {
+		rt = c.rt
+		coreBox(c).Focusable().AutoFocus().Disabled(disabled).Size(200, 100).TextCaret(Rect{W: 1, H: 10}).HandleInput(func(ev InputEvent) bool {
+			if ev.Kind == InputKeyDown {
+				keys++
+			}
+			return true
+		})
+	}, 300, 100)
+	tt.Key(0, KeyA)
+	if keys != 1 {
+		t.Fatalf("enabled handler received %d keys, want 1", keys)
+	}
+	disabled = true
+	tt.Frame()
+	tt.Key(0, KeyA)
+	if keys != 1 {
+		t.Errorf("disabled handler received a key: %d total", keys)
+	}
+	if rt.focusTakesText() || rt.ime.state.Active {
+		t.Error("disabled handler still activates text input")
+	}
+}
+
 // An element taking keys without text (no TextCaret) acts on the letters
 // it takes: they are Handled, and type nothing.
 func TestKeyViewKeysHandled(t *testing.T) {

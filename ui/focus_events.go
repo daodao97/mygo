@@ -94,12 +94,12 @@ func (c *context) FocusTakesText() bool { return c.rt.focusTakesText() }
 // focusTakesText is FocusTakesText.
 func (rt *engine) focusTakesText() bool {
 	s := rt.states[rt.focused]
-	if s == nil || !rt.windowFocus() {
+	if s == nil || s.flags&flagDisabled != 0 || !rt.windowFocus() {
 		return false
 	}
 	// As updateTextInput has the window take text.
 	if s.textClient != nil {
-		return s.flags&flagDisabled == 0 && (s.editor == nil || !s.editor.readOnly)
+		return s.editor == nil || !s.editor.readOnly
 	}
 	return s.editor == nil && s.input != nil && s.takesText
 }
