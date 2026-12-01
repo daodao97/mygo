@@ -29,6 +29,12 @@ type Options struct {
 	// All to it. Links to #a-heading, footnote references and a link
 	// whose destination is still coming keep the menu around them.
 	LinkMenu func(m *ui.Menu, url string)
+	// Menu, when set, adds items to the context menu of the view's text,
+	// after its Copy, Select All and Copy as Markdown, given the Markdown
+	// of what is selected in the view, "" when nothing is: a chat's Quote
+	// in Reply. A view with ShareSelection has the menu of the container
+	// around it instead, and Menu is not asked.
+	Menu func(m *ui.Menu, selection string)
 	// OnLink, when set, handles a click on a link, given its destination.
 	// Without it, links to http, https and mailto addresses open as a
 	// ui.Link opens them, a path without a scheme goes there in the
@@ -353,6 +359,16 @@ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
 			m.EditItems()
 			if m.Item(l10n.In(c.Locale()).CopyAsMarkdown()).Chosen() {
 				c.Services().WriteClipboardData(markdownData(st.copyMarkdown(root.SelectedTexts())))
+			}
+			if menu := st.o.Menu; menu != nil {
+				selection := ""
+				// copyMarkdown copies the whole document when nothing is
+				// selected; Menu is told nothing is.
+				if parts := root.SelectedTexts(); len(parts) > 0 {
+					selection = st.copyMarkdown(parts)
+				}
+				m.Separator()
+				menu(m, selection)
 			}
 		})
 		if root.FocusWithin() && root.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) {

@@ -179,6 +179,20 @@ app.md.LinkMenu = func(m *ui.Menu, url string) {
 }
 ```
 
+`Menu` adds items to the context menu of the view's text, after its
+Copy, Select All and Copy as Markdown, given the Markdown of what is
+selected, `""` when nothing is, as a chat's Quote in Reply. A view with
+`ShareSelection` has the menu of the container around it and is not
+asked:
+
+```go
+app.md.Menu = func(m *ui.Menu, selection string) {
+	if m.Item("Quote in Reply").Disabled(selection == "").Chosen() {
+		app.quote(selection)
+	}
+}
+```
+
 `Anchor` opens a document at a heading, given its slug with or without
 the `#`: a docs reader that opens `guide.md#install` from a search hit,
 or that comes back where its user was. The view scrolls to it as the

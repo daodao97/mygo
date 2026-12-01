@@ -110,6 +110,16 @@ app.md.LinkMenu = func(m *ui.Menu, url string) {
 }
 ```
 
+`Menu` 在视图文本的上下文菜单里追加菜单项，排在它自己的 `Copy`、`Select All` 和 `Copy as Markdown` 之后，传入选中内容的 Markdown，没有选中时为 `""`，例如聊天中的“引用回复”。设置了 `ShareSelection` 的视图使用外层容器的菜单，不会调用它：
+
+```go
+app.md.Menu = func(m *ui.Menu, selection string) {
+	if m.Item("Quote in Reply").Disabled(selection == "").Chosen() {
+		app.quote(selection)
+	}
+}
+```
+
 `Anchor` 在某个标题处打开文稿，传入它的 slug（锚点名），可带或不带 `#`：比如一个文档阅读器从搜索结果打开 `guide.md#install`，或回到用户上次所在的位置。视图会在文稿显示时滚动到它，在另一个文稿替换它时以及 `Anchor` 改变时也是如此；`AnchorVersion` 会再次请求同一个标题。处理 `#a-heading` 链接的 `OnLink` 会设置它：
 
 ```go
