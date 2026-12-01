@@ -63,6 +63,14 @@ func TestMain(m *testing.M) {
 	}
 	fb = fake.New()
 	backendOnce.Do(func() { theBackend = fb })
+	// The fake backend's download controls, which record what they do.
+	linkNativeDownloadControls = func(platform.DownloadProgress) func(platform.Page, string, string, platform.DownloadAction) error {
+		return func(p platform.Page, url, path string, action platform.DownloadAction) error {
+			return p.(interface {
+				ControlDownload(url, path string, action platform.DownloadAction) error
+			}).ControlDownload(url, path, action)
+		}
+	}
 	if os.Getenv("MYGO_TEST_STUCK_QUIT") == "1" {
 		stuckQuit()
 	}

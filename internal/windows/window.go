@@ -1148,6 +1148,9 @@ func (w *window) cleanup() {
 		delete(w.calls, id)
 		cb("", errDestroyed)
 	}
+	if keptDownloads.clear != nil {
+		keptDownloads.clear(w)
+	}
 	w.failPending(errDestroyed)
 	if w.caption != nil {
 		w.caption.forget()

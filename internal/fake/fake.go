@@ -640,6 +640,9 @@ type Window struct {
 	InputRegion []platform.Rect
 	// ThumbBar is what SetThumbBar set last.
 	ThumbBar []platform.ThumbButton
+	// DownloadControls records the ControlDownload calls, as
+	// "pause <url> <path>", "resume …", "cancel …" and "watch …".
+	DownloadControls []string
 	// AsyncFunction answers CallAsyncFunction.
 	AsyncFunction func(body string) (string, error)
 	// AsyncCallback, when set, receives CallAsyncFunction calls to answer
@@ -884,6 +887,16 @@ func (w *Window) CapturePage(cb func([]byte, error)) {
 	cb([]byte("png"), nil)
 }
 func (w *Window) Print()                             {}
+
+// ControlDownload records a control of a download, as the backends'
+// download controls (platform.DownloadAction) do it; tests link it in
+// their place.
+func (w *Window) ControlDownload(url, path string, action platform.DownloadAction) error {
+	w.mu.Lock()
+	w.DownloadControls = append(w.DownloadControls, [...]string{"pause", "resume", "cancel", "watch"}[action]+" "+url+" "+path)
+	w.mu.Unlock()
+	return nil
+}
 
 // TogglePictureInPicture moves the page's video into picture in picture
 // or back, as a page with a video it can move.

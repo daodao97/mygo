@@ -16,6 +16,21 @@ import (
 	"github.com/egoist/mygo/transfer"
 )
 
+// ErrDownloadCanceled is the cause a download the app canceled ends with;
+// mygo.ErrDownloadCanceled equals it, so a backend reports the cancel with
+// it and the core does not wrap it twice.
+var ErrDownloadCanceled error = DownloadError("mygo: download canceled")
+
+// ErrNoDownload is what download controls (DownloadAction) return for a
+// download that is not running.
+var ErrNoDownload error = DownloadError("mygo: no such download in progress")
+
+// DownloadError is an error of downloads: a type, so that its values are
+// static data rather than what every app's initialization makes.
+type DownloadError string
+
+func (e DownloadError) Error() string { return string(e) }
+
 // ErrUnsupported is returned by features the current backend cannot provide.
 // It is errors.ErrUnsupported too (errors.Is), which apps check.
 var ErrUnsupported error = unsupportedError{}
@@ -833,6 +848,32 @@ type Page interface {
 	DroppedFiles() []string
 	Print()
 }
+
+// DownloadProgress reports how far the download of url saved at path
+// got, which the handler h of its page heard of, total 0 when unknown: the
+// function a backend's LinkDownloadControls is given (DownloadAction).
+type DownloadProgress func(h WindowHandler, url, path string, received, total int64)
+
+// DownloadAction is what a backend's download controls do to the download
+// of a page: the function its LinkDownloadControls returns, given the
+// function that reports progress (DownloadProgress), neither of which a
+// backend method or WindowHandler reaches, so that apps that never
+// control a download link none of them. It controls the download of url
+// saved at path, which DownloadStarted reported; pausing and resuming
+// return ErrUnsupported where the engine cannot pause (WKWebView,
+// WebKitGTK), and it returns ErrNoDownload when no such download is
+// running.
+type DownloadAction int
+
+const (
+	DownloadPause DownloadAction = iota
+	DownloadResume
+	DownloadCancel
+	// DownloadWatch has the backend report the download's progress
+	// (DownloadProgress) from then on, once: backends
+	// report none of a download nobody watches.
+	DownloadWatch
+)
 
 // CaptureKind is a kind of device a page captures (Page.CaptureState).
 type CaptureKind int

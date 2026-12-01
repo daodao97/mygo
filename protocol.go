@@ -442,7 +442,7 @@ func downloadScheme(h *windowHandler, rawURL string) {
 	rw.WriteHeader(http.StatusOK) // nothing written
 	if rw.file == nil {
 		if rw.err != nil {
-			finish("", rw.err)
+			finish(rw.path, rw.err) // "" unless the file could not be made
 		}
 		return // canceled
 	}
@@ -456,6 +456,9 @@ func downloadScheme(h *windowHandler, rawURL string) {
 }
 
 // downloadWriter writes a response into the file OnWillDownload chose.
+// A scheme download is the app's own handler served into a file, so its
+// controls (DownloadControl) report what it wrote and hold its Write
+// while it is paused.
 type downloadWriter struct {
 	h      *windowHandler
 	url    string
@@ -464,6 +467,8 @@ type downloadWriter struct {
 	path   string
 	file   *os.File
 	err    error
+	// ctl is its controls' write, nil unless the app controls it.
+	ctl func(w *downloadWriter, n int) error
 }
 
 func (d *downloadWriter) Header() http.Header { return d.header }
@@ -486,7 +491,11 @@ func (d *downloadWriter) WriteHeader(status int) {
 			name = path.Base(u.Path)
 		}
 	}
-	d.path = onMainValue(func() string { return d.h.DownloadStarted(d.url, name) })
+	onMain(func() {
+		servingScheme = true // DownloadStarted resets it
+		d.path = d.h.DownloadStarted(d.url, name)
+		d.ctl, schemeControl = schemeControl, nil
+	})
 	if d.path == "" {
 		return
 	}
@@ -501,9 +510,43 @@ func (d *downloadWriter) Write(b []byte) (int, error) {
 	if d.file == nil || d.err != nil {
 		return len(b), nil // canceled: drain
 	}
+	if d.ctl != nil {
+		if d.err = d.ctl(d, len(b)); d.err != nil {
+			return len(b), nil
+		}
+	}
 	n, err := d.file.Write(b)
 	if err != nil {
 		d.err = err
 	}
 	return n, err
+}
+
+// write runs before each write of n bytes of a scheme download, on its
+// writer's goroutine: it holds the writer while the download is paused,
+// returns ErrDownloadCanceled once it was canceled, and reports the
+// progress every 64 KiB; the end reports the rest (ended).
+func (c *DownloadControl) write(w *downloadWriter, n int) error {
+	c.mu.Lock()
+	for c.paused && !c.stopped {
+		wake := c.wake
+		c.mu.Unlock()
+		<-wake
+		c.mu.Lock()
+	}
+	stopped := c.stopped
+	c.mu.Unlock()
+	if stopped {
+		return ErrDownloadCanceled
+	}
+	if c.written == 0 {
+		c.length, _ = strconv.ParseInt(w.header.Get("Content-Length"), 10, 64)
+	}
+	c.written += int64(n)
+	if c.written-c.reported >= 64<<10 {
+		c.reported = c.written
+		received, total := c.written, c.length
+		postMain(func() { downloadProgressed(w.h, w.url, w.path, received, total) })
+	}
+	return nil
 }
