@@ -141,18 +141,23 @@ var ct struct {
 	fontDrawGlyphs        func(font uintptr, glyphs *uint16, positions *cgPoint, n int, context uintptr)
 	paragraphStyleCreate  func(settings *ctParagraphStyleSetting, n int) uintptr
 	typesetterCreate      func(str uintptr) uintptr
-	suggestLineBreak      func(typesetter uintptr, start int, width float64) int
-	typesetterCreateLine  func(typesetter uintptr, r cfRange) uintptr
-	lineGetGlyphRuns      func(line uintptr) uintptr
-	lineGetStringRange    func(line uintptr) cfRange
-	runGetGlyphCount      func(run uintptr) int
-	runGetStringRange     func(run uintptr) cfRange
-	runGetStatus          func(run uintptr) uint32
-	runGetAttributes      func(run uintptr) uintptr
-	runGetGlyphs          func(run uintptr, r cfRange, out *uint16)
-	runGetPositions       func(run uintptr, r cfRange, out *cgPoint)
-	runGetAdvances        func(run uintptr, r cfRange, out *cgSize)
-	runGetStringIndices   func(run uintptr, r cfRange, out *int)
+	// typesetterCreateWith creates a typesetter with options, and
+	// unbounded are the options that lay out a text past typesetterLimit
+	// as a short one (newTypesetter); 0 where Core Text has none.
+	typesetterCreateWith uintptr
+	unbounded            uintptr
+	suggestLineBreak     func(typesetter uintptr, start int, width float64) int
+	typesetterCreateLine func(typesetter uintptr, r cfRange) uintptr
+	lineGetGlyphRuns     func(line uintptr) uintptr
+	lineGetStringRange   func(line uintptr) cfRange
+	runGetGlyphCount     func(run uintptr) int
+	runGetStringRange    func(run uintptr) cfRange
+	runGetStatus         func(run uintptr) uint32
+	runGetAttributes     func(run uintptr) uintptr
+	runGetGlyphs         func(run uintptr, r cfRange, out *uint16)
+	runGetPositions      func(run uintptr, r cfRange, out *cgPoint)
+	runGetAdvances       func(run uintptr, r cfRange, out *cgSize)
+	runGetStringIndices  func(run uintptr, r cfRange, out *int)
 
 	// Optional: tracking (macOS 10.12) and OpenType features by tag
 	// (macOS 10.13).
@@ -310,6 +315,13 @@ func loadCoreText() error {
 	ct.featureTag = optional(text, "kCTFontOpenTypeFeatureTag")
 	ct.featureValue = optional(text, "kCTFontOpenTypeFeatureValue")
 	initDelegates(text, optional)
+	if sym, err := purego.Dlsym(text, "CTTypesetterCreateWithAttributedStringAndOptions"); err == nil && sym != 0 {
+		key, yes := optional(text, "kCTTypesetterOptionAllowUnboundedLayout"), optional(cf, "kCFBooleanTrue")
+		if key != 0 && yes != 0 {
+			ct.typesetterCreateWith = sym
+			ct.unbounded = cfDictionary([]uintptr{key}, []uintptr{yes})
+		}
+	}
 	// Optional: adding fonts from memory (macOS 10.13), sRGB by name.
 	if sym, err := purego.Dlsym(text, "CTFontManagerCreateFontDescriptorsFromData"); err == nil && sym != 0 {
 		purego.RegisterFunc(&ct.descriptorsFromData, sym)
@@ -453,6 +465,12 @@ type coreText struct {
 	// seg and breaks find where lines may break (lineBreaks).
 	seg    segmenter.Segmenter
 	breaks []bool
+	// windowSeg finds safe ends for the windows of a long paragraph, and
+	// windowAt and windowIndex hold the code unit of each of its runes and
+	// the rune of each code unit of a window (typesetWindowed).
+	windowSeg   segmenter.Segmenter
+	windowAt    []int
+	windowIndex []int
 
 	// Buffers shape reuses: the text in UTF-16 with the rune of each code
 	// unit, the attributes of the string, the code unit of each rune, and
@@ -1054,20 +1072,29 @@ func (e *coreText) shapeText(text []rune, style Style, spans []Span, width float
 	if font == 0 || len(text) == 0 {
 		return nil
 	}
+	lang := style.Lang
+	if ct.languageName == 0 || !languageShapes(text, lang) {
+		lang = ""
+	}
+	e.u16, e.index = appendUTF16(e.u16[:0], e.index[:0], text)
+	u16, index := e.u16, e.index
+	n := len(u16)
+	keep := keeps(text, n, style, spans, width, rtl, wholeWords, lang)
+	// A long text that is not kept is wrapped anew at each width: over
+	// windows, rather than one typesetter whose line breaks cost more the
+	// further they are.
+	if width > 0 && !keep && n > windowThreshold {
+		if from := windowsFrom(text, rtl); from > 0 && n > from {
+			if lines, ok := e.typesetWindowed(font, u16, index, text, style, spans, width, wholeWords, lang); ok {
+				return lines
+			}
+		}
+	}
 	if len(spans) > 0 {
 		// After the typesetter and its lines are released, deferred
 		// below.
 		defer e.delegates.done()
 	}
-	lang := style.Lang
-	if ct.languageName == 0 || !languageShapes(text, lang) {
-		lang = ""
-	}
-	// A typesetter holds the shaping of its text, whatever the width, so a
-	// text wrapped again at another width needs only new line breaks.
-	// Keeping it is for text wrapping: a line that does not wrap has one
-	// layout, and the text of a list or a dashboard comes and goes.
-	keep := width > 0 && len(spans) == 0 && style.tabStop <= 0
 	var key typesetterKey
 	var kept *keptTypesetter
 	var typesetter uintptr
@@ -1084,7 +1111,6 @@ func (e *coreText) shapeText(text []rune, style Style, spans []Span, width float
 		}
 	}
 	if kept == nil {
-		e.u16, e.index = appendUTF16(e.u16[:0], e.index[:0], text)
 		typesetter = e.newTypesetter(font, e.u16, text, style, spans, rtl, lang)
 		if typesetter == 0 {
 			return nil
@@ -1097,35 +1123,280 @@ func (e *coreText) shapeText(text []rune, style Style, spans []Span, width float
 			defer ct.release(typesetter)
 		}
 	}
-	if kept != nil && kept.latin && !wholeWords && !rtl && lang == "" && style.LetterSpacing == 0 && style.Features == "" {
+	if kept != nil && kept.latin && wrapsWhole(style, rtl, wholeWords, lang) {
 		if lines := e.wrapKept(kept, text, style, width); lines != nil {
 			return lines
 		}
 	}
-	e.u16, e.index = appendUTF16(e.u16[:0], e.index[:0], text)
-	u16, index := e.u16, e.index
-	n := len(u16)
 	var breaks []bool
 	keepWords := false
-	if width > 0 && (wholeWords || keepsAnyWords(style.Lang, spans)) {
-		e.breaks = lineBreaks(&e.seg, e.breaks, text)
-		keepWords = keepWordsWhole(e.breaks, text, style.Lang, spans)
-		if wholeWords || keepWords {
-			breaks = e.breaks
-		}
+	if width > 0 {
+		breaks, keepWords = e.wordBreaks(text, style, spans, wholeWords)
 	}
-	return e.typesetLines(typesetter, n, width, breaks, wholeWords, keepWords, index, style.Italic)
+	return e.typesetLines(typesetter, 0, n, width, breaks, wholeWords, keepWords, index, style.Italic)
 }
 
-// typesetLines has Core Text break a typesetter's text of n UTF-16 units into
-// lines, and shape them. Where Core Text breaks a line elsewhere than at one
-// of breaks, when given, the line goes back to the last of them in it when
-// keepWords (keepWordsWhole), or carries on to the next of them when
-// wholeWords and there is none to go back to.
-func (e *coreText) typesetLines(typesetter uintptr, n int, width float32, breaks []bool, wholeWords, keepWords bool, index []int, italic bool) []shapedLine {
+// keeps reports whether the typesetter of a text of n UTF-16 units is kept.
+// A typesetter holds the shaping of its text, whatever the width, so a text
+// wrapped again at another width needs only new line breaks. Keeping it is
+// for text wrapping: a line that does not wrap has one layout, and the text
+// of a list or a dashboard comes and goes.
+//
+// New line breaks are not always cheap, though. Without East Asian text,
+// Core Text breaks a line in time growing with how far into its typesetter
+// the line starts, so a long text re-wrapped on its kept typesetter costs
+// more at each width than over windows, whose typesetters are short: such
+// a text is kept up to typesetterLimit (macOS 27, at each new width:
+// English with curly quotes, Cyrillic, Thai, Myanmar, Khmer, 30000 units:
+// 60–315 ms kept, 20–115 ms over windows). Plain Latin text, which
+// wrapKept wraps from its one line, is kept at any length, as is text
+// windows do not take (windowScripts). Text with East Asian text, broken
+// in time linear in its length, or with the scripts of India, whose
+// shaping costs more than its breaks, is kept up to keptLimit (Devanagari,
+// Bengali, Tamil, Telugu, 14000 units: 27 ms kept, 38–56 ms over windows;
+// even at 30000).
+func keeps(text []rune, n int, style Style, spans []Span, width float32, rtl, wholeWords bool, lang string) bool {
+	if width <= 0 || len(spans) > 0 || style.tabStop > 0 {
+		return false
+	}
+	if n <= min(keptLimit, typesetterLimit) || plainLatin(text) && wrapsWhole(style, rtl, wholeWords, lang) {
+		return true
+	}
+	windows, eastAsian, indic := windowScripts(text, rtl)
+	return !windows || (eastAsian || indic) && n <= keptLimit
+}
+
+// wrapsWhole reports whether a kept text of plain Latin, in style, may be
+// wrapped from its one line (wrapKept).
+func wrapsWhole(style Style, rtl, wholeWords bool, lang string) bool {
+	return !wholeWords && !rtl && lang == "" && style.LetterSpacing == 0 && style.Features == ""
+}
+
+// wordBreaks returns where the lines of text may break, when Core Text's
+// own breaks are not all taken: when words are kept whole, by wholeWords
+// or by the language of the text or of a span (keepWords).
+func (e *coreText) wordBreaks(text []rune, style Style, spans []Span, wholeWords bool) (breaks []bool, keepWords bool) {
+	if !wholeWords && !keepsAnyWords(style.Lang, spans) {
+		return nil, false
+	}
+	e.breaks = lineBreaks(&e.seg, e.breaks, text)
+	keepWords = keepWordsWhole(e.breaks, text, style.Lang, spans)
+	if wholeWords || keepWords {
+		breaks = e.breaks
+	}
+	return breaks, keepWords
+}
+
+// windowScripts reports whether a long paragraph may be broken over
+// bounded typesetters, and whether it holds East Asian text (isEastAsian)
+// or text of the scripts of India, from Devanagari to Sinhala (indic).
+// Core Text shapes a line from the text around it, which a window holds,
+// but resolves the direction of runes over the whole paragraph:
+// right-to-left letters and directional controls keep it whole.
+func windowScripts(text []rune, rtl bool) (windows, eastAsian, indic bool) {
+	if rtl {
+		return false, false, false
+	}
+	for _, r := range text {
+		switch {
+		case r < 0x0590:
+		case r >= 0x0900 && r <= 0x0DFF:
+			indic = true
+		case isEastAsian(r):
+			eastAsian = true
+		case unicode.In(r, unicode.Hebrew, unicode.Arabic, unicode.Syriac, unicode.Thaana, unicode.Nko, unicode.Samaritan, unicode.Mandaic, unicode.Adlam, unicode.Bidi_Control):
+			return false, false, false
+		}
+	}
+	return true, eastAsian, indic
+}
+
+// isEastAsian reports whether r is of the scripts of China, Japan and
+// Korea or their punctuation and fullwidth forms: Han, kana, Hangul,
+// Bopomofo, Yi. One of them in a paragraph has Core Text break its lines in
+// time linear in its length (macOS 27), where Latin, Cyrillic, Thai or
+// Devanagari text, emoji or symbols alone take time growing with how far
+// each line starts.
+func isEastAsian(r rune) bool {
+	switch {
+	case r < 0x1100:
+		return false
+	case r <= 0x11FF, // Hangul Jamo
+		r >= 0x2E80 && r <= 0xA4CF,   // CJK radicals and punctuation to Yi
+		r >= 0xA960 && r <= 0xA97F,   // Hangul Jamo Extended-A
+		r >= 0xAC00 && r <= 0xD7FF,   // Hangul syllables
+		r >= 0xF900 && r <= 0xFAFF,   // CJK compatibility ideographs
+		r >= 0xFE30 && r <= 0xFE4F,   // CJK compatibility forms
+		r >= 0xFF00 && r <= 0xFFEF,   // halfwidth and fullwidth forms
+		r >= 0x1B000 && r <= 0x1B2FF, // kana supplements, Nüshu
+		r >= 0x20000 && r <= 0x3FFFF: // CJK ideographs, extensions B on
+		return true
+	}
+	return false
+}
+
+// windowsFrom returns the length in UTF-16 units past which a paragraph
+// that is not kept takes windows, or 0 when windows do not take it.
+func windowsFrom(text []rune, rtl bool) int {
+	windows, eastAsian, _ := windowScripts(text, rtl)
+	switch {
+	case !windows:
+		return 0
+	case eastAsian:
+		return max(windowThreshold, typesetterLimit)
+	}
+	return windowThreshold
+}
+
+// windowThreshold is the length in UTF-16 units past which a paragraph
+// that is not kept, and holds no East Asian text, takes windows: one
+// typesetter breaks its lines in time quadratic in its length. Windows
+// wrap such text with spans faster from about 4600 units: Latin, Cyrillic
+// and Thai text is 9–25% slower over windows at 4200 units, as fast to 7%
+// faster at 5000, 11–13% faster at 6000, 2.8× at 28000 (macOS 27). A
+// paragraph with East Asian text takes windows only past typesetterLimit:
+// it is broken in linear time, mostly 10–20% faster on one typesetter at
+// any length on macOS 27, but past typesetterLimit that typesetter must
+// lay text out unbounded, which takes time quadratic in Han and kana on
+// macOS 26.
+var windowThreshold = 5000
+
+// windowSize is the room a window sees past the line it starts at.
+var windowSize = 4096
+
+// typesetterLimit is the longest text, in UTF-16 units, that a typesetter
+// lays out as it lays out a short one. Over a longer text Core Text, but
+// for kCTTypesetterOptionAllowUnboundedLayout, positions glyphs and
+// breaks lines otherwise: from 10241 units, in every font tried on macOS
+// 26, as AppKit does not. A window stays within it.
+const typesetterLimit = 10240
+
+// keptLimit is the longest text with East Asian or Indic text, in UTF-16
+// units, whose typesetter is kept (keeps); other texts are kept up to
+// typesetterLimit, or keptLimit when lower. On macOS 26, 32000 units of
+// Chinese take about 70 ms to wrap first on a kept typesetter and 18 ms at
+// each width after, 34 ms each over windows; 50000 take 157 ms first.
+var keptLimit = 1 << 15
+
+// typesetWindowed breaks a long left-to-right paragraph over bounded
+// typesetters, or reports that a line is too long for them. A window
+// starts at the last line kept from the one before, so its first line is
+// shaped after the text before it, as the space between Han characters
+// and a Latin word that starts a line is. Its last line is left out: it
+// may be short only because its text ends there, and the next window
+// breaks it again, so every line kept has the text after it too.
+func (e *coreText) typesetWindowed(font uintptr, u16 []uint16, index []int, text []rune, style Style, spans []Span, width float32, wholeWords bool, lang string) ([]shapedLine, bool) {
+	at := slices.Grow(e.windowAt[:0], len(text)+1)[:len(text)+1]
+	e.windowAt = at
+	at[0] = 0
+	for i, r := range text {
+		at[i+1] = at[i] + 1
+		if r >= 0x10000 {
+			at[i+1]++
+		}
+	}
+	breaks, keepWords := e.wordBreaks(text, style, spans, wholeWords)
+	var lines []shapedLine
+	// The window's typesetter holds the text from before, at the start
+	// of the line kept last, and shapes lines from start on.
+	before := 0
+	for start, size := 0, windowSize; start < len(u16); {
+		end := min(start+size, len(u16))
+		if end-before > typesetterLimit {
+			return nil, false
+		}
+		boundary := end
+		if end < len(u16) {
+			boundary = e.windowEnd(text, index, at, start, end)
+		}
+		from, to := index[before], index[end]
+		winIndex := append(e.windowIndex[:0], index[before:end+1]...)
+		e.windowIndex = winIndex
+		for i := range winIndex {
+			winIndex[i] -= from
+		}
+		winSpans := spansIn(spans, from, to)
+		typesetter := e.newTypesetter(font, u16[before:end], text[from:to], style, winSpans, false, lang)
+		if typesetter == 0 {
+			return nil, false
+		}
+		var winBreaks []bool
+		if breaks != nil {
+			winBreaks = breaks[from:]
+		}
+		winLines := e.typesetLines(typesetter, start-before, boundary-before, width, winBreaks, wholeWords, keepWords, winIndex[:boundary-before+1], style.Italic)
+		ct.release(typesetter)
+		if len(winSpans) > 0 {
+			e.delegates.done()
+		}
+		if boundary < len(u16) {
+			if len(winLines) < 2 {
+				// One line took the window: give it room to end where
+				// Core Text ends it, rather than at the window's edge.
+				size *= 2
+				continue
+			}
+			winLines = winLines[:len(winLines)-1]
+			size = windowSize
+		}
+		for _, l := range winLines {
+			lines = append(lines, cloneShapedLine(l))
+		}
+		offsetLines(lines[len(lines)-len(winLines):], from)
+		last := lines[len(lines)-1]
+		before, start = at[last.start], at[last.end]
+	}
+	return lines, len(lines) > 0
+}
+
+// cloneShapedLine copies a line out of the engine's scratch, so the
+// scratch of the next window cannot overwrite its runs and glyphs.
+func cloneShapedLine(l shapedLine) shapedLine {
+	l.runs = slices.Clone(l.runs)
+	for i := range l.runs {
+		l.runs[i].glyphs = slices.Clone(l.runs[i].glyphs)
+	}
+	return l
+}
+
+// windowEnd moves the end of a window to a grapheme cluster and line
+// break boundary, so no word, cluster or span is split by a window.
+func (e *coreText) windowEnd(text []rune, index, at []int, start, end int) int {
+	from, to := index[start], index[end]
+	e.windowSeg.Init(text[from:to])
+	line := 0
+	for it := e.windowSeg.LineIterator(); it.Next(); {
+		l := it.Line()
+		if unit := at[from+l.Offset+len(l.Text)]; unit > start && unit < end {
+			line = unit
+		}
+	}
+	cluster := 0
+	for it := e.windowSeg.GraphemeIterator(); it.Next(); {
+		g := it.Grapheme()
+		if unit := at[from+g.Offset]; unit > start && unit < end {
+			cluster = unit
+		}
+	}
+	boundary := end
+	if line > start {
+		boundary = line
+	}
+	if cluster > start {
+		boundary = min(boundary, cluster)
+	}
+	return max(boundary, start+1)
+}
+
+// typesetLines has Core Text break a typesetter's text, from UTF-16 unit
+// start to n, into lines, and shape them. Where Core Text breaks a line
+// elsewhere than at one of breaks, when given, the line goes back to the
+// last of them in it when keepWords (keepWordsWhole), or carries on to the
+// next of them when wholeWords and there is none to go back to.
+func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32, breaks []bool, wholeWords, keepWords bool, index []int, italic bool) []shapedLine {
 	var lines []shapedLine
 	mark := len(e.shapeScratch.lines)
-	for start := 0; start < n; {
+	for start < n {
 		count := n - start
 		if width > 0 {
 			// A width measured by Layout sums advances in float32, which
@@ -1215,6 +1486,11 @@ func (e *coreText) newTypesetter(font uintptr, u16 []uint16, text []rune, style 
 		styled := e.styleSpans(attributed, style, spans, text)
 		defer ct.release(styled)
 		attributed = styled
+	}
+	if len(u16) > typesetterLimit && ct.unbounded != 0 {
+		// A long text laid out as a short one, as AppKit lays it out.
+		r, _, _ := purego.SyscallN(ct.typesetterCreateWith, attributed, ct.unbounded)
+		return r
 	}
 	return ct.typesetterCreate(attributed)
 }
