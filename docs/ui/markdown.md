@@ -405,12 +405,12 @@ lists, nested maps and values on several lines show as written.
 `EnableFrontmatter` enables the extension and its collapsible view when
 setting up the options, preserving other extensions (or using `Default`
 when none are set). Setting `Options.Extensions` to include
-`parser.ExtFrontmatter` alone reads the metadata but leaves its default
-view hidden; apps that only parse or hide metadata do not link the
-collapsible UI. `HideFrontmatter` hides an enabled view. `Block` builds it
-as you like instead, from the block's `Info`, `yaml` or `toml`, and `Lines`, the
-metadata between the fences. To read it, parse the source once, as it is
-loaded, not in `Block`, which runs every frame:
+`parser.ExtFrontmatter` alone reads the metadata and hides the block;
+apps that only parse or hide metadata do not link the collapsible UI.
+`Block` builds it as you like instead, either way, from the block's
+`Info`, `yaml` or `toml`, and `Lines`, the metadata between the fences.
+To read it, parse the source once, as it is loaded, not in `Block`, which
+runs every frame:
 
 ```go
 d := parser.New(parser.Default | parser.ExtFrontmatter)
@@ -452,7 +452,10 @@ text; code blocks' background, border, corners, padding and token colors
 column; marked text; and check boxes. Lengths are in ems, times the font
 size, so that a theme scales with it. `LinkWeight` is the least weight of
 links' text, for links that read as links where color alone doesn't, in a
-gray print theme or to a colorblind reader.
+gray print theme or to a colorblind reader. `CodeSize` is the size of
+code blocks, 0.875 em, and `InlineCodeSize` that of code spans, relative
+to the text around them, `CodeSize`'s when zero, so that a theme can size
+the code in a paragraph apart from its code blocks.
 
 `Block` replaces how any block shows: it is asked first for each block,
 and builds it when it returns true, from the document's blocks and

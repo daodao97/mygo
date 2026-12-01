@@ -21,8 +21,8 @@ const (
 	fmDoc  = "---\n" + fmMeta + "---\n" + fmBody
 )
 
-func fmOptions(hide bool) *Options {
-	o := &Options{HideFrontmatter: hide}
+func fmOptions() *Options {
+	o := &Options{}
 	o.EnableFrontmatter()
 	return o
 }
@@ -77,7 +77,7 @@ func TestFrontmatterParserOnlyView(t *testing.T) {
 }
 
 func TestViewFrontmatterCollapsed(t *testing.T) {
-	o := fmOptions(false)
+	o := fmOptions()
 	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, o) }, 600, 800)
 	for _, s := range []string{"Front matter", "Title", "Some body text."} {
 		if !fmShows(tt, s) {
@@ -102,8 +102,10 @@ func TestViewFrontmatterCollapsed(t *testing.T) {
 	}
 }
 
+// TestViewFrontmatterHidden reads front matter without EnableFrontmatter,
+// which hides it.
 func TestViewFrontmatterHidden(t *testing.T) {
-	o := fmOptions(true)
+	o := &Options{Extensions: parser.Default | parser.ExtFrontmatter}
 	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, o) }, 600, 800)
 	body := ui.NewTester(func(c *ui.Context) { View(c, fmBody, o) }, 600, 800)
 	for _, s := range []string{"Secret", "Front matter", "yaml", "---"} {
@@ -132,7 +134,7 @@ func TestViewFrontmatterOff(t *testing.T) {
 
 func TestViewFrontmatterTOML(t *testing.T) {
 	src := "+++\ntitle = \"x\"\n+++\ntext\n"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, src, fmOptions(false)) }, 600, 800)
+	tt := ui.NewTester(func(c *ui.Context) { View(c, src, fmOptions()) }, 600, 800)
 	if !fmShows(tt, "Front matter") || fmShows(tt, "toml") || fmShows(tt, `title = "x"`) {
 		t.Errorf("shows %q", tt.Texts())
 	}
@@ -144,7 +146,7 @@ func TestViewFrontmatterTOML(t *testing.T) {
 }
 
 func TestViewFrontmatterBlock(t *testing.T) {
-	o := fmOptions(false)
+	o := fmOptions()
 	var formats, lines []string
 	o.Block = func(c *ui.Context, d *parser.Document, i int) bool {
 		b := d.Block(i)
@@ -173,7 +175,7 @@ func TestViewFrontmatterBlock(t *testing.T) {
 	if !fmShows(tt, "Front matter") {
 		t.Errorf("shows %q", tt.Texts())
 	}
-	o.HideFrontmatter = true
+	o = &Options{Extensions: parser.Default | parser.ExtFrontmatter, Block: o.Block}
 	tt = ui.NewTester(func(c *ui.Context) { View(c, fmDoc, o) }, 600, 800)
 	body := ui.NewTester(func(c *ui.Context) { View(c, fmBody, o) }, 600, 800)
 	if fmShows(tt, "Front matter") || fmShows(tt, "Secret") {
@@ -189,7 +191,7 @@ func TestViewFrontmatterBlock(t *testing.T) {
 // TestStreamFrontmatter streams a document a character at a time, as
 // Stream shows it, and checks it shows as View shows it whole.
 func TestStreamFrontmatter(t *testing.T) {
-	o := fmOptions(false)
+	o := fmOptions()
 	o.Reveal = &Reveal{Unit: AtOnce}
 	var text string
 	done := false
@@ -226,7 +228,7 @@ func TestStreamFrontmatter(t *testing.T) {
 // TestViewFrontmatterCopy checks that Copy as Markdown, with nothing
 // selected, copies the whole document, front matter included.
 func TestViewFrontmatterCopy(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, fmOptions(false)) }, 600, 800)
+	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, fmOptions()) }, 600, 800)
 	r, _ := tt.Find("Some body text.")
 	tt.ClickAt(r.X+2, r.Y+r.H/2)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
@@ -279,7 +281,7 @@ func selectLines(tt *ui.Tester, r ui.Rect, n, from, to int) {
 // code block's lines selected in part do, not as front matter that the
 // HTML of a selection leaves out.
 func TestViewFrontmatterCopyMetadata(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, fmOptions(false)) }, 600, 400)
+	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, fmOptions()) }, 600, 400)
 	toggleFrontmatter(t, tt)
 	tt.Advance(time.Second)
 	r, _ := tt.Find("title: Secret\ntags: [a, b]")
@@ -307,7 +309,7 @@ func TestViewFrontmatterCopyLiteral(t *testing.T) {
 		"name: \"<b>bold</b> & *more*\"",
 	} {
 		src := "---\n" + meta + "\n---\nbody\n"
-		tt := ui.NewTester(func(c *ui.Context) { View(c, src, fmOptions(false)) }, 600, 400)
+		tt := ui.NewTester(func(c *ui.Context) { View(c, src, fmOptions()) }, 600, 400)
 		toggleFrontmatter(t, tt)
 		tt.Advance(time.Second)
 		r, ok := tt.Find(meta)
@@ -341,7 +343,7 @@ func TestSharedFrontmatterCopy(t *testing.T) {
 			var build func(*ui.Context, int) ui.Element
 			build = func(c *ui.Context, level int) ui.Element {
 				if level == depth {
-					o := fmOptions(false)
+					o := fmOptions()
 					o.ShareSelection = true
 					el := View(c, tc.fence+"\n"+meta+"\n"+tc.fence+"\nChild body", o)
 					inner = *ui.Local(el, stateKey{}, newState)
@@ -391,7 +393,7 @@ func TestSharedFrontmatterCopy(t *testing.T) {
 // TestViewFrontmatterCopyWithBody checks that a selection of the metadata
 // and what follows it is still the HTML of its Markdown.
 func TestViewFrontmatterCopyWithBody(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, fmOptions(false)) }, 600, 400)
+	tt := ui.NewTester(func(c *ui.Context) { View(c, fmDoc, fmOptions()) }, 600, 400)
 	toggleFrontmatter(t, tt)
 	tt.Advance(time.Second)
 	r, _ := tt.Find("Some body text.")
@@ -409,7 +411,7 @@ func TestViewFrontmatterCopyWithBody(t *testing.T) {
 // document, whose start the parser would read as front matter.
 func TestViewCopyCodeOfRules(t *testing.T) {
 	src := "```yaml\n---\na: b\n---\nc: d\n```\n"
-	tt := ui.NewTester(func(c *ui.Context) { View(c, src, fmOptions(false)) }, 600, 400)
+	tt := ui.NewTester(func(c *ui.Context) { View(c, src, fmOptions()) }, 600, 400)
 	r, _ := tt.Find("---\na: b\n---\nc: d")
 	selectLines(tt, r, 4, 0, 3)
 	tt.Command("copy")
@@ -466,7 +468,7 @@ func TestViewFrontmatterArrowRTL(t *testing.T) {
 			if rtl {
 				col.Direction(ui.RightToLeft)
 			}
-			col.Children(func() { View(c, fmDoc, fmOptions(false)) })
+			col.Children(func() { View(c, fmDoc, fmOptions()) })
 		}, 300, 120)
 		return tt.Image()
 	}

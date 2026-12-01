@@ -39,9 +39,10 @@ type State struct {
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
-	// GutterDigits is the minimum number of digits reserved for line numbers.
-	// Values below three use the default of three. The gutter still grows
-	// when line numbers need more digits.
+	// GutterDigits is the minimum number of digits reserved for line
+	// numbers, as Monaco's lineNumbersMinChars: 0 is the default of three,
+	// and 1 or 2 make a narrower gutter. The gutter still grows when line
+	// numbers need more digits.
 	GutterDigits int
 	// ReadOnly makes the text selectable and copyable, not editable.
 	ReadOnly bool
@@ -282,7 +283,7 @@ func (st *State) options() options {
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: max(3, st.GutterDigits),
+		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}
@@ -659,4 +660,13 @@ func (st *State) ensure() {
 		ed.init(st.Buffer, st.options(), ui.LightTheme())
 	}
 	ed.sync()
+}
+
+// gutterDigits is the gutter's digits for State.GutterDigits: three when it
+// is not set.
+func gutterDigits(n int) int {
+	if n < 1 {
+		return 3
+	}
+	return n
 }

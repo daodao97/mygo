@@ -268,11 +268,10 @@ type editor struct {
 	diags    []Diagnostic
 	gitDiff  *gitDiff
 	brackets bracketCache
-	// indent and indentOK are the indentation DetectIndent read of the
-	// text, kept until the text is set again (indentSets of indentBuf) or
-	// its language changes (indentLang), which is the word on a tie.
+	// indent is the indentation DetectIndent read of the text, kept until
+	// the text is set again (indentSets of indentBuf) or its language
+	// changes (indentLang), which is the word on a tie.
 	indent      Indentation
-	indentOK    bool
 	indentSets  uint64
 	indentBuf   *Buffer
 	indentLang  *Language
@@ -371,7 +370,7 @@ func (ed *editor) tabSize() int {
 		return ed.o.tabSize
 	}
 	if ed.o.indent == IndentDetect {
-		if ind, ok := ed.detectIndent(); ok && ind.Style == IndentSpaces {
+		if ind := ed.detectIndent(); ind.Style == IndentSpaces {
 			return ind.Width
 		}
 	}
@@ -388,7 +387,7 @@ func (ed *editor) hardTabs() bool {
 	case IndentSpaces:
 		return false
 	case IndentDetect:
-		if ind, ok := ed.detectIndent(); ok {
+		if ind := ed.detectIndent(); ind.Style != IndentAuto {
 			return ind.Style == IndentTabs
 		}
 	}
@@ -401,19 +400,19 @@ func (ed *editor) hardTabs() bool {
 // again: an edit does not change how a text is written, and reading it once
 // per keystroke would let a pasted block flip the buffer's tab width, as VS
 // Code reads a model's text when it is set.
-func (ed *editor) detectIndent() (Indentation, bool) {
+func (ed *editor) detectIndent() Indentation {
 	b := ed.buf()
 	if b == nil {
-		return Indentation{}, false
+		return Indentation{}
 	}
 	sets, l := b.setCount(), b.Language()
 	if ed.indentKnown && ed.indentBuf == b && ed.indentSets == sets && ed.indentLang == l {
-		return ed.indent, ed.indentOK
+		return ed.indent
 	}
 	s := b.Snapshot()
-	ed.indent, ed.indentOK = detectIndent(s.Slice(0, min(s.Len(), indentSample)), l != nil && l.HardTabs)
+	ed.indent = detectIndent(s.Slice(0, min(s.Len(), indentSample)), l != nil && l.HardTabs)
 	ed.indentBuf, ed.indentSets, ed.indentLang, ed.indentKnown = b, sets, l, true
-	return ed.indent, ed.indentOK
+	return ed.indent
 }
 
 func (ed *editor) language() *Language {

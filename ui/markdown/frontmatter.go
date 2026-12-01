@@ -10,11 +10,12 @@ import (
 
 // EnableFrontmatter reads YAML or TOML front matter and shows it as a
 // collapsed block of highlighted code. It preserves Extensions, using
-// parser.Default when they are zero, and respects HideFrontmatter and Block.
-// Call it when setting up the options, before building a view.
+// parser.Default when they are zero, and Block can still build the block
+// instead. Call it when setting up the options, before building a view.
 //
-// Setting parser.ExtFrontmatter alone reads the metadata but leaves its
-// default view hidden. Only callers of EnableFrontmatter link this UI.
+// Setting parser.ExtFrontmatter alone reads the metadata and hides the block,
+// which Block can still build. Only callers of EnableFrontmatter link this
+// UI.
 func (o *Options) EnableFrontmatter() {
 	if o.Extensions == 0 {
 		o.Extensions = parser.Default

@@ -128,10 +128,6 @@ type Options struct {
 	// Block, when set, is asked first for each block, and builds it in
 	// its place when it returns true.
 	Block func(c *ui.Context, d *parser.Document, i int) bool
-	// HideFrontmatter hides the block enabled by EnableFrontmatter.
-	// Options.Block can still build it when hidden.
-	HideFrontmatter bool
-
 	// frontmatter is set only by EnableFrontmatter, so views that don't
 	// use it don't link the collapsible block.
 	frontmatter func(*viewState, *ui.Context, int) ui.Element
@@ -430,7 +426,7 @@ func (st *viewState) blocks(c *ui.Context, parent int, tight bool, base spanStyl
 			// Footnotes show at the end, and an alert's marker not at all.
 			continue
 		}
-		if b.Kind == parser.Frontmatter && (st.o.HideFrontmatter || st.o.frontmatter == nil) && st.o.Block == nil {
+		if b.Kind == parser.Frontmatter && st.o.frontmatter == nil && st.o.Block == nil {
 			continue
 		}
 		top := float32(0)
@@ -480,7 +476,7 @@ func (st *viewState) block(c *ui.Context, i int, tight bool, base spanStyle) (ui
 		if done {
 			return box, true
 		}
-		if d.Block(i).Kind == parser.Frontmatter && (o.HideFrontmatter || o.frontmatter == nil) {
+		if d.Block(i).Kind == parser.Frontmatter && o.frontmatter == nil {
 			return box, false
 		}
 		return box.Children(func() { st.defaultBlock(c, i, tight, base) }), true

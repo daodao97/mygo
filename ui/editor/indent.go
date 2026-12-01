@@ -29,11 +29,11 @@ const indentSample = 64 << 10
 // of 2, 3, 4 and 8 columns, the smaller of two taken as often; a text that
 // takes none of them is 4 wide, as IndentAuto is.
 //
-// ok is false when no line of text is indented, and Style is IndentAuto
-// then. It is one pass over the text, and State.Indent's IndentDetect makes
-// the editor run it when its buffer is set, and when the language's files
-// are written with tabs, as detectIndent reads them.
-func DetectIndent(text string) (ind Indentation, ok bool) {
+// Style is IndentAuto when no line of text is indented. It is one pass over
+// the text, and State.Indent's IndentDetect makes the editor run it when its
+// buffer is set, and when the language's files are written with tabs, as
+// detectIndent reads them.
+func DetectIndent(text string) Indentation {
 	return detectIndent(text, false)
 }
 
@@ -44,7 +44,7 @@ func DetectIndent(text string) (ind Indentation, ok bool) {
 // indented lines. A Go file that embeds HTML is the case: half its lines are
 // the HTML's, indented with spaces, and the other half are Go's, which is
 // the language the text is in.
-func detectIndent(text string, hardTabs bool) (ind Indentation, ok bool) {
+func detectIndent(text string, hardTabs bool) Indentation {
 	var tabs, spaces int
 	// steps counts the lines that take a step, by its columns.
 	var steps [9]int
@@ -94,10 +94,10 @@ func detectIndent(text string, hardTabs bool) (ind Indentation, ok bool) {
 		stack = append(stack, w)
 	}
 	if tabs == 0 && spaces == 0 {
-		return Indentation{}, false
+		return Indentation{}
 	}
 	if tabs > spaces || (hardTabs && tabs > 0 && spaces <= 2*tabs) {
-		return Indentation{Style: IndentTabs}, true
+		return Indentation{Style: IndentTabs}
 	}
 	width, best := 4, 0
 	for _, step := range [...]int{2, 3, 4, 8} {
@@ -105,5 +105,5 @@ func detectIndent(text string, hardTabs bool) (ind Indentation, ok bool) {
 			best, width = steps[step], step
 		}
 	}
-	return Indentation{Style: IndentSpaces, Width: width}, true
+	return Indentation{Style: IndentSpaces, Width: width}
 }

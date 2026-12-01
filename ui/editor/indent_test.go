@@ -12,73 +12,61 @@ func TestDetectIndent(t *testing.T) {
 		name string
 		text string
 		want Indentation
-		ok   bool
 	}{
 		{
 			name: "tabs",
 			text: "package main\n\nfunc main() {\n\tif x {\n\t\ty()\n\t}\n}\n",
 			want: Indentation{Style: IndentTabs},
-			ok:   true,
 		},
 		{
 			name: "two spaces",
 			text: "function f() {\n  if (x) {\n    y()\n  }\n}\n",
 			want: Indentation{Style: IndentSpaces, Width: 2},
-			ok:   true,
 		},
 		{
 			name: "four spaces",
 			text: "func f() {\n    if x {\n        y()\n    }\n}\n",
 			want: Indentation{Style: IndentSpaces, Width: 4},
-			ok:   true,
 		},
 		{
 			name: "eight spaces",
 			text: "a\n        b\n                c\n",
 			want: Indentation{Style: IndentSpaces, Width: 8},
-			ok:   true,
 		},
 		{
 			name: "three spaces",
 			text: "a\n   b\n      c\n",
 			want: Indentation{Style: IndentSpaces, Width: 3},
-			ok:   true,
 		},
 		{
 			name: "a text that starts indented",
 			text: "  a\n    b\n",
 			want: Indentation{Style: IndentSpaces, Width: 2},
-			ok:   true,
 		},
 		{
 			name: "tabs outnumber spaces",
 			text: "\ta\n\tb\n  c\n",
 			want: Indentation{Style: IndentTabs},
-			ok:   true,
 		},
 		{
 			name: "a tie is spaces",
 			text: "\ta\n  b\n",
 			want: Indentation{Style: IndentSpaces, Width: 2},
-			ok:   true,
 		},
 		{
 			name: "a tab in the white space of a line is a tab",
 			text: " \ta\n \tb\n",
 			want: Indentation{Style: IndentTabs},
-			ok:   true,
 		},
 		{
 			name: "blank lines and white space alone indents nothing",
 			text: "a\n\n   \n\t\n  b\n",
 			want: Indentation{Style: IndentSpaces, Width: 2},
-			ok:   true,
 		},
 		{
 			name: "CRLF",
 			text: "a\r\n\tb\r\n\t\tc\r\n",
 			want: Indentation{Style: IndentTabs},
-			ok:   true,
 		},
 		{
 			// The aligned continuation takes a step of 2, which the
@@ -86,26 +74,22 @@ func TestDetectIndent(t *testing.T) {
 			name: "an aligned continuation does not set the level",
 			text: "func f() {\n    call(a,\n      b)\n    if x {\n        y()\n    }\n}\n",
 			want: Indentation{Style: IndentSpaces, Width: 4},
-			ok:   true,
 		},
 		{
 			name: "no indented line",
 			text: "a\nb\nc\n",
 			want: Indentation{},
-			ok:   false,
 		},
 		{
 			name: "no text",
 			text: "",
 			want: Indentation{},
-			ok:   false,
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := DetectIndent(c.text)
-			if ok != c.ok || got != c.want {
-				t.Fatalf("DetectIndent(%q) = %+v, %v; want %+v, %v", c.text, got, ok, c.want, c.ok)
+			if got := DetectIndent(c.text); got != c.want {
+				t.Fatalf("DetectIndent(%q) = %+v; want %+v", c.text, got, c.want)
 			}
 		})
 	}
@@ -119,7 +103,6 @@ func TestDetectIndentHardTabs(t *testing.T) {
 		name string
 		text string
 		want Indentation
-		ok   bool
 	}{
 		{
 			// The shape of a Go file that embeds HTML: half its indented
@@ -127,40 +110,35 @@ func TestDetectIndentHardTabs(t *testing.T) {
 			name: "a tie is the language's tabs",
 			text: "var page = `\n  <div>\n    <p>x</p>\n  </div>\n`\n\nfunc f() {\n\tif x {\n\t\ty()\n\t}\n}\n",
 			want: Indentation{Style: IndentTabs},
-			ok:   true,
 		},
 		{
 			name: "spaces clearly outnumber tabs",
 			text: "\ta\n  b\n  c\n  d\n  e\n",
 			want: Indentation{Style: IndentSpaces, Width: 2},
-			ok:   true,
 		},
 		{
 			name: "spaces are twice the tabs, which keeps tabs",
 			text: "\ta\n  b\n  c\n",
 			want: Indentation{Style: IndentTabs},
-			ok:   true,
 		},
 		{
 			name: "no tab at all is the text's spaces",
 			text: "func f() {\n  if x {\n    y()\n  }\n}\n",
 			want: Indentation{Style: IndentSpaces, Width: 2},
-			ok:   true,
 		},
 		{
 			name: "no indented line",
 			text: "a\nb\n",
 			want: Indentation{},
-			ok:   false,
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := detectIndent(c.text, true)
-			if ok != c.ok || got != c.want {
-				t.Fatalf("detectIndent(%q, true) = %+v, %v; want %+v, %v", c.text, got, ok, c.want, c.ok)
+			got := detectIndent(c.text, true)
+			if got != c.want {
+				t.Fatalf("detectIndent(%q, true) = %+v; want %+v", c.text, got, c.want)
 			}
-			if ok && got.Style == IndentTabs && got.Width != 0 {
+			if got.Style == IndentTabs && got.Width != 0 {
 				t.Fatalf("a tab indentation has no width, got %d", got.Width)
 			}
 		})

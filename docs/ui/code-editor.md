@@ -232,6 +232,10 @@ app.code.OnInput = func(ev ui.InputEvent) bool {
 - `LineNumbers` shows the gutter's numbers, absolute, relative to the
   caret's line, or not at all; `GutterMarks` put dots of a color by lines,
   as breakpoints, and `OnGutterClick` reports clicks on numbers.
+  `GutterDigits` reserves room for that many digits of line numbers at
+  least, three when zero, as Monaco's `lineNumbersMinChars`: 1 or 2 make a
+  narrower gutter, more keep the text from moving as the lines pass 999.
+  The gutter still grows when numbers need more digits.
 - `LineBackgrounds` fill lines, from `First` to `Last`, with a color under
   the text and the selections, as the statement a key would run; the
   gutter keeps its own, and lines a fold hides take no room to fill. They
@@ -256,7 +260,8 @@ app.code.OnInput = func(ev ui.InputEvent) bool {
   style does not change the tab width of the buffer as it is typed. A text
   with no indented line yet, as a new file's, keeps the language's.
   `DetectIndent` is exported for the text of no editor, as a formatter's or
-  a language server's.
+  a language server's; its `Style` is `IndentAuto` when no line of the text
+  is indented.
 - `Whitespace` shows spaces and tabs as dots and arrows: within selections
   by default, everywhere, at the ends of lines, or nowhere.
 - `WrapGuides` draws guides at columns, as 80 and 100; `NoIndentGuides`
@@ -318,7 +323,7 @@ its name or else the `#!` line its text opens with, as
 them. The editor knows Go, JavaScript,
 TypeScript, JSON, Python, Rust, C, C++, Java, Kotlin, Scala, Swift, Dart,
 C#, shell scripts, YAML, TOML, SQL, R, Ruby, Lua, PHP, CSS, HTML, ERB,
-Svelte, Astro, XML, Markdown, diffs, Dockerfiles, Makefiles, Protocol Buffers,
+Svelte, XML, Markdown, diffs, Dockerfiles, Makefiles, Protocol Buffers,
 GraphQL, Zig, Nix, Jinja templates and HCL (Terraform).
 A template's text is in the language its name gives before the template's
 extension: `LanguageFor` highlights `compose.yaml.j2` as Jinja in YAML,

@@ -20,13 +20,6 @@ const (
 	// ExtAutolinks are links without angle brackets: www.example.com,
 	// https://example.com and someone@example.com.
 	ExtAutolinks
-	// ExtTagFilter is cmark-gfm's tagfilter: in HTML, the raw tags whose
-	// content a browser reads to their end are escaped instead — title,
-	// textarea, style, xmp, iframe, noembed, noframes, script and
-	// plaintext — so that a <script> written in Markdown is text where
-	// the HTML is shown or pasted, as it is on GitHub. Other raw HTML,
-	// as an event handler's attribute, is still HTML.
-	ExtTagFilter
 	// ExtFootnotes are references as [^1], defined by [^1]: lines.
 	ExtFootnotes
 	// ExtMath is TeX between $$ and $$, \[ and \], or \( and \), in blocks
@@ -48,6 +41,13 @@ const (
 	// as #123, GH-123 and octocat/hello#123, in text outside code and
 	// links (Reference).
 	ExtReferences
+	// ExtTagFilter is cmark-gfm's tagfilter: in HTML, the raw tags whose
+	// content a browser reads to their end are escaped instead — title,
+	// textarea, style, xmp, iframe, noembed, noframes, script and
+	// plaintext — so that a <script> written in Markdown is text where
+	// the HTML is shown or pasted, as it is on GitHub. Other raw HTML,
+	// as an event handler's attribute, is still HTML.
+	ExtTagFilter
 	// ExtFrontmatter is the front matter of a document: lines between
 	// --- and --- (YAML) or +++ and +++ (TOML) at its very start, which
 	// make a Frontmatter block, whose lines are the metadata, unparsed. The
