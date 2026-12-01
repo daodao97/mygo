@@ -116,7 +116,7 @@ type ListState struct {
 	// color, as AppKit's tables do, so that of two lists the one the keys
 	// move stands out. Set it for a list whose keys another control takes,
 	// as the results under a launcher's search field. A list with a
-	// ChosenColor keeps it with or without the focus.
+	// SelectionColor keeps it with or without the focus.
 	KeepAccent bool
 	// Label returns the text of row i: typing the first letters of a
 	// row's text while the list has the keyboard focus chooses it, and
@@ -181,17 +181,23 @@ type ListState struct {
 	// cells in a color of their own, the rest of their rows in a lighter
 	// one, and every other row striped. Its zero value keeps the accent.
 	CellsStyle CellsStyle
-	// ChosenColor fills the rows chosen in place of the accent, and
-	// ChosenText colors what they hold in place of AccentText, as a quiet
-	// gray in a file tree beside an editor, where the accent would be
-	// loud: an Outline's arrows too. With ChosenColor and no ChosenText,
-	// the rows keep the theme's Text. ChosenColor stays in a window not
-	// drawn as active, where the accent fades (Theme.InactiveAccent), and
-	// while the list does not have the focus, where the accent goes gray
-	// (KeepAccent); ChosenText shows only on ChosenColor or the accent,
-	// not on that gray. Zero colors keep the theme's; a Table choosing
-	// cells paints its rows with CellsStyle.
-	ChosenColor, ChosenText Color
+	// SelectionColor fills the rows chosen in place of the accent, and
+	// SelectionTextColor colors what they hold in place of AccentText, as a
+	// quiet gray in a file tree beside an editor, where the accent would be
+	// loud: an Outline's arrows too. With SelectionColor and no
+	// SelectionTextColor, the rows keep the theme's Text. SelectionColor
+	// stays in a window not drawn as active, where the accent fades
+	// (Theme.InactiveAccent), and while the list does not have the focus,
+	// where the accent goes gray (KeepAccent); SelectionTextColor shows
+	// only on SelectionColor or the accent, not on that gray. Zero colors
+	// keep the theme's.
+	//
+	// They are to whole rows what CellsStyle is to a Table choosing cells
+	// (CellSelect), which paints with CellsStyle alone: CellsStyle.Row is
+	// its SelectionColor, behind the block, and CellsStyle.Cell and
+	// CellText its SelectionColor and SelectionTextColor for the cells of
+	// the block.
+	SelectionColor, SelectionTextColor Color
 	// Sort, when set, is the column a Table's rows are sorted by: a click
 	// on the header of a Sortable column sorts by it, ascending, and
 	// another reverses the order, which the header shows. Sort the rows as
@@ -511,8 +517,9 @@ func (s *ListState) coreFocusWithin(c *context) bool { return s.current(c).Focus
 // Emphasized reports whether the List, Table or Outline using s shows its
 // chosen rows and cells in the accent, with the accent's text color: while
 // it has the focus, or a menu or popover opened from it does, and always
-// with KeepAccent or a ChosenColor (which they show in, with ChosenText);
-// otherwise they show in gray, with the text's own color.
+// with KeepAccent or a SelectionColor (which they show in, with
+// SelectionTextColor); otherwise they show in gray, with the text's own
+// color.
 // It has the same lifetime as Focused. Builders of cells, of an Outline's
 // items and of rows given to List as a function read it, with what tells
 // them they are chosen, for text of a color of its own to show on the
@@ -672,6 +679,11 @@ func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int),
 	}
 	if s.Reorder != nil && s.DragRows != nil {
 		panic("ui: a list cannot both Reorder and DragRows")
+	}
+	if s.DragLabel != nil {
+		// Here, where only the lists an app builds reach, rather than as
+		// rows drag: rows build late from layout, which every app links.
+		linkDragLabel()
 	}
 	n = max(n, 0)
 	*f = listFrame{c: c, e: e, owner: owner, s: s, n: n, row: row, frame: rt.frame, pass: rt.pass, flat: flat, tree: tree, grid: kind == gridList, theme: c.theme, rows: f.rows[:0], at: f.at}
@@ -867,13 +879,13 @@ func (s *ListState) plan(e *node, n int) (a, first, last int) {
 }
 
 // emphasized reports whether the list shows its chosen rows in the
-// accent, or its ChosenColor, rather than in gray: with KeepAccent or a
-// ChosenColor, or while the focus is in it or in an overlay opened from it
-// (focusOwned). It asks once a pass.
+// accent, or its SelectionColor, rather than in gray: with KeepAccent or
+// a SelectionColor, or while the focus is in it or in an overlay opened
+// from it (focusOwned). It asks once a pass.
 func (f *listFrame) emphasized() bool {
 	if f.emph == 0 {
 		f.emph = 1
-		if f.s.KeepAccent || f.s.ChosenColor != Transparent || f.owner.focusOwned() {
+		if f.s.KeepAccent || f.s.SelectionColor != Transparent || f.owner.focusOwned() {
 			f.emph = 2
 		}
 	}
@@ -955,7 +967,7 @@ func (f *listFrame) build(i int) *node {
 		} else {
 			w.Selected(on)
 			if on {
-				s.chosenColors(w, t)
+				s.selectionColors(w, t)
 			}
 		}
 		switch r := t.Radius; {
@@ -1016,17 +1028,17 @@ func (f *listFrame) buildLate(i int) *node {
 	return w
 }
 
-// chosenColors paints w, a row chosen, in ChosenColor and ChosenText where
-// they are set, over the accent Selected gave it.
-func (s *ListState) chosenColors(w *node, t *Theme) {
+// selectionColors paints w, a row chosen, in SelectionColor and
+// SelectionTextColor where they are set, over the accent Selected gave it.
+func (s *ListState) selectionColors(w *node, t *Theme) {
 	switch {
-	case s.ChosenText != Transparent:
-		w.TextColor(s.ChosenText)
-	case s.ChosenColor != Transparent:
+	case s.SelectionTextColor != Transparent:
+		w.TextColor(s.SelectionTextColor)
+	case s.SelectionColor != Transparent:
 		w.TextColor(t.Text)
 	}
-	if s.ChosenColor != Transparent {
-		w.Background(s.ChosenColor)
+	if s.SelectionColor != Transparent {
+		w.Background(s.SelectionColor)
 	}
 }
 

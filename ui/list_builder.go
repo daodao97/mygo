@@ -24,10 +24,10 @@ func (r ListRow) ListFocused() bool { return r.owner.FocusWithin() }
 // Emphasized reports whether the row is chosen and shows it in the
 // accent, with the accent's text color: while the list has the focus, or
 // a menu or popover opened from it does, and always with
-// ListState.KeepAccent or a ChosenColor (which it shows in, with
-// ChosenText). A chosen row that is not shows in gray with the text's own
-// color. Text of a color of its own follows it
-// to show on the accent:
+// ListState.KeepAccent or a SelectionColor (which it shows in, with
+// SelectionTextColor). A chosen row that is not shows in gray with the
+// text's own color. Text of a color of its own follows it to show on the
+// accent:
 //
 //	dir := ui.Text(row.Context, file.Dir).TextColor(t.TextMuted)
 //	if row.Emphasized() {

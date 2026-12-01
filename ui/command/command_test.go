@@ -48,7 +48,7 @@ func paletteTest(items *[]Item) (*State, *ui.Tester, *[]string) {
 		if ui.Button(c, "Open palette").Clicked() {
 			s.Open = true
 		}
-		if id, ok := View(c, s, *items); ok {
+		if id, ok := Palette(c, s, *items); ok {
 			picked = append(picked, id)
 		}
 	}, 800, 600)

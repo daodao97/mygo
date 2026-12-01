@@ -129,16 +129,16 @@ When the same list shows another set of rows, as another table's, start
 its state afresh (`app.list = ui.ListState{}`) so that it forgets the item
 chosen before and the place it scrolled to.
 
-Rows chosen show in the accent, with `AccentText` on it. `ChosenColor` fills
-them with a color of your own and `ChosenText` colors what they hold, as a
+Rows chosen show in the accent, with `AccentText` on it. `SelectionColor` fills
+them with a color of your own and `SelectionTextColor` colors what they hold, as a
 quiet gray in a file tree beside an editor, where the accent would be loud;
-an [outline](outline.md)'s arrows take `ChosenText` too. With `ChosenColor`
-alone, the rows keep the theme's `Text`. `ChosenColor` stays in a window not
+an [outline](outline.md)'s arrows take `SelectionTextColor` too. With `SelectionColor`
+alone, the rows keep the theme's `Text`. `SelectionColor` stays in a window not
 drawn as active, where the accent fades, and while the list does not have
 the focus, where the accent goes gray ([below](#the-focus)).
 
 ```go
-app.list.ChosenColor = ui.Hex("#3a3a3c")
+app.list.SelectionColor = ui.Hex("#3a3a3c")
 ```
 
 Files to choose several of, by their paths:
@@ -427,7 +427,7 @@ cells, an Outline's items and rows given to `List` as a function read
 `ListState.Emphasized(c)` with what tells them they are chosen.
 `KeepAccent` keeps the accent without the focus, for a list whose keys
 another control takes, as the results under a launcher's search field; a
-list with a `ChosenColor` keeps it.
+list with a `SelectionColor` keeps it.
 
 Call `app.list.Handle.Focus()` on the UI thread to request focus, or
 `Focus(c)` to select a window explicitly. `Focused(c)` reports focus on the

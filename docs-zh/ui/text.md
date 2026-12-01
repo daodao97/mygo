@@ -17,10 +17,11 @@ ui.Textf(c, "%d files, %s", n, size).TextColor(c.Theme().TextMuted)
 ui.Link(c, "Read the docs", url).Underline().DecorationThickness(1).UnderlineOffset(4)
 ```
 
-`TextStroke(width, color)` 沿字形轮廓描边，描边位于填充之下，如同 CSS 的 `-webkit-text-stroke` 配合 `paint-order: stroke fill`：每个字形周围露出一半描边，形成一圈光晕，让标签在背后的任何内容上都清晰可读。一段文本的所有描边都绘制在该文本所有字形之下，所以描边绝不会盖住旁边的字形；内联元素的文本则用自己的描边绘制。图表中位于柱形上方、用背景色描边的标签：
+`TextStroke(width, color)` 沿字形轮廓描边，描边位于填充之下，如同 CSS 的 `-webkit-text-stroke` 配合 `paint-order: stroke fill`：每个字形周围露出一半描边，形成一圈光晕，让标签在背后的任何内容上都清晰可读。一段文本的所有描边都绘制在该文本所有字形之下，所以描边绝不会盖住旁边的字形；内联元素的文本则用自己的描边绘制。`Span` 的 `Stroke` 为它的文本描边，由 `NewTextStroke` 创建，可用于 `RichText`，也可用于应用自己绘制的排版（`ShapeRichText`、`Painter.TextLayout`）。图表中位于柱形上方、用背景色描边的标签：
 
 ```go
 ui.Text(c, "42%").TextColor(t.Text).TextStroke(3, t.Background)
+ui.RichText(c, ui.Span{Text: "Sale", Stroke: ui.NewTextStroke(2, t.Background)})
 ```
 
 `TextShadow(x, y, blur, color)` 投下文本的阴影，如同 CSS 的 `text-shadow`：以字形为形状，按 `x`、`y` 偏移若干 DIP 并用 `blur` 模糊，绘制在字形和描边下方，让照片上的说明文字更醒目。元素内部各文本也会投下这个阴影，或投下自己的阴影；颜色透明时不投阴影。`Span` 的 `Shadow` 为它的文本投下阴影，由 `NewTextShadow` 创建。下划线和删除线不投阴影，而且只会绘制一个阴影，CSS 则接受一个列表：

@@ -69,10 +69,10 @@ if app.colRow >= 0 { // -1 once another table's columns replaced the chosen one
 
 当同一个列表显示另一组行时，例如换成另一个表格的数据，应重新初始化状态（`app.list = ui.ListState{}`），清除原来的选择和滚动位置。
 
-选中的行以强调色显示，文字为 `AccentText`。`ChosenColor` 用你自己的颜色填充选中行，`ChosenText` 设置行内内容的颜色，例如编辑器旁的文件树用低调的灰色，避免强调色过于醒目；[大纲](outline.md)的箭头也使用 `ChosenText`。只设置 `ChosenColor` 时，行内保持主题的 `Text` 颜色。窗口未以活动状态绘制时强调色会变淡，列表没有焦点时强调色会变灰（见[下文](#焦点)），`ChosenColor` 则都保持不变。
+选中的行以强调色显示，文字为 `AccentText`。`SelectionColor` 用你自己的颜色填充选中行，`SelectionTextColor` 设置行内内容的颜色，例如编辑器旁的文件树用低调的灰色，避免强调色过于醒目；[大纲](outline.md)的箭头也使用 `SelectionTextColor`。只设置 `SelectionColor` 时，行内保持主题的 `Text` 颜色。窗口未以活动状态绘制时强调色会变淡，列表没有焦点时强调色会变灰（见[下文](#焦点)），`SelectionColor` 则都保持不变。
 
 ```go
-app.list.ChosenColor = ui.Hex("#3a3a3c")
+app.list.SelectionColor = ui.Hex("#3a3a3c")
 ```
 
 按路径选择多个文件：
@@ -234,6 +234,16 @@ if paths, ok := ui.Drop[[]string](row); ok {
 
 对不能拖动的行返回 nil。列表不能同时用 `Reorder` 和 `DragRows`。
 
+跟随指针的是该行的副本，它会盖住指针下方的行。设置 `DragLabel` 后，跟随在指针右下方的是一个说明拖动内容的标签，而不是副本，这样将要放入的那一行仍然清晰可读，例如在文件夹树中。拖动多行时，行数显示在标签的角上。对仍要显示副本的行返回 ""：
+
+```go
+app.files.DragLabel = func(rows []int) string {
+	return app.names[rows[0]] // the first of them, with the number on its corner
+}
+```
+
+标签只在行于窗口内拖动时显示；用 `DragData` 拖出窗口时显示系统的拖动图像。
+
 见[拖放](drag-and-drop.md)。
 
 ## 焦点
@@ -254,7 +264,7 @@ ui.List(c.Key("files"), &app.list, len(app.files)).Grow(1).
     })
 ```
 
-只有当列表或其中的内容具有焦点，或者从列表打开的菜单或弹出面板具有焦点时（对话框会接管按键，列表随之变灰），选中的行才以强调色及其文字颜色显示；列表没有焦点时，选中的行使用主题的 `SurfacePressed`（一种灰色）并保留文字本身的颜色，这与 AppKit 的表格和[侧边栏](sidebar.md)一致。屏幕上有两个列表时，例如提交历史和所选提交的文件列表，键盘操作的那个列表会以强调色显示。设置了自定义颜色的文字跟随 `row.Emphasized()`，如上例所示，以便在强调色上清晰可见；表格的单元格、大纲的条目，以及以函数形式交给 `List` 的行，则结合各自是否选中，读取 `ListState.Emphasized(c)`。`KeepAccent` 让列表没有焦点时也保持强调色，适用于由其他控件接收按键的列表，例如启动器搜索框下方的结果列表；设置了 `ChosenColor` 的列表也保持它。
+只有当列表或其中的内容具有焦点，或者从列表打开的菜单或弹出面板具有焦点时（对话框会接管按键，列表随之变灰），选中的行才以强调色及其文字颜色显示；列表没有焦点时，选中的行使用主题的 `SurfacePressed`（一种灰色）并保留文字本身的颜色，这与 AppKit 的表格和[侧边栏](sidebar.md)一致。屏幕上有两个列表时，例如提交历史和所选提交的文件列表，键盘操作的那个列表会以强调色显示。设置了自定义颜色的文字跟随 `row.Emphasized()`，如上例所示，以便在强调色上清晰可见；表格的单元格、大纲的条目，以及以函数形式交给 `List` 的行，则结合各自是否选中，读取 `ListState.Emphasized(c)`。`KeepAccent` 让列表没有焦点时也保持强调色，适用于由其他控件接收按键的列表，例如启动器搜索框下方的结果列表；设置了 `SelectionColor` 的列表也保持它。
 
 在 UI 线程上调用 `app.list.Handle.Focus()` 请求焦点，或用 `Focus(c)` 显式选择一个窗口。`Focused(c)` 报告焦点在列表上，`FocusWithin(c)` 则把它的后代也算在内。只有该句柄对应的控件存在且启用时，句柄的快捷键动作才会在构建之后运行。
 

@@ -17,7 +17,7 @@ func (g *gallery) commandPalette(c *ui.Context) {
 			g.commands = append(g.commands, command.Item{ID: pagePath(page), Title: page, Detail: "Go to the " + page + " page", Keywords: "navigate go page"})
 		}
 	}
-	if path, ok := command.View(c, &g.palette, g.commands); ok {
+	if path, ok := command.Palette(c, &g.palette, g.commands); ok {
 		g.router.Push(path)
 	}
 }

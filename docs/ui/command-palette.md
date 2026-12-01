@@ -19,7 +19,7 @@ app.commands = []command.Item{
 if !c.FocusTakesText() && c.Shortcut(ui.Cmd, ui.KeyK) {
     app.palette.Open = true
 }
-if id, chosen := command.View(c, &app.palette, app.commands); chosen {
+if id, chosen := command.Palette(c, &app.palette, app.commands); chosen {
     switch id {
     case "open": app.openFile()
     case "settings": app.showSettings()
@@ -28,7 +28,7 @@ if id, chosen := command.View(c, &app.palette, app.commands); chosen {
 }
 ```
 
-`View` reports a choice once and closes before returning its ID. The app
+`Palette` reports a choice once and closes before returning its ID. The app
 owns the actions and their key bindings: `Shortcut` only draws the key, as
 a menu draws one, and gives it to assistive technology.
 IDs must be nonempty and unique, even when titles repeat; invalid IDs

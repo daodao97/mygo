@@ -369,9 +369,9 @@ var allMod = func() Modifiers {
 
 // arrowColor is the color of the arrow of an item of a tree: muted, or
 // the text's on the item chosen, the accent's (AccentText) unless the
-// list chose another (ListState.ChosenText); a list without the focus
-// shows its chosen rows in gray (emphasized false), on which the muted
-// arrow shows.
+// list chose another (ListState.SelectionTextColor); a list without the
+// focus shows its chosen rows in gray (emphasized false), on which the
+// muted arrow shows.
 func arrowColor(t *Theme, item *node, emphasized bool) Color {
 	if item != nil && item.checked == 2 {
 		if item.ts.set&setColor != 0 {

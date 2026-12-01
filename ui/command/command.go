@@ -31,7 +31,7 @@ type Shortcut struct {
 }
 
 // State is a palette's state, kept by the app for one view in one window.
-// Set Open to show it, and call View every frame, including while closed.
+// Set Open to show it, and call Palette every frame, including while closed.
 // Closing clears Query, so an app can fill one in before opening the
 // palette. Items can change while it is open; the keyboard choice follows
 // its ID unless the query changes or the item disappears. As with other UI
@@ -59,7 +59,7 @@ type State struct {
 
 type match struct{ index, score int }
 
-// View shows a modal palette while s.Open is true. Typing searches titles
+// Palette shows a modal palette while s.Open is true. Typing searches titles
 // and keywords by case-insensitive subsequences, with exact/prefix and
 // word-boundary matches ranked first; whitespace separates search terms.
 // Up/Down and Page Up/Down move past disabled results, Enter chooses, and
@@ -67,9 +67,9 @@ type match struct{ index, score int }
 // The input keeps focus, with the chosen option its active descendant.
 //
 // The ID returned by a choice is reported once, and the palette closes
-// before it is returned. Dispatch it after View; actions belong to the app.
+// before it is returned. Dispatch it after Palette; actions belong to the app.
 // Invalid (empty or duplicate) IDs panic when items change.
-func View(c *ui.Context, s *State, items []Item) (string, bool) {
+func Palette(c *ui.Context, s *State, items []Item) (string, bool) {
 	if !s.Open {
 		if s.shown {
 			s.Query = ""

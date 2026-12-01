@@ -291,7 +291,7 @@ func TestAlertDialogDestructive(t *testing.T) {
 	open, got := true, []int{}
 	buttons := []AlertButton{{Label: "Cancel"}, {Label: "Delete", Destructive: true}}
 	tt := coreNewTester(func(c *context) {
-		if i := coreAlertDialogButtons(c, &open, "Delete Notes?", "You can't undo this.", buttons...); i != -1 {
+		if i := coreAlertDialogWith(c, &open, "Delete Notes?", "You can't undo this.", buttons...); i != -1 {
 			got = append(got, i)
 		}
 	}, 500, 400)

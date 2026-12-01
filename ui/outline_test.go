@@ -503,12 +503,12 @@ func BenchmarkOutlineOpen(b *testing.B) {
 	}
 }
 
-// ChosenColor and ChosenText paint the row chosen in place of the accent
-// and AccentText, with the outline's arrow in ChosenText; ChosenColor alone
-// keeps the theme's Text on the row. ChosenColor stays in a window not
+// SelectionColor and SelectionTextColor paint the row chosen in place of the accent
+// and AccentText, with the outline's arrow in SelectionTextColor; SelectionColor alone
+// keeps the theme's Text on the row. SelectionColor stays in a window not
 // drawn as active, where the accent fades, and in an outline without the
-// focus, where the accent goes gray and ChosenText with it.
-func TestOutlineChosenColors(t *testing.T) {
+// focus, where the accent goes gray and SelectionTextColor with it.
+func TestOutlineSelectionColors(t *testing.T) {
 	gray, light := Hex("#3a3a3c"), Hex("#e5e5ea")
 	for _, tc := range []struct {
 		name        string
@@ -518,15 +518,15 @@ func TestOutlineChosenColors(t *testing.T) {
 		bg, fg func(t *Theme) Color
 	}{
 		{"by default", Transparent, Transparent, nil, nil},
-		{"ChosenColor", gray, Transparent, func(*Theme) Color { return gray }, func(t *Theme) Color { return t.Text }},
-		{"ChosenColor and ChosenText", gray, light, func(*Theme) Color { return gray }, func(*Theme) Color { return light }},
-		{"ChosenText", Transparent, light, nil, func(*Theme) Color { return light }},
+		{"SelectionColor", gray, Transparent, func(*Theme) Color { return gray }, func(t *Theme) Color { return t.Text }},
+		{"SelectionColor and SelectionTextColor", gray, light, func(*Theme) Color { return gray }, func(*Theme) Color { return light }},
+		{"SelectionTextColor", Transparent, light, nil, func(*Theme) Color { return light }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sel := 0
 			var s OutlineState[string]
 			s.List.Selected = &sel
-			s.List.ChosenColor, s.List.ChosenText = tc.color, tc.text
+			s.List.SelectionColor, s.List.SelectionTextColor = tc.color, tc.text
 			var th *Theme
 			focus := true
 			tt := coreNewTesterWith(func(c *context) {
@@ -570,9 +570,9 @@ func TestOutlineChosenColors(t *testing.T) {
 			check("in an inactive window", th.inactiveAccent())
 			tt.SetWindowActive(true)
 			tt.Click("Elsewhere")
-			// Without the focus: ChosenColor stays, with ChosenText or the
+			// Without the focus: SelectionColor stays, with SelectionTextColor or the
 			// theme's Text; the accent goes gray, with the text's own color
-			// and a muted arrow, ChosenText or not.
+			// and a muted arrow, SelectionTextColor or not.
 			var row *node
 			for _, r := range s.List.frame.rows {
 				if r.i == 0 {

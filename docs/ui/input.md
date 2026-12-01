@@ -441,11 +441,19 @@ or nowhere. Built inside a dialog, it runs while the dialog shows; built
 behind one, it waits.
 
 ```go
-func shortcutHint(c *ui.Context, key ui.Key, label string, run func()) {
+func shortcutHint(c *ui.Context, key ui.Key, run func()) {
 	c.OnWindowShortcut(ui.Cmd, key, run)
-	ui.Text(c, label) // "⌘K"
+	ui.Text(c, ui.ShortcutText(ui.Cmd, key)) // "⌘K", or "Ctrl+K"
 }
 ```
+
+`ui.ShortcutText(mods, key)` writes a key with its modifiers as a menu draws
+it: `⌘K` and `⇧⌘Z` on a Mac, in the order of macOS's menus, and `Ctrl+K`
+and `Ctrl+Shift+Z` elsewhere, with a browser on a Mac writing the keys
+pressed. It is empty for the zero key (`ui.KeyUnknown`), so a row can show
+its shortcut, as the [command palette](command-palette.md)'s do, without
+asking whether there is one. It only writes the text: bind the key with `c.Shortcut` or
+`OnShortcut`, and tell assistive technology with `KeyShortcuts`.
 
 ## Keys held
 

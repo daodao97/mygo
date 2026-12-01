@@ -40,7 +40,7 @@ the user can undo, act at once and offer it in a [toast](toast.md).
 
 ## Destructive actions
 
-`ui.AlertDialogButtons` takes `ui.AlertButton`s, of which those that are
+`ui.AlertDialogWith` takes `ui.AlertButton`s, of which those that are
 `Destructive`, for an action that deletes data or can't be undone, show
 their label in the theme's `Danger` color and are never the default, as
 AppKit's alerts with `hasDestructiveAction`: the default is the last button
@@ -52,7 +52,7 @@ alone tells no one using assistive technology: let the label say what the
 button does, as "Delete" rather than "OK".
 
 ```go
-switch ui.AlertDialogButtons(c, &app.asking, "Delete “Notes”?", "You can't undo this.",
+switch ui.AlertDialogWith(c, &app.asking, "Delete “Notes”?", "You can't undo this.",
 	ui.AlertButton{Label: "Cancel"}, ui.AlertButton{Label: "Delete", Destructive: true}) {
 case 1:
 	app.delete()
