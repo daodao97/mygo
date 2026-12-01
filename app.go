@@ -670,7 +670,7 @@ func (a *Application) OnOpenURL(fn func(url string)) (off func()) {
 // OnOpenFile is called when a file is opened with the application: one of
 // the types of fileAssociations in mygo.config.ts opened from the file manager,
 // a file dropped on the Dock icon (macOS), or one passed on the command
-// line with an extension from fileAssociations or SetFileExtensions.
+// line with an extension from fileAssociations or SetOpenFileExtensions.
 // Register it before Run to receive the files the app was launched with.
 // On Windows and Linux, RequestSingleInstanceLock makes the first instance
 // get those of later ones.

@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 )
 
-// Call describes a call to a bound method, for Middleware.
-type Call struct {
+// CallInfo describes a call to a bound method, for Middleware.
+type CallInfo struct {
 	// Method is the call's "Service.Method" name; a plugin's is
 	// "plugin:<name>.<Method>".
 	Method string
@@ -40,9 +40,11 @@ type Call struct {
 // the result, which must still encode as the method's result type. A panic
 // in a middleware becomes the call's error, as one in the method does.
 //
-// Middleware wraps plugins' calls too; filter on Call.Method to leave them
-// alone.
-type Middleware func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error)
+// Middleware wraps plugins' calls too, and MyGo's own calls of a page to
+// its window ("mygo:window.<Method>": the controls of a title bar the page
+// draws, and those of BindWindowControls); filter on CallInfo.Method to
+// leave them alone.
+type Middleware func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error)
 
 var middlewares struct {
 	sync.RWMutex
@@ -87,7 +89,7 @@ func runMiddleware(ctx context.Context, m *method, in []reflect.Value) (any, err
 	if m.ctx {
 		off = 1
 	}
-	call := Call{Method: m.service + "." + m.name, Args: make([]any, len(in)-off)}
+	call := CallInfo{Method: m.service + "." + m.name, Args: make([]any, len(in)-off)}
 	for i, v := range in[off:] {
 		call.Args[i] = v.Interface()
 	}

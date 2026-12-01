@@ -210,7 +210,7 @@ on the command line. As with deep links, the single instance lock makes the
 first instance get the files of later ones on Windows and Linux.
 
 For command-line launches, including `go run`, call
-`mygo.App.SetFileExtensions("md", ".markdown")` before `Run` to add file
+`mygo.App.SetOpenFileExtensions("md", ".markdown")` before `Run` to add file
 types to the ones from `fileAssociations`. The match uses the last
 extension and ignores case. Calling it again replaces the runtime list,
 and calling it with none clears that list. The running instance uses its

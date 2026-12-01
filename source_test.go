@@ -6,9 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -47,15 +45,28 @@ func (s *sourceService) Collect(ctx context.Context, src *Source[string]) (strin
 	}
 	var out []string
 	for v, err := range src.Values() {
-		if errors.Is(err, io.EOF) {
-			break
-		}
 		if err != nil {
 			return "", err
 		}
 		out = append(out, v)
 	}
 	return strings.Join(out, ","), nil
+}
+
+// Save is the documented upload: it returns the error Values yields,
+// which must be none for a source the page closed.
+func (s *sourceService) Save(ctx context.Context, src *Source[[]byte]) (int, error) {
+	if s.started != nil {
+		close(s.started)
+	}
+	var buf bytes.Buffer
+	for chunk, err := range src.Values() {
+		if err != nil {
+			return 0, err
+		}
+		buf.Write(chunk)
+	}
+	return buf.Len(), nil
 }
 
 func (s *sourceService) CloseEarly(ctx context.Context, src *Source[string]) error {
@@ -124,6 +135,25 @@ func TestSourceEndToEnd(t *testing.T) {
 	w.mu.Unlock()
 	if n != 0 {
 		t.Errorf("sources left after the call: %d", n)
+	}
+}
+
+// A clean upload resolves in the page: Values ends at the page's close
+// without yielding io.EOF, so a method returning what it yields succeeds.
+func TestSourceCleanUploadResolves(t *testing.T) {
+	svc := sourceServiceFor(t)
+	svc.started = make(chan struct{})
+	w := &Window{}
+	sourceWindowSetup(w)
+	done := startSourceCall(w, `{"id":1,"k":"tok","m":"srcTest.Save","a":[7]}`)
+	wait.For(t, "the call to start", svc.started)
+	w.handleMessage(`{"t":"src-push","c":7,"k":"tok","p":"aGVsbG8="}`) // "hello"
+	w.handleMessage(`{"t":"src-push","c":7,"k":"tok","p":"IQ=="}`)     // "!"
+	w.handleMessage(`{"t":"src-end","c":7,"k":"tok"}`)
+	wait.For(t, "the call to end", done)
+	out := sourceOutbox(w)
+	if !strings.Contains(out, `"ok":true`) || !strings.Contains(out, `"v":6`) {
+		t.Errorf("outbox = %q, want the reply 6", out)
 	}
 }
 

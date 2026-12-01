@@ -121,6 +121,6 @@ mygo.Use(fetch.New(fetch.Options{
 ```
 
 - `Client` 负责发起请求，因此它的 `Transport`（代理、TLS 设置）、`Jar`（请求之间保存的 Cookie）和 `Timeout` 都会生效，它的 `CheckRedirect` 限制跟随的重定向。没有提供时，传输层使用 `netproxy.Transport()`：环境变量（`HTTPS_PROXY`、`NO_PROXY`）指定了代理时用环境变量的代理，否则用系统的。自己的客户端会保留自己的 `Transport`；要使用同样的代理，请给它 `netproxy.Transport()`，或把它的 `Proxy` 设为 `netproxy.Proxy`。
-- `Allow` 在 Go 发起请求前接收请求的 URL、方法和请求头，并决定是否允许页面发起该请求；不允许时，请求会以错误拒绝。它只检查初始请求，不检查随后的重定向；要限制重定向，使用客户端的 `CheckRedirect`。
+- `Allow` 在 Go 发起请求前接收请求的 URL、方法和请求头，并决定是否允许页面发起该请求；不允许时，请求会以错误拒绝。它也会检查每个被跟随的重定向，在客户端的 `CheckRedirect` 之后，所以允许的服务器无法把页面重定向到它不能访问的服务器。`"manual"` 的重定向返回它的响应，不会请求它指向的地址。
 
 只有应用自己的页面可以调用插件，与每个绑定方法一样（见[谁可以调用](../bindings.md#谁能调用)）；`Allow` 可以阻止运行了不该运行的代码的页面（例如通过跨站脚本漏洞）访问其他服务器。

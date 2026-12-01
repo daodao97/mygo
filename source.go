@@ -29,9 +29,6 @@ import (
 //		}
 //		defer f.Close()
 //		for chunk, err := range data.Values() {
-//			if errors.Is(err, io.EOF) {
-//				break
-//			}
 //			if err != nil {
 //				return err
 //			}
@@ -91,8 +88,11 @@ func (s *Source[T]) Recv() (T, error) {
 	return v, nil
 }
 
-// Values iterates the source: each value the page sent, then the error
-// that ended it, io.EOF for a clean end.
+// Values iterates the source: each value the page sent. The iteration
+// ends after the last one once the page closed the source, and yields an
+// error only when something else ended it: the call's context error once
+// the page went away, ErrSourceClosed after Close, or a value that cannot
+// be decoded.
 //
 //	for v, err := range data.Values() {
 //		if err != nil {
@@ -104,6 +104,9 @@ func (s *Source[T]) Values() iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		for {
 			v, err := s.Recv()
+			if err == io.EOF {
+				return
+			}
 			if !yield(v, err) || err != nil {
 				return
 			}

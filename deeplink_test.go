@@ -131,7 +131,7 @@ func TestSetFileExtensions(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "directory.note"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { App.SetFileExtensions() })
+	t.Cleanup(func() { App.SetOpenFileExtensions() })
 	onMain(func() {
 		saved := packageFileExtensions
 		defer func() { packageFileExtensions = saved }()
@@ -152,15 +152,15 @@ func TestSetFileExtensions(t *testing.T) {
 		}
 
 		extensions := []string{" .NoTe ", "note", "", "."}
-		App.SetFileExtensions(extensions...)
+		App.SetOpenFileExtensions(extensions...)
 		extensions[0], extensions[1] = "bin", "log"
 		check("runtime.NOTE")
 
 		packageFileExtensions = "txt"
 		check("runtime.NOTE", "build.txt")
-		App.SetFileExtensions("log", ".TXT")
+		App.SetOpenFileExtensions("log", ".TXT")
 		check("build.txt", "later.log")
-		App.SetFileExtensions()
+		App.SetOpenFileExtensions()
 		check("build.txt")
 	})
 }
@@ -173,13 +173,13 @@ func TestSetFileExtensionsConcurrent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	App.SetFileExtensions("note")
-	defer App.SetFileExtensions()
+	App.SetOpenFileExtensions("note")
+	defer App.SetOpenFileExtensions()
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		for range 100 {
-			App.SetFileExtensions("txt")
-			App.SetFileExtensions("note")
+			App.SetOpenFileExtensions("txt")
+			App.SetOpenFileExtensions("note")
 		}
 	})
 	defer wg.Wait()

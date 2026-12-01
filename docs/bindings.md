@@ -392,9 +392,6 @@ func (Files) Save(ctx context.Context, name string, data *mygo.Source[[]byte]) e
 	}
 	defer f.Close()
 	for chunk, err := range data.Values() {
-		if errors.Is(err, io.EOF) {
-			break // the page closed the source
-		}
 		if err != nil {
 			return err
 		}
@@ -423,9 +420,10 @@ await done; // rejects if Save returned an error
 - A Go `[]byte` parameter crosses as a base64 string, as everywhere in the
   JSON API: a page sending bytes encodes them (`btoa` above); the method
   receives their bytes.
-- Values arrive in order. `Recv` returns one at a time; `Values` iterates
-  them, ending with `io.EOF` once the page closed the source and its values
-  are taken.
+- Values arrive in order. `Recv` returns one at a time, and `io.EOF` once
+  the page closed the source and its values are taken. `Values` iterates
+  them and ends there, without an error: it yields one only when something
+  else ended the source.
 - The page's `close()` ends the sending, not the call: the method still
   returns its result, which arrives after. The source closes when the
   method returns too, or calls `Close`: `send` rejects from then on.
@@ -494,7 +492,7 @@ as `net/http`'s middleware wraps requests: authentication, logging, rate
 limiting, metrics, in one place instead of in every method.
 
 ```go
-mygo.Intercept(func(ctx context.Context, call mygo.Call, next func(context.Context) (any, error)) (any, error) {
+mygo.Intercept(func(ctx context.Context, call mygo.CallInfo, next func(context.Context) (any, error)) (any, error) {
 	if !signedIn(mygo.CallerWindow(ctx)) {
 		return nil, errors.New("sign in first")
 	}
@@ -520,8 +518,10 @@ a middleware becomes the call's error, as one in the method does.
 
 `Intercept(a, b)` runs `a` around `b` around the method; later calls append
 to the chain. Register before `App.Run` to wrap every call. Plugins' calls
-go through the chain too, named `plugin:<name>.<Method>`; filter on
-`call.Method` to leave them alone.
+go through the chain too, named `plugin:<name>.<Method>`, and so do MyGo's
+own calls of a page to its window, named `mygo:window.<Method>` (the
+controls of a title bar the page draws, and those of
+`BindWindowControls`); filter on `call.Method` to leave them alone.
 
 ## From Go to the page
 

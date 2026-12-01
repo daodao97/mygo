@@ -92,15 +92,16 @@ func urlArgs(args []string) []string {
 	return urls
 }
 
-// SetFileExtensions sets the additional extensions of file arguments that
-// reach OnOpenFile. It matches a filename's last extension, ignoring case.
+// SetOpenFileExtensions sets the additional extensions of file arguments
+// that reach OnOpenFile. It matches a filename's last extension, ignoring
+// case.
 // A leading dot and surrounding whitespace are ignored. Each call replaces
 // the runtime list; call it with none to clear it. Packaged
 // fileAssociations still apply, and they alone register the app with the
 // system's file manager.
 // Call before Run to include the initial command line. The running app's
 // list also applies to arguments forwarded by RequestSingleInstanceLock.
-func (a *Application) SetFileExtensions(extensions ...string) {
+func (a *Application) SetOpenFileExtensions(extensions ...string) {
 	var normalized map[string]struct{}
 	for _, ext := range extensions {
 		ext = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ext), "."))

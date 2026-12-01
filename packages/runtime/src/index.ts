@@ -136,12 +136,15 @@ export const Channel = function <T>(onmessage?: (value: T) => void): Channel<T> 
  * values and close when done:
  *
  * ```ts
- * const data = new Source<Uint8Array>();
+ * const data = new Source<string>(); // a Go []byte crosses as base64
  * const done = Files.save("report.bin", data);
- * for (const chunk of chunks) await data.send(chunk);
+ * for (const chunk of chunks) await data.send(btoa(chunk));
  * data.close();
  * await done;
  * ```
+ *
+ * Values cross as JSON, so a `[]byte` method parameter takes base64
+ * strings, as everywhere in the JSON API.
  *
  * The method receives the values in order; its result arrives after the
  * source is closed. `send` waits while the method is behind, and rejects

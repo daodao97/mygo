@@ -112,6 +112,8 @@ mygo build [flags] [dir]
 | `-skip-notarize` | 不公证，即使设置了 `macos.notarize` |
 | `-skip-installer` | 不制作 Windows 安装程序，也不为它们下载 NSIS（也不生成运行安装程序的 `install.ps1`） |
 | `-upload` | 用 `gh` 把安装程序和更新上传到该版本的 GitHub 草稿发布版本（`updates.github`），或上传到 `updates.s3` 的存储桶 |
+| `-version` | 构建的版本，代替配置中的 `version`，按发布版本的标签给出：`-version "$(git describe --tags)"`（会去掉它的前缀：`updates.tagPrefix`，否则是开头的 `v`） |
+| `-max-size` | 编译出的程序（可执行文件、Android 的库或浏览器的 WebAssembly，不包括 iOS 的归档）大于这么多 MB 时让构建失败，作为应用大小的预算（默认：无） |
 
 ## mygo generate
 

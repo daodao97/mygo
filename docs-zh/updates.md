@@ -156,7 +156,25 @@ func checkForUpdates(ctx context.Context) {
 - `Check` 返回较新的版本，包含 `Version`、`Notes` 和 `Date`；应用已是最新时返回 nil。
 - `Install` 下载归档，或运行中版本的增量更新，校验签名，并替换应用。进度回调先收到增量更新的字节；增量更新失败时，则从头改用归档的字节。运行中的应用不受影响：新版本在 `App.Relaunch` 之后运行，或在下次启动时运行。在 macOS 上，新应用包会在应用退出后替换旧应用包，这样 Dock 会保留应用的图标。在 Linux 和 Windows 上，它替换应用文件夹中的文件，并移除运行中版本安装过、新版本不再有的文件，要移除哪些文件由文件夹中的 `.mygo-files` 列出。任何版本都未安装的文件会保留，例如便携副本在它旁边保存的数据；应用运行所用的可执行文件也保留。在 MyGo 写出该列表之前构建的应用没有这个列表，所以它的第一次更新不会移除任何东西。
 - `Enabled` 报告应用能否自我更新：必须在构建时启用更新，且安装位置可写。开发构建不支持自我更新，调用 `Check` 会返回 `mygo.ErrUpdatesDisabled`。
-- `Check` 和 `Install` 会走系统设置中的代理；设置了 `HTTPS_PROXY` 时，则走环境变量指定的代理（见[代理](native.md#代理)）。
+- `Check` 和 `Install` 会走系统设置中的代理；设置了 `HTTPS_PROXY` 时，则走环境变量指定的代理（见[代理](native.md#代理)）。它们只跟随指向 HTTPS 的重定向，且最多十次。
+- 归档只会解压到应用的文件夹内（经由归档自己的链接也一样），且最多 8 GB；否则更新会停止，应用保持原样。
+
+## 你自己的 HTTP 客户端
+
+位于公司代理之后、使用自己的 CA 根证书，或者用 `RoundTripper` 实施自己策略的应用，可以用 `mygo.Updater.SetHTTPClient` 把自己的客户端交给更新器。之后 mygo.config.ts 中的更新源及其列出的文件都通过它获取，更新窗口以及 `Check` 和 `Install` 都是如此：
+
+```go
+transport := netproxy.Transport().Clone() // keeps the system's proxy
+transport.TLSClientConfig = &tls.Config{RootCAs: companyRoots}
+mygo.Updater.SetHTTPClient(&http.Client{Transport: transport})
+```
+
+- 它对调用之后开始的请求生效，可从任意 goroutine 调用，`Check` 已返回的 `Update` 的下载也包括在内。传入 `nil` 恢复默认客户端。
+- 这个客户端会取代默认客户端的代理：用 `netproxy.Transport().Clone()` 构建它的传输层即可保留代理。
+- 更新器在客户端之上保留自己的规则：只用 HTTPS（环回接口除外），只跟随指向 HTTPS 的重定向，在客户端自己的 `CheckRedirect` 之前和之后都会检查，并使用自己的超时。`Client.Timeout` 会被忽略，因为它会中断大归档的下载。
+- 它会复制一份客户端，之后修改客户端不会有任何影响。它的 `Transport` 和 `Jar` 必须可以并发使用。
+- 更新源（见[下文](#你自己的更新服务)）自己发起请求：这个客户端不适用于它。
+- 浏览器构建（`GOOS=js`）中没有更新器，也就没有这个方法。
 
 ## 你自己的更新服务
 

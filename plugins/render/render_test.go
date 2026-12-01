@@ -1104,7 +1104,7 @@ func mp4Frames(t *testing.T, path string, fps float64) (frames []int, length int
 // TestHeldFrames writes a frame that shows what the frame before showed
 // as that one lasting longer, drawing and encoding neither, as the GPU,
 // the CPU, workers and motion blur make them; a video ending held ends
-// with its last frame again. Frames and ConstantRate have every frame.
+// with its last frame again. Frames and ConstantFrameRate have every frame.
 func TestHeldFrames(t *testing.T) {
 	comp := Composition{
 		Width: 160, Height: 96, FPS: 30, Frames: 30, Background: ui.RGB(255, 255, 255),
@@ -1150,7 +1150,7 @@ func TestHeldFrames(t *testing.T) {
 			{"auto", Options{Workers: 1}, moving(blur)},
 			{"cpu", Options{Renderer: CPU, Workers: 1}, moving(blur)},
 			{"workers", Options{Workers: 3}, moving(blur)},
-			{"constant", Options{Workers: 1, ConstantRate: true}, every},
+			{"constant", Options{Workers: 1, ConstantFrameRate: true}, every},
 		} {
 			path := filepath.Join(dir, c.name+".mp4")
 			err := Video(context.Background(), comp, path, c.o)

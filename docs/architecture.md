@@ -2375,7 +2375,7 @@ as in Tauri:
   binary; like deep links, files of those extensions among the launch
   arguments and those a second instance forwards reach `OnOpenFile`
   (paths relative to the working directory, and file URLs from `%U`).
-  `App.SetFileExtensions` adds a process-local list to these argument
+  `App.SetOpenFileExtensions` adds a process-local list to these argument
   matches. Each batch uses one snapshot of the running app's list.
 - Downloads (`downloads.go`): links with `download`, and responses a page
   cannot show or that are attachments, become downloads. `OnWillDownload`

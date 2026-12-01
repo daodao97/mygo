@@ -17,7 +17,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -86,10 +86,13 @@ class CameraPlugin : MyGoPlugin {
         }
     }
 
-    /** Reads the QR codes in the camera's frames, from their luminance, as they come. */
+    /**
+     * Reads the QR codes in the camera's frames, from their luminance, as they come: every code in a
+     * frame, as iOS's metadata output reads them, not only the first one found.
+     */
     private fun codeReader(c: Cam): ImageAnalysis {
         val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-        val reader = QRCodeReader()
+        val reader = QRCodeMultiReader()
         val thread = Executors.newSingleThreadExecutor()
         c.codes = thread
         analysis.setAnalyzer(thread) { image ->
@@ -102,15 +105,18 @@ class CameraPlugin : MyGoPlugin {
                 val now = SystemClock.elapsedRealtime()
                 // A code unread for a second has left the view.
                 c.seen.values.removeAll { now - it > 1000 }
-                val text = try {
-                    reader.decode(BinaryBitmap(HybridBinarizer(source))).text
+                val results = try {
+                    reader.decodeMultiple(BinaryBitmap(HybridBinarizer(source)))
                 } catch (e: ReaderException) {
-                    null
+                    emptyArray()
                 } finally {
                     reader.reset()
                 }
-                if (text != null && c.seen.put(text, now) == null) {
-                    PluginHost.emit("camera", "code", JSONObject().put("id", c.id).put("text", text))
+                for (r in results) {
+                    val text = r.text ?: continue
+                    if (c.seen.put(text, now) == null) {
+                        PluginHost.emit("camera", "code", JSONObject().put("id", c.id).put("text", text))
+                    }
                 }
             }
         }

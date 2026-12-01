@@ -109,14 +109,14 @@ func TestMiddlewareOrderAndArgs(t *testing.T) {
 	resetMiddleware(t)
 	svc := bindMiddlewareService("mwOrder")
 	var order []string
-	var gotCall Call
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	var gotCall CallInfo
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		order = append(order, "a-before")
 		gotCall = call
 		v, err := next(ctx)
 		order = append(order, "a-after")
 		return v, err
-	}, func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	}, func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		order = append(order, "b-before")
 		v, err := next(ctx)
 		order = append(order, "b-after")
@@ -137,14 +137,14 @@ func TestMiddlewareOrderAndArgs(t *testing.T) {
 		t.Errorf("the method ran %v, want once", svc.calls)
 	}
 	if gotCall.Method != "mwOrder.Echo" || len(gotCall.Args) != 2 || gotCall.Args[0] != "hi" || gotCall.Args[1] != 3 {
-		t.Errorf("Call = %+v, want mwOrder.Echo with [hi 3]", gotCall)
+		t.Errorf("CallInfo = %+v, want mwOrder.Echo with [hi 3]", gotCall)
 	}
 }
 
 func TestMiddlewareShortCircuit(t *testing.T) {
 	resetMiddleware(t)
 	svc := bindMiddlewareService("mwShort")
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		return nil, errors.New("denied")
 	})
 	w := &Window{}
@@ -162,7 +162,7 @@ func TestMiddlewareShortCircuit(t *testing.T) {
 func TestMiddlewareWrapsResultAndError(t *testing.T) {
 	resetMiddleware(t)
 	bindMiddlewareService("mwWrap")
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		v, err := next(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("wrapped: %w", err)
@@ -184,7 +184,7 @@ func TestMiddlewareWrapsResultAndError(t *testing.T) {
 func TestMiddlewareDerivesContext(t *testing.T) {
 	resetMiddleware(t)
 	bindMiddlewareService("mwCtx")
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		return next(context.WithValue(ctx, mwKey{}, "from middleware"))
 	})
 	w := &Window{}
@@ -197,7 +197,7 @@ func TestMiddlewareDerivesContext(t *testing.T) {
 func TestMiddlewareNextTwice(t *testing.T) {
 	resetMiddleware(t)
 	svc := bindMiddlewareService("mwTwice")
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		v, err := next(ctx)
 		if err != nil {
 			return nil, err
@@ -222,7 +222,7 @@ func TestMiddlewareNextTwice(t *testing.T) {
 func TestMiddlewareNextNilContext(t *testing.T) {
 	resetMiddleware(t)
 	bindMiddlewareService("mwNilCtx")
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		return next(nil) // runs with the call's own context
 	})
 	w := &Window{}
@@ -235,7 +235,7 @@ func TestMiddlewareNextNilContext(t *testing.T) {
 func TestMiddlewarePanicBecomesError(t *testing.T) {
 	resetMiddleware(t)
 	bindMiddlewareService("mwPanic")
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		panic("middleware exploded")
 	})
 	w := &Window{}
@@ -249,7 +249,7 @@ func TestMiddlewareSkipsUntrustedCalls(t *testing.T) {
 	resetMiddleware(t)
 	bindMiddlewareService("mwUntrusted")
 	ran := false
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		ran = true
 		return next(ctx)
 	})
@@ -275,7 +275,7 @@ func TestMiddlewareCallerWindow(t *testing.T) {
 	resetMiddleware(t)
 	bindMiddlewareService("mwWindow")
 	var seen *Window
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		seen = CallerWindow(ctx)
 		return next(ctx)
 	})
@@ -306,7 +306,7 @@ func TestInterceptConcurrentWithCalls(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 20 {
-				Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+				Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 					return next(ctx)
 				})
 			}
@@ -350,8 +350,8 @@ func (mwKinds) Missing(a, b int) int { return a*10 + b }
 func TestMiddlewareAroundEachParameterKind(t *testing.T) {
 	resetMiddleware(t)
 	bindForTest(t, "MwKinds", mwKinds{})
-	var calls []Call
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	var calls []CallInfo
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		calls = append(calls, call)
 		return next(context.WithValue(ctx, mwKey{}, "mw"))
 	})
@@ -396,7 +396,7 @@ func TestMiddlewareAroundEachParameterKind(t *testing.T) {
 	}
 	args := calls[0].Args
 	if calls[0].Method != "MwKinds.All" || len(args) != 7 {
-		t.Fatalf("Call = %+v, want MwKinds.All with 7 arguments", calls[0])
+		t.Fatalf("CallInfo = %+v, want MwKinds.All with 7 arguments", calls[0])
 	}
 	if args[0] != 7 || args[1] != (mwPoint{1, 2}) || *args[2].(*string) != "p" || args[5] != "a" || args[6] != "b" {
 		t.Errorf("Args = %v", args)
@@ -416,7 +416,7 @@ func TestMiddlewareDecodeErrorSkipsChain(t *testing.T) {
 	resetMiddleware(t)
 	bindForTest(t, "MwBadArgs", mwKinds{})
 	ran := false
-	Intercept(func(ctx context.Context, call Call, next func(context.Context) (any, error)) (any, error) {
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
 		ran = true
 		return next(ctx)
 	})
@@ -428,5 +428,21 @@ func TestMiddlewareDecodeErrorSkipsChain(t *testing.T) {
 	}
 	if ran {
 		t.Error("middleware ran for arguments that did not decode")
+	}
+}
+
+// MyGo's own calls of a page to its window (mygo:window.*) go through the
+// chain too, as Middleware's doc says.
+func TestMiddlewareWrapsWindowControls(t *testing.T) {
+	resetMiddleware(t)
+	bindTitleBarControls()
+	var got string
+	Intercept(func(ctx context.Context, call CallInfo, next func(context.Context) (any, error)) (any, error) {
+		got = call.Method
+		return nil, errors.New("refused")
+	})
+	reply := mwReply(t, &Window{}, "mygo:window.Minimize", `[]`)
+	if reply["ok"] != false || got != "mygo:window.Minimize" {
+		t.Errorf("reply = %v, middleware saw %q; want it to see and refuse mygo:window.Minimize", reply, got)
 	}
 }

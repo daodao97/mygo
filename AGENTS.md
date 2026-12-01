@@ -176,10 +176,12 @@ Windows GUI tests need Windows with the WebView2 Runtime (a GitHub Actions
   their `mygo-plugin.json`'s `mobile` names: they reach it with
   `mygo.Native`, and an app has none of it unless it imports them. Package
   `ui/mobile` is phones' widgets on ui's public API.
-  The permissionflow plugin is Go only too, after PermissionFlow: TCC's
-  permissions through purego on macOS, with a panel of AppKit under
+  The permissionflow plugin, after PermissionFlow, is Go on desktops:
+  TCC's permissions through purego on macOS, with a panel of AppKit under
   System Settings to drag the app from, the consent store on Windows,
-  and errors.ErrUnsupported elsewhere.
+  and errors.ErrUnsupported on Linux and in browsers. On phones it has
+  Swift and Kotlin beside the Go (its `mygo-plugin.json`'s `mobile`),
+  reached with `mygo.Native`, for the system's permissions there.
   The render plugin is Go only too: videos of native UI, built frame by
   frame by `ui.Recorder` at the video's times, drawn by the GPU
   renderers' frame targets (`metal.Frames`, `d3d11.Frames`,

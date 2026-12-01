@@ -191,7 +191,12 @@ type WindowOptions struct {
 	// Transparent: its BackgroundColor fills its content, inside the
 	// corners. On a titled window, macOS draws its corners at this radius
 	// in place of the system's, and still widens them near the rounded
-	// corners of a display, as it does its own. Windows 11 rounds a
+	// corners of a display, as it does its own. For that MyGo overrides
+	// private methods of AppKit's window frame, in classes it defines
+	// only when it creates the app's first titled window with a radius:
+	// App Review may reject an app for the Mac App Store that uses private
+	// API, so such an app should give its titled windows none. A
+	// frameless window's corners use public API alone. Windows 11 rounds a
 	// frameless window given one with the corners of its own windows,
 	// whatever the radius. On Windows 10 and Linux, whose windows keep
 	// square corners, a Transparent frameless window's native UI cuts its
