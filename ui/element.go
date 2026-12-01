@@ -1077,6 +1077,26 @@ func (e *node) PaddingX(v float32) *node { e.pad[1], e.pad[3] = v, v; e.logical 
 // PaddingY sets the top and bottom padding.
 func (e *node) PaddingY(v float32) *node { e.pad[0], e.pad[2] = v, v; return e }
 
+// PaddingTop sets only the top padding.
+func (e *node) PaddingTop(v float32) *node { e.pad[0] = v; return e }
+
+// PaddingRight sets only the padding on the physical right edge.
+func (e *node) PaddingRight(v float32) *node {
+	e.pad[1] = v
+	e.unlog(1, logPad)
+	return e
+}
+
+// PaddingBottom sets only the bottom padding.
+func (e *node) PaddingBottom(v float32) *node { e.pad[2] = v; return e }
+
+// PaddingLeft sets only the padding on the physical left edge.
+func (e *node) PaddingLeft(v float32) *node {
+	e.pad[3] = v
+	e.unlog(3, logPad)
+	return e
+}
+
 // Margin sets the space around the element, as Padding does. Auto
 // margins take the free space on their side.
 func (e *node) Margin(v ...float32) *node { e.margin = edges(v); e.logical &^= logMargin; return e }
@@ -1090,6 +1110,26 @@ func (e *node) MarginX(v float32) *node {
 
 // MarginY sets the top and bottom margins.
 func (e *node) MarginY(v float32) *node { e.margin[0], e.margin[2] = v, v; return e }
+
+// MarginTop sets only the top margin.
+func (e *node) MarginTop(v float32) *node { e.margin[0] = v; return e }
+
+// MarginRight sets only the margin on the physical right edge.
+func (e *node) MarginRight(v float32) *node {
+	e.margin[1] = v
+	e.unlog(1, logMargin)
+	return e
+}
+
+// MarginBottom sets only the bottom margin.
+func (e *node) MarginBottom(v float32) *node { e.margin[2] = v; return e }
+
+// MarginLeft sets only the margin on the physical left edge.
+func (e *node) MarginLeft(v float32) *node {
+	e.margin[3] = v
+	e.unlog(3, logMargin)
+	return e
+}
 
 // ScrollbarInsets moves a scroll container's scroll bars in from its
 // edges, CSS style as Padding: the vertical bar runs from top DIPs below

@@ -26,7 +26,11 @@ ui.Row(c).Gap(8).Padding(12).Children(func() {
 
 `Gap` 设置子元素之间的间距，`GapX` 和 `GapY` 分别设置横向和纵向的间隔；`Padding` 和 `Margin` 接受一个、两个或四个值，如同 CSS，而 `PaddingX`、`PaddingY`、`MarginX` 和 `MarginY` 分别设置两侧。`ui.Auto` 的外边距占取所在侧的空闲空间，如同 CSS：`Margin(0, ui.Auto)` 在列中居中一个元素，`Margin(0, 0, 0, ui.Auto)` 把行中的一个子元素及其后的元素推到右边。
 
+`PaddingTop`、`PaddingRight`、`PaddingBottom` 和 `PaddingLeft` 各设置一条物理边的内边距。`MarginTop`、`MarginRight`、`MarginBottom` 和 `MarginLeft` 则设置相应的外边距。例如，`Padding(12).PaddingTop(4)` 将上侧内边距设为 4 DIP，其余三侧各为 12 DIP。`MarginLeft(ui.Auto)` 在两种布局方向下都占取左侧的空闲空间。
+
 `PaddingStart` 和 `PaddingEnd`、`MarginStart` 和 `MarginEnd`，以及 `BorderStartWidth` 和 `BorderEndWidth` 设置行的起始侧和结束侧：通常分别为左侧和右侧，在[从右到左](right-to-left.md)布局中则分别为右侧和左侧，如同 CSS 的逻辑属性。`MarginStart(ui.Auto)` 无论方向如何，都把行中的子元素推到末尾。
+
+物理边与逻辑边的内边距或外边距方法作用于同一条边时，以最后一次调用为准。需要显式指定 `Direction` 时，先设置方向，再混用这两类方法。例如，`Direction(ui.RightToLeft).PaddingStart(12).PaddingRight(4)` 将右侧内边距设为 4 DIP。
 
 ## 对齐
 

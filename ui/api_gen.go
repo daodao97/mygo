@@ -6375,6 +6375,17 @@ func (_handle Element) Margin(v ...float32) Element {
 	return wrapElement(_node.Margin(v...))
 }
 
+// MarginBottom sets only the bottom margin.
+func (_handle Element) MarginBottom(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.MarginBottom(v))
+}
+
 func (_handle Element) MarginEnd(v float32) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -6383,6 +6394,28 @@ func (_handle Element) MarginEnd(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.MarginEnd(v))
+}
+
+// MarginLeft sets only the margin on the physical left edge.
+func (_handle Element) MarginLeft(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.MarginLeft(v))
+}
+
+// MarginRight sets only the margin on the physical right edge.
+func (_handle Element) MarginRight(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.MarginRight(v))
 }
 
 // MarginStart and MarginEnd set the margin on the side lines start and
@@ -6396,6 +6429,17 @@ func (_handle Element) MarginStart(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.MarginStart(v))
+}
+
+// MarginTop sets only the top margin.
+func (_handle Element) MarginTop(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.MarginTop(v))
 }
 
 // MarginX sets the left and right margins.
@@ -7004,6 +7048,17 @@ func (_handle Element) Padding(v ...float32) Element {
 	return wrapElement(_node.Padding(v...))
 }
 
+// PaddingBottom sets only the bottom padding.
+func (_handle Element) PaddingBottom(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaddingBottom(v))
+}
+
 func (_handle Element) PaddingEnd(v float32) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -7012,6 +7067,28 @@ func (_handle Element) PaddingEnd(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.PaddingEnd(v))
+}
+
+// PaddingLeft sets only the padding on the physical left edge.
+func (_handle Element) PaddingLeft(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaddingLeft(v))
+}
+
+// PaddingRight sets only the padding on the physical right edge.
+func (_handle Element) PaddingRight(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaddingRight(v))
 }
 
 // PaddingStart sets the padding on the side lines start: the left, or
@@ -7025,6 +7102,17 @@ func (_handle Element) PaddingStart(v float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.PaddingStart(v))
+}
+
+// PaddingTop sets only the top padding.
+func (_handle Element) PaddingTop(v float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PaddingTop(v))
 }
 
 // PaddingX sets the left and right padding.
