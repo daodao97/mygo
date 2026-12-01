@@ -351,6 +351,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ## 待提交上游的候选（尚未提交）
 
+- 触摸拖动交给自绘控件（`ui/touch.go`）：手指在一个自己拖动数值的控件（如 `SliderBase`）上拖动时，原来会被外层的 `Draggable` 祖先截走（`draggableAlong` 先于 `dragsPress`），而且按压还在 `pressDelay` 等待期间时 `rt.pressed` 为 nil，`dragsPress` 直接判定为平移。修复：`dragTarget` 在没有按压时取命中链上最内层的自拖动控件，`draggableAlong` 遇到它就让出，`drivesAxis` 只让控件接管它所在的长边方向（竖向拖动仍滚动外层容器）。测试 `ui/touch_drag_test.go` 的三个用例在修复前失败。**Miya 在用**（手机强度条）。通用，可以提交上游。
 - `0406ebc6`：`ui` 把「取文本本身」的元素（`HandleInput` + `TextCaret`，如终端）留下的打字按键当作已处理，macOS 因此跳过输入法，终端只在**抬起**按键时才收到字母，快速连打时前一个字母会丢（上游 #2419 只处理了有 editor 的文本框）。修在 `ui/input.go` 的 `keyDownPhysical`：这类元素留下的打字按键不置 `keyHandled`（新增 `focusTakesTextItself`）。测试 `ui.TestKeyHandledTakesTextItself` 和 `internal/e2e.TestContentWindowTerminalTypesOnPress` 在修复前失败。上游同步时注意这条要移植成上游的写法。
 - 搜索匹配以宽字符结尾时，上游的 `viewportMatches` 少高亮最后一个单元格（fork 原来的 `Highlights` 处理过）。
 - reflow 后上游的搜索保留了匹配，但丢失了选中状态（查找栏显示“0 of 1”）。

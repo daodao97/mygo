@@ -542,15 +542,17 @@ func (t *touchPan) velocity(now time.Time) (float32, float32) {
 // follows the pointer, as a slider, unless it lies across that way and
 // something around it scrolls along it, for a slider not to stop a list.
 func (rt *engine) dragsPress(axis Orientation) bool {
-	p := rt.pressed
+	p := rt.dragTarget()
 	if p == nil {
 		return false
 	}
 	if p.flags&flagDraggable != 0 {
-		if r := p.dragRec; r != nil && r.axes != 0 && r.axes&axis == 0 {
-			return false
+		if r := p.dragRec; r != nil {
+			return r.axes == 0 || r.axes&axis != 0
 		}
-		return true
+		// A control that drags its own value, as a slider, takes the drags
+		// along the way it lies, and the others pan.
+		return drivesAxis(p, axis)
 	}
 	if p.flags&flagTrackPointer != 0 {
 		crosswise := axis == Vertical && p.w > p.h || axis == Horizontal && p.h > p.w
@@ -564,13 +566,39 @@ func (rt *engine) dragsPress(axis Orientation) bool {
 	return false
 }
 
+// dragTarget is the element a finger drags from where it went down: the one
+// pressed, or, while the press waits, the innermost control under the finger
+// that drags its own value, as a slider does.
+func (rt *engine) dragTarget() *state {
+	if p := rt.pressed; p != nil {
+		return p
+	}
+	for _, id := range rt.hitChain(rt.touch.x0, rt.touch.y0) {
+		if s := rt.states[id]; s != nil && s.flags&flagDisabled == 0 && s.flags&flagDraggable != 0 && s.dragRec == nil {
+			return s
+		}
+	}
+	return nil
+}
+
+// drivesAxis reports whether a control lying along one axis takes drags
+// along it, and not across it: a slider goes sideways, a column scrolls.
+func drivesAxis(s *state, axis Orientation) bool {
+	crosswise := axis == Vertical && s.w > s.h || axis == Horizontal && s.h > s.w
+	return !crosswise
+}
+
 // draggableAlong returns the innermost Draggable around what is under x, y
-// that moves along axis, if nothing inside it scrolls that way.
+// that moves along axis, if nothing inside it scrolls that way. A control
+// that drags its own value, under the finger, keeps the drag to itself.
 func (rt *engine) draggableAlong(x, y float32, axis Orientation) *state {
 	for _, id := range rt.hitChain(x, y) {
 		s := rt.states[id]
 		if s == nil {
 			continue
+		}
+		if s.flags&flagDraggable != 0 && s.dragRec == nil && s.flags&flagDisabled == 0 && drivesAxis(s, axis) {
+			return nil
 		}
 		if s.flags&flagDraggable != 0 && s.dragRec != nil && s.dragRec.axes&axis != 0 && s.flags&flagDisabled == 0 {
 			return s
