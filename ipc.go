@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -351,6 +352,18 @@ func (m *method) call(w *Window, page, parent context.Context, token string, arg
 		}
 		in = append(in, v)
 	}
+	// Middleware wraps only the invocation: the arguments decode once,
+	// here, whatever their kind, and channels close in the defer above.
+	// It gets a copy of in, which keeps in from escaping to the heap on
+	// the path of apps without middleware.
+	if r := runners.Load(); r != nil {
+		return r.run(ctx, m, slices.Clone(in))
+	}
+	return m.invoke(in)
+}
+
+// invoke calls the method with its decoded arguments.
+func (m *method) invoke(in []reflect.Value) (any, error) {
 	out := m.fn.Call(in)
 	if m.hasErr {
 		if e := out[len(out)-1]; !e.IsNil() {
