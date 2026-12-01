@@ -196,6 +196,33 @@ func TestTablesMadeInTheEditorWriteAsGFM(t *testing.T) {
 	}
 }
 
+// A code span keeps its backslashes, so the backslash escaping its pipe
+// must not make a run of them split the cell.
+func TestTableCodeBackslashesBeforePipesRoundTrip(t *testing.T) {
+	code := Attributes{Code: true}
+	for _, s := range []string{`a\|b`, `a\\|b`, `a\\\|b`} {
+		for _, place := range []string{"header", "body"} {
+			t.Run(fmt.Sprintf("%s/%q", place, s), func(t *testing.T) {
+				header, body := Run{Text: "head"}, Run{Text: "body"}
+				if place == "header" {
+					header = Run{Text: s, Attributes: code}
+				} else {
+					body = Run{Text: s, Attributes: code}
+				}
+				text := TextOf(
+					rowPara(ParagraphStyle{Row: HeaderRow, Columns: "-"}, header),
+					rowPara(ParagraphStyle{Row: BodyRow, Columns: "-"}, body),
+				)
+				md := text.Markdown()
+				back := ParseMarkdown(md)
+				if got, want := dumpRuns(back), dumpRuns(text); got != want {
+					t.Errorf("written:\n%s\nread back:\n%s\nwant:\n%s", md, got, want)
+				}
+			})
+		}
+	}
+}
+
 // A body row goes on the table before it only at the same depth of
 // quotation and indentation.
 func TestTableEndAtAnotherDepth(t *testing.T) {
