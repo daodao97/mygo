@@ -76,6 +76,27 @@ func TestDetectIndent(t *testing.T) {
 			want: Indentation{Style: IndentSpaces, Width: 4},
 		},
 		{
+			name: "a comment's lines of one space indent nothing",
+			text: "/**\n * Adds.\n *\n * @param a\n * @param b\n */\nfunction add(a, b) {\n\treturn a + b;\n}\n",
+			want: Indentation{Style: IndentTabs},
+		},
+		{
+			// A space alone before anything but an asterisk is a level.
+			name: "code of one space",
+			text: "if x:\n a()\n b()\n",
+			want: Indentation{Style: IndentSpaces, Width: 4},
+		},
+		{
+			name: "YAML of one space",
+			text: "key:\n value\n",
+			want: Indentation{Style: IndentSpaces, Width: 4},
+		},
+		{
+			name: "a comment alone",
+			text: "/*\n * Copyright\n */\n",
+			want: Indentation{},
+		},
+		{
 			name: "no indented line",
 			text: "a\nb\nc\n",
 			want: Indentation{},
@@ -182,6 +203,11 @@ func TestIndentDetectInTheEditor(t *testing.T) {
 	ct = newDetectTest(t, "python", "def f():|")
 	ct.key(0, ui.KeyEnter)
 	ct.want("def f():\n    |")
+	// The lines of a comment, a space before their asterisks, are not
+	// indented: a new Go file with a license keeps Go's tabs.
+	ct = newDetectTest(t, "go", "/*\n * Copyright\n * License\n */\n\nfunc f() {|")
+	ct.key(0, ui.KeyEnter)
+	ct.want("/*\n * Copyright\n * License\n */\n\nfunc f() {\n\t|")
 }
 
 func TestIndentDetectReadsTheStart(t *testing.T) {

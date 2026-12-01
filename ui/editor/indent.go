@@ -24,10 +24,11 @@ const indentSample = 64 << 10
 // A line indents with a tab when its leading white space has one, and with
 // spaces otherwise, and tabs win when more lines indent with a tab than with
 // spaces: a tie is spaces, which a text that aligns with a tab in a
-// space-indented line is more likely to be. The width of a level is the step
-// most lines take from the line above them that indents less, of the steps
-// of 2, 3, 4 and 8 columns, the smaller of two taken as often; a text that
-// takes none of them is 4 wide, as IndentAuto is.
+// space-indented line is more likely to be. A line of one space before an
+// asterisk, as a comment's are, does not indent. The width of a
+// level is the step most lines take from the line above them that indents
+// less, of the steps of 2, 3, 4 and 8 columns, the smaller of two taken as
+// often; a text that takes none of them is 4 wide, as IndentAuto is.
 //
 // Style is IndentAuto when no line of text is indented. It is one pass over
 // the text, and State.Indent's IndentDetect makes the editor run it when its
@@ -69,8 +70,10 @@ func detectIndent(text string, hardTabs bool) Indentation {
 			// A blank line, or one of white space alone, indents nothing.
 			continue
 		}
-		if lead == 0 {
-			// A line that does not indent says where the levels start.
+		if lead == 0 || line[:lead] == " " && line[lead] == '*' {
+			// A line that does not indent says where the levels start. A
+			// space alone before an asterisk is no level: it is a
+			// comment's.
 			stack = stack[:0]
 			continue
 		}
