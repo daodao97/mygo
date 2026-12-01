@@ -27,6 +27,10 @@ func TestCompare(t *testing.T) {
 		{"1.0.0-beta.2", "1.0.0-beta.10", -1},
 		{"1.0.0-alpha", "1.0.0-beta", -1},
 		{"1.0.0+build.5", "1.0.0", 0},
+		{"99999999999999999999.0.0", "100000000000000000000.0.0", -1},
+		{"1.0.0-99999999999999999999", "1.0.0-100000000000000000000", -1},
+		{"1.0.0-99999999999999999999", "1.0.0--99999999999999999999", -1},
+		{"1.0.0--2", "1.0.0--3", -1}, // hyphenated identifiers are words, not negative numbers
 	} {
 		if got := Compare(c.a, c.b); got != c.want {
 			t.Errorf("Compare(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
