@@ -2702,6 +2702,12 @@ happens in the source, so a loop has no gap; the voice counts frames past
 it modulo the length for `Position`. A stream's decoder sleeps until a
 quarter of its ring is free.
 
+`ReadPeaks` runs a decoder independently of playback and keeps the
+extrema across the played channels in fixed groups of source frames. It holds
+one read buffer plus the resulting peaks. The decoded frame count gives
+the exact end of the waveform even with an unknown length or partial
+last group.
+
 Up to one source frame an output frame, a voice interpolates with a
 Catmull-Rom spline. Faster (a sound above 48 kHz, or one sped up), a spline
 would fold what is above 24 kHz back below it, so the voice interpolates
