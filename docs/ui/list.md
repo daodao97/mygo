@@ -95,7 +95,8 @@ building the list.
 
 - `Selected` lets a click, or Up, Down, Home and End while the list has the
   keyboard focus (and Page Up and Page Down on Linux and Windows), choose a
-  row, which shows in the accent color; the list's `Changed` reports a new
+  row, which shows in the accent color while the list has the focus and
+  in gray otherwise ([below](#the-focus)); the list's `Changed` reports a new
   choice, and `Submitted` a double click or Enter. `-1` is no row chosen.
   With a `Key`, the choice follows its item as rows are added, removed or
   sorted, and becomes `-1` when its item leaves the rows. The list writes
@@ -133,7 +134,8 @@ them with a color of your own and `ChosenText` colors what they hold, as a
 quiet gray in a file tree beside an editor, where the accent would be loud;
 an [outline](outline.md)'s arrows take `ChosenText` too. With `ChosenColor`
 alone, the rows keep the theme's `Text`. `ChosenColor` stays in a window not
-drawn as active, where the accent fades.
+drawn as active, where the accent fades, and while the list does not have
+the focus, where the accent goes gray ([below](#the-focus)).
 
 ```go
 app.list.ChosenColor = ui.Hex("#3a3a3c")
@@ -403,12 +405,29 @@ list is hidden:
 app.list.Handle.OnShortcut(c, ui.Cmd, ui.KeyK, app.openCurrentFile)
 ui.List(c.Key("files"), &app.list, len(app.files)).Grow(1).
     Rows(func(row ui.ListRow) {
-        text := ui.Text(row.Context, app.files[row.Index].Name).Padding(6, 12)
-        if row.Selected() && row.ListFocused() {
-            text.TextColor(c.Theme().Accent)
-        }
+        ui.Column(row.Context).Padding(6, 12).Children(func() {
+            ui.Text(row.Context, app.files[row.Index].Name)
+            dir := ui.Text(row.Context, app.files[row.Index].Dir).TextColor(c.Theme().TextMuted)
+            if row.Emphasized() {
+                dir.TextColor(c.Theme().AccentText)
+            }
+        })
     })
 ```
+
+Chosen rows show in the accent, with the accent's text color, only while
+the list or something in it has the focus, or a menu or popover opened from
+it does (a dialog takes the keys, and the list goes gray); in a list
+without it they show in the theme's `SurfacePressed`, a gray, with the
+text's own color, as AppKit's tables and the [sidebar](sidebar.md) do. With
+two lists on screen, as a history and the files of the commit chosen in it,
+the one the keys move is the one in the accent. Text given a color of its
+own follows `row.Emphasized()`, as above, to show on the accent; a Table's
+cells, an Outline's items and rows given to `List` as a function read
+`ListState.Emphasized(c)` with what tells them they are chosen.
+`KeepAccent` keeps the accent without the focus, for a list whose keys
+another control takes, as the results under a launcher's search field; a
+list with a `ChosenColor` keeps it.
 
 Call `app.list.Handle.Focus()` on the UI thread to request focus, or
 `Focus(c)` to select a window explicitly. `Focused(c)` reports focus on the

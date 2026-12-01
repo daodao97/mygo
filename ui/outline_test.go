@@ -506,7 +506,8 @@ func BenchmarkOutlineOpen(b *testing.B) {
 // ChosenColor and ChosenText paint the row chosen in place of the accent
 // and AccentText, with the outline's arrow in ChosenText; ChosenColor alone
 // keeps the theme's Text on the row. ChosenColor stays in a window not
-// drawn as active, where the accent fades.
+// drawn as active, where the accent fades, and in an outline without the
+// focus, where the accent goes gray and ChosenText with it.
 func TestOutlineChosenColors(t *testing.T) {
 	gray, light := Hex("#3a3a3c"), Hex("#e5e5ea")
 	for _, tc := range []struct {
@@ -527,12 +528,19 @@ func TestOutlineChosenColors(t *testing.T) {
 			s.List.Selected = &sel
 			s.List.ChosenColor, s.List.ChosenText = tc.color, tc.text
 			var th *Theme
+			focus := true
 			tt := coreNewTesterWith(func(c *context) {
 				th = c.theme
 				coreOutline(c, &s, []string{"src", "docs"}, children, func(path string) {
 					coreText(c, baseName(path))
 				}).Grow(1)
+				coreButton(c, "Elsewhere")
+				if focus {
+					focus = false
+					s.List.coreFocus(c)
+				}
 			}, 300, 200, TesterOptions{Dark: true})
+			tt.Frame()
 			check := func(when string, accent Color) {
 				t.Helper()
 				var row *node
@@ -551,14 +559,41 @@ func TestOutlineChosenColors(t *testing.T) {
 				if tc.fg != nil {
 					fg = tc.fg(th)
 				}
-				if row.bg != bg || row.ts.color != fg || arrowColor(th, row) != fg {
-					t.Errorf("%s: the row is %v with text %v and its arrow %v; want %v with text and arrow %v", when, row.bg, row.ts.color, arrowColor(th, row), bg, fg)
+				emph := s.List.frame.emphasized()
+				if row.bg != bg || row.ts.color != fg || arrowColor(th, row, emph) != fg {
+					t.Errorf("%s: the row is %v with text %v and its arrow %v; want %v with text and arrow %v", when, row.bg, row.ts.color, arrowColor(th, row, emph), bg, fg)
 				}
 			}
 			check("in an active window", th.Accent)
 			tt.SetWindowActive(false)
 			tt.Frame()
 			check("in an inactive window", th.inactiveAccent())
+			tt.SetWindowActive(true)
+			tt.Click("Elsewhere")
+			// Without the focus: ChosenColor stays, with ChosenText or the
+			// theme's Text; the accent goes gray, with the text's own color
+			// and a muted arrow, ChosenText or not.
+			var row *node
+			for _, r := range s.List.frame.rows {
+				if r.i == 0 {
+					row = r.e
+				}
+			}
+			emph := s.List.frame.emphasized()
+			switch {
+			case tc.color != Transparent:
+				fg := th.Text
+				if tc.text != Transparent {
+					fg = tc.text
+				}
+				if !emph || row.bg != tc.color || row.ts.color != fg || arrowColor(th, row, emph) != fg {
+					t.Errorf("without the focus: the row is %v with text %v and its arrow %v; want %v with text and arrow %v", row.bg, row.ts.color, arrowColor(th, row, emph), tc.color, fg)
+				}
+			default:
+				if emph || row.bg != th.SurfacePressed || row.ts.set&setColor != 0 || arrowColor(th, row, emph) != th.TextMuted {
+					t.Errorf("without the focus: the row is %v with text %v (set %v) and its arrow %v; want %v, the text's own color and %v", row.bg, row.ts.color, row.ts.set&setColor != 0, arrowColor(th, row, emph), th.SurfacePressed, th.TextMuted)
+				}
+			}
 		})
 	}
 }

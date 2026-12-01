@@ -80,9 +80,11 @@ type ListState struct {
 	// Selected, when set, lets a click choose a row, as Up, Down, Home and
 	// End do while the list has the keyboard focus, and Page Up and Page
 	// Down on Linux and Windows: *Selected is the chosen row, -1 for none,
-	// which shows in the accent color. The list's Changed reports a new
-	// choice, and its Submitted a double click or Enter, which a button in
-	// a row holding the focus takes for itself. With a Key, the
+	// which shows in the accent color while the list has the focus (or a
+	// menu or popover opened from it does) and in gray otherwise
+	// (KeepAccent). The list's Changed reports a new choice, and its
+	// Submitted a double click or Enter, which a button in a row holding
+	// the focus takes for itself. With a Key, the
 	// choice follows its item as rows come and go, and becomes -1 when the
 	// item is no longer among the rows: the list writes that as it builds,
 	// so what the app builds after the list in the same pass reads -1. An
@@ -108,6 +110,14 @@ type ListState struct {
 	// choosing cells the cell too, unless it is in the block. A list with
 	// Selected alone never chooses on a right-click.
 	MenuKeepsSelection bool
+	// KeepAccent shows the chosen rows in the accent while neither the
+	// list nor anything in it has the keyboard focus too. Without it they
+	// show there in the theme's SurfacePressed, a gray, with the text's own
+	// color, as AppKit's tables do, so that of two lists the one the keys
+	// move stands out. Set it for a list whose keys another control takes,
+	// as the results under a launcher's search field. A list with a
+	// ChosenColor keeps it with or without the focus.
+	KeepAccent bool
 	// Label returns the text of row i: typing the first letters of a
 	// row's text while the list has the keyboard focus chooses it, and
 	// assistive technology reads it as the row's name.
@@ -176,9 +186,11 @@ type ListState struct {
 	// gray in a file tree beside an editor, where the accent would be
 	// loud: an Outline's arrows too. With ChosenColor and no ChosenText,
 	// the rows keep the theme's Text. ChosenColor stays in a window not
-	// drawn as active, where the accent fades (Theme.InactiveAccent). Zero
-	// colors keep the theme's; a Table choosing cells paints its rows with
-	// CellsStyle.
+	// drawn as active, where the accent fades (Theme.InactiveAccent), and
+	// while the list does not have the focus, where the accent goes gray
+	// (KeepAccent); ChosenText shows only on ChosenColor or the accent,
+	// not on that gray. Zero colors keep the theme's; a Table choosing
+	// cells paints its rows with CellsStyle.
 	ChosenColor, ChosenText Color
 	// Sort, when set, is the column a Table's rows are sorted by: a click
 	// on the header of a Sortable column sorts by it, ascending, and
@@ -496,6 +508,24 @@ func (s *ListState) coreFocused(c *context) bool { return s.current(c).Focused()
 // it before List returns, without saving an Element from an earlier frame.
 func (s *ListState) coreFocusWithin(c *context) bool { return s.current(c).FocusWithin() }
 
+// Emphasized reports whether the List, Table or Outline using s shows its
+// chosen rows and cells in the accent, with the accent's text color: while
+// it has the focus, or a menu or popover opened from it does, and always
+// with KeepAccent or a ChosenColor (which they show in, with ChosenText);
+// otherwise they show in gray, with the text's own color.
+// It has the same lifetime as Focused. Builders of cells, of an Outline's
+// items and of rows given to List as a function read it, with what tells
+// them they are chosen, for text of a color of its own to show on the
+// accent, as ListRow.Emphasized tells a row of Rows:
+//
+//	color := c.Theme().TextMuted
+//	if app.grid.CellSelected(row, col) && app.grid.Emphasized(c) {
+//		color = c.Theme().AccentText
+//	}
+func (s *ListState) coreEmphasized(c *context) bool {
+	return s.current(c) != nil && s.frame.emphasized()
+}
+
 // Focus gives the list the keyboard focus and reports whether it was
 // built in the current pass of c. A pending focus request can wait until
 // a hidden list returns:
@@ -542,6 +572,8 @@ type listFrame struct {
 	// owner takes the focus and reports choices: the list, or its Table.
 	owner *node
 	s     *ListState
+	// emph caches emphasized for the pass: 0 not asked, 1 false, 2 true.
+	emph  int8
 	n     int
 	row   func(i int)
 	frame uint64
@@ -834,6 +866,33 @@ func (s *ListState) plan(e *node, n int) (a, first, last int) {
 	return a, max(0, first-listOverscan), min(n, last+listOverscan)
 }
 
+// emphasized reports whether the list shows its chosen rows in the
+// accent, or its ChosenColor, rather than in gray: with KeepAccent or a
+// ChosenColor, or while the focus is in it or in an overlay opened from it
+// (focusOwned). It asks once a pass.
+func (f *listFrame) emphasized() bool {
+	if f.emph == 0 {
+		f.emph = 1
+		if f.s.KeepAccent || f.s.ChosenColor != Transparent || f.owner.focusOwned() {
+			f.emph = 2
+		}
+	}
+	return f.emph == 2
+}
+
+// focusOwned reports whether the element or one of its descendants has
+// the keyboard focus, or a popover attached to one of them does, as a
+// menu opened from a row: a list keeps its accent while the menu shows,
+// as AppKit's tables do, which a menu takes no first responder from. A
+// dialog, which takes the keys as AppKit's sheets do, does not count.
+func (e *node) focusOwned() bool {
+	if e.FocusWithin() {
+		return true
+	}
+	rt := e.c.rt
+	return rt.focused != 0 && rt.leadsTo(rt.focused, e.id, 0)
+}
+
 // build builds row i in the list.
 func (f *listFrame) build(i int) *node {
 	c, s := f.c, f.s
@@ -887,6 +946,12 @@ func (f *listFrame) build(i int) *node {
 			case !on && st.Stripe != Transparent && i%2 == 1:
 				w.Background(st.Stripe)
 			}
+		} else if on && !f.emphasized() {
+			// Chosen in a list without the focus, in gray with the text's
+			// own color, as AppKit's tables and Sidebar: the accent shows
+			// which list the keys move.
+			w.checked = 2
+			w.Background(t.SurfacePressed)
 		} else {
 			w.Selected(on)
 			if on {
