@@ -70,6 +70,28 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// uintptr is data like the other unsigned integers, including as a map key.
+func TestUintptrMapKeys(t *testing.T) {
+	type state struct {
+		byHandle map[uintptr]string
+	}
+	a := state{byHandle: map[uintptr]string{7: "seven"}}
+	data, err := Encode(&a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"byHandle":{"7":"seven"}}`; string(data) != want {
+		t.Fatalf("state = %s, want %s", data, want)
+	}
+	var b state
+	if err := Decode(data, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(b.byHandle, a.byHandle) {
+		t.Errorf("handles = %v, want %v", b.byHandle, a.byHandle)
+	}
+}
+
 // What it doesn't keep stays as the program made it.
 func TestLeavesTheWorld(t *testing.T) {
 	made := func() {}
