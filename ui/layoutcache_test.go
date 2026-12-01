@@ -463,7 +463,7 @@ func TestLayoutInputs(t *testing.T) {
 		"keyShortcuts accGrid accSet " +
 		"setPos setSize choosesItems search description invalid readOnly multiline describedBy errorMessage followX sort level expandable " +
 		"chooseMany serial ignoreInput handleDoubleClick passClick accessHidden accessDisabled stateRead themed lift ringOffset ringColor ringSet clipping zIndex zOrder " +
-		"roleDescription controls hasPopup popupSet"
+		"roleDescription controls hasPopup popupSet slot zIndexSet"
 	known := map[string]bool{}
 	for _, f := range strings.Fields(read + " " + other) {
 		known[f] = true

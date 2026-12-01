@@ -476,3 +476,24 @@ func TestInspectorTooltipShows(t *testing.T) {
 		t.Fatalf("inspector tooltip did not show; texts %q", tt.Texts())
 	}
 }
+
+// The tree shows the key of each element given one, the element that has
+// it twice too, though it keeps the identity of its place (#1974).
+func TestInspectorShowsADuplicateKey(t *testing.T) {
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+	tt, _ := inspectedAs(lenientTester, func(c *context) {
+		coreRow(c).Key("twice")
+		coreRow(c).Key("twice")
+	})
+	openInspector(tt)
+	n := 0
+	for _, s := range tt.Texts() {
+		if s == `<Row key="twice"></Row>` {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("the tree shows the key of %d rows, not 2: %q", n, tt.Texts())
+	}
+}

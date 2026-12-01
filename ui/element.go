@@ -420,6 +420,13 @@ type node struct {
 	// than the bottom of the box before it. It fills the padding after
 	// hold, before layoutStyle.
 	baseline bool
+	// zIndexSet says the element has a zIndex, which orders its painting
+	// and its hits among its siblings (ZIndex): add reads it of every
+	// element added, in the line after the child's links and box, and not
+	// in the node's last line, where the zIndex is and only the children
+	// of a parent painting by it are read. A byte of the padding after
+	// baseline, so node keeps its size.
+	zIndexSet bool
 
 	// layoutStyle holds what lays the element out. What the layout reads of
 	// every child a container walks comes first in it — the text, the kind
@@ -785,6 +792,9 @@ type node struct {
 	// serial is the order the pass made the element in: of overlays, the
 	// one made last shows on top.
 	serial int32
+	// slot is the node's place in the pool the window keeps, which frees
+	// it by.
+	slot int32
 	// The engine allocates elements from chunks of 32 (context.go), strided
 	// by the element's size, so that size is a whole number of cache lines:
 	// each element of a chunk then begins on one, and a walk of a
@@ -792,7 +802,7 @@ type node struct {
 	// whichever child it is on, rather than in one more line of most of
 	// them. A reference is sixteen bytes where a pointer was, so what grew
 	// here is padded out to the next line.
-	_ [4]uint32
+	_ [3]uint32
 }
 
 // measure is the height of an element at a width (naturalHeight).
@@ -1008,8 +1018,7 @@ func (e *node) Key(k any) *node {
 	if e.widget != "" {
 		panic("ui: Key on a " + e.widget + ", whose state was initialized: use Context.Key before construction")
 	}
-	e.c.rekey(e, k)
-	return e
+	return e.c.rekey(e, k)
 }
 
 // Row lays the children out from left to right.
@@ -2217,7 +2226,7 @@ func (e *node) disabled() bool {
 }
 
 // hasState lets input queries treat nil and cleared elements as absent.
-// It cannot recognize an old pointer whose arena slot has been reused.
+// It cannot recognize an old pointer whose place in the pool has been reused.
 func (e *node) hasState() bool {
 	return e != nil && e.c != nil && e.c.rt != nil && e.st != nil && !e.c.rt.closed
 }
@@ -2426,7 +2435,7 @@ func (e *node) add(child *node) {
 		journalKeep(e.c.rt, &e.absoluteChild)
 		e.absoluteChild = true
 	}
-	if child.zIndex != 0 {
+	if child.zIndexSet {
 		journalKeep(e.c.rt, &e.zOrder)
 		e.zOrder = true // set before it was added, as on a copy leaving (ghostOf)
 	}
