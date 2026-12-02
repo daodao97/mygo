@@ -209,8 +209,9 @@ func (ed *editor) pointerDown(ev ui.InputEvent) bool {
 	ed.endGroup()
 	ed.wholeWord = false
 	ed.gesture = gesture{active: true, origin: ed.newSel(off, off)}
+	mc := ed.multiCursorMod()
 	switch {
-	case mods&ui.Alt != 0 && mods&ui.Shift != 0 && ev.Clicks == 1:
+	case mods&mc != 0 && mods&ui.Shift != 0 && ev.Clicks == 1:
 		ed.gesture.mode = 3
 		ed.gesture.colStart = ui.Point{X: cx, Y: float32(cy)}
 		ed.columnSelect(cx, cy)
@@ -220,10 +221,10 @@ func (ed *editor) pointerDown(ev ui.InputEvent) bool {
 		ed.setSels([]sel{ed.newSel(off, off)}, revealNone)
 		ed.o.onDefinition(off)
 		return true
-	case mods&ui.Alt != 0:
+	case mods&mc != 0:
 		ed.gesture.add = true
 		ed.gesture.others = slices.Clone(ed.sels)
-		// Alt-clicking a caret takes it away.
+		// Clicking a caret with the multi-cursor modifier takes it away.
 		if ev.Clicks == 1 && len(ed.sels) > 1 {
 			for i, s := range ed.sels {
 				if s.empty() && s.head == off {
@@ -279,10 +280,24 @@ func (ed *editor) textAt(x, y float32) int {
 	return off
 }
 
+func (ed *editor) multiCursorMod() ui.Modifiers {
+	if ed.o.multiCursorModifier == ui.Cmd {
+		return ui.Cmd
+	}
+	return ui.Alt
+}
+
+func (ed *editor) definitionMod() ui.Modifiers {
+	if ed.o.multiCursorModifier == ui.Cmd {
+		return ui.Alt
+	}
+	return ui.Cmd
+}
+
 // clickGoesToDefinition reports whether a click with mods goes to the
 // definition of the word under it, which the press and the link both ask.
 func (ed *editor) clickGoesToDefinition(mods ui.Modifiers) bool {
-	return mods == ui.Cmd && ed.o.onDefinition != nil && !ed.o.noDefinitionClick
+	return mods == ed.definitionMod() && ed.o.onDefinition != nil && !ed.o.noDefinitionClick
 }
 
 // linkAt returns the word under the pointer that a click with mods would

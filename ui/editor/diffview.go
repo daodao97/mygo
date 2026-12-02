@@ -75,6 +75,9 @@ type DiffState struct {
 	Theme      *Theme
 	// Bindings add key bindings to the editors of the sides.
 	Bindings []Binding
+	// MultiCursorModifier is State's MultiCursorModifier, applied to both
+	// sides.
+	MultiCursorModifier ui.Modifiers
 	// HunkActions shows Revert and Keep on the change under the pointer,
 	// or the caret's, which put the old lines back in New, or make the
 	// new lines Old's, as an agent's changes are reviewed.
@@ -606,7 +609,7 @@ func (d *DiffState) sideOptions(old bool) options {
 	o := options{
 		readOnly: old || !d.Editable, font: d.Font, lineHeight: d.LineHeight, tabSize: d.TabSize,
 		wrap: d.Wrap, lineNumbers: LineNumbersOn, whitespace: WhitespaceNone, autoClose: true,
-		theme: d.Theme, bindings: d.Bindings, fitContent: d.FitContent, minDigits: digits,
+		theme: d.Theme, bindings: d.Bindings, multiCursorModifier: d.MultiCursorModifier, fitContent: d.FitContent, minDigits: digits,
 		scrollPastEnd:  d.ScrollPastEnd && !d.FitContent,
 		keepScrollbars: d.KeepScrollbars, hideScrollbars: d.NoScrollbars,
 		renderFindBar: d.RenderFindBar, renderGoToLine: d.RenderGoToLine,

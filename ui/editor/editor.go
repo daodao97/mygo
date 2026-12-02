@@ -23,40 +23,41 @@ const (
 type options struct {
 	// diffSide is the side of a diff viewer the editor shows, which
 	// names it.
-	diffSide      int8
-	readOnly      bool
-	font          ui.Font
-	lineHeight    float32
-	tabSize       int
-	indent        IndentStyle
-	wrap          bool
-	wrapColumn    int
-	lineNumbers   LineNumbers
-	whitespace    Whitespace
-	wrapGuides    []int
-	indentGuides  bool
-	scrollPastEnd bool
-	scrollMargin  int
-	autoClose     bool
-	folding       bool
-	activeLine    bool
-	cursorShape   CursorShape
-	fitContent    bool
-	placeholder   string
-	label         string
-	theme         *Theme
-	bindings      []Binding
-	gutterMarks   []GutterMark
-	backgrounds   []LineBackground
-	textBgs       []TextBackground
-	diffBase      *Buffer
-	onCompletion  func(CompletionRequest)
-	onHover       func(HoverRequest)
-	onDefinition  func(int)
-	onGutterClick func(int)
-	contextMenu   func(m *ui.Menu)
-	onInput       func(ui.InputEvent) bool
-	noInputMethod bool
+	diffSide            int8
+	readOnly            bool
+	font                ui.Font
+	lineHeight          float32
+	tabSize             int
+	indent              IndentStyle
+	wrap                bool
+	wrapColumn          int
+	lineNumbers         LineNumbers
+	whitespace          Whitespace
+	wrapGuides          []int
+	indentGuides        bool
+	scrollPastEnd       bool
+	scrollMargin        int
+	autoClose           bool
+	folding             bool
+	activeLine          bool
+	cursorShape         CursorShape
+	fitContent          bool
+	placeholder         string
+	label               string
+	theme               *Theme
+	bindings            []Binding
+	multiCursorModifier ui.Modifiers
+	gutterMarks         []GutterMark
+	backgrounds         []LineBackground
+	textBgs             []TextBackground
+	diffBase            *Buffer
+	onCompletion        func(CompletionRequest)
+	onHover             func(HoverRequest)
+	onDefinition        func(int)
+	onGutterClick       func(int)
+	contextMenu         func(m *ui.Menu)
+	onInput             func(ui.InputEvent) bool
+	noInputMethod       bool
 	// The parts' render functions, nil for the editor's own.
 	renderFindBar     func(*ui.Context, ui.Element, *FindBar)
 	renderGoToLine    func(*ui.Context, ui.Element, *GoToLineBar)
