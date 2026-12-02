@@ -171,7 +171,9 @@ if ui.Button(c, "Format").Clicked() {
 `Selections`, `SetSelections`, `Select`, `Cursor` and `CursorPos` read
 and set the carets and selections, `Insert` types at each of them, `GoTo`
 moves the caret to a position and `ScrollTo` shows a line. `Find` opens
-the find bar on a query and `FindMatches` counts its matches; `Fold`,
+the find bar on a query and `FindMatches` counts its matches, while
+`FindQuery` and `SetFindQuery` read and set the find query and options
+without opening the bar or moving the selection; `Fold`,
 `Unfold` and `Folded` fold lines, and `FoldImports` the first run of
 imports, as an editor can on opening a file; `Focused` reports whether the editor has
 the keyboard focus, and `VisibleLines` the first and last lines the last

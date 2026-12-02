@@ -521,9 +521,22 @@ func (d *DiffState) Find(query string) {
 	f.step(ed, 1)
 }
 
+// FindQuery returns the find query and options of the active side
+// (ActiveSide).
+func (d *DiffState) FindQuery() FindQuery { return d.eds[d.ActiveSide()].find.queryState() }
+
+// SetFindQuery sets what FindNext and FindPrevious search for on both
+// sides, without opening a find bar or moving the selection.
+func (d *DiffState) SetFindQuery(q FindQuery) {
+	for i := range d.eds {
+		d.eds[i].find.setQuery(q)
+	}
+}
+
 // ActiveSide returns the side that has the keyboard, or had it last: the
 // new side before either had it, and in a unified view. Cursor,
-// CursorPos, CurrentHunk, GoToHunk, Run and Find act in its editor.
+// CursorPos, CurrentHunk, GoToHunk, Run, Find and FindQuery act in its
+// editor.
 func (d *DiffState) ActiveSide() DiffSide {
 	if d.oldActive && d.Layout == DiffSplit {
 		return DiffOld

@@ -437,6 +437,13 @@ func (st *State) Find(query string) {
 	f.step(&st.ed, 1)
 }
 
+// FindQuery returns the editor's current find query and options.
+func (st *State) FindQuery() FindQuery { return st.ed.find.queryState() }
+
+// SetFindQuery sets what FindNext and FindPrevious search for, without
+// opening the find bar or moving the selection.
+func (st *State) SetFindQuery(q FindQuery) { st.ed.find.setQuery(q) }
+
 // FindMatches returns how many matches the find bar has, and which is
 // chosen, from 0.
 func (st *State) FindMatches() (count, current int) {

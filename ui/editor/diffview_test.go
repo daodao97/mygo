@@ -767,6 +767,61 @@ func TestDiffFindMatchesTheShownLines(t *testing.T) {
 	}
 }
 
+func TestDiffFindQuery(t *testing.T) {
+	d := &DiffState{
+		Old:    NewBuffer("alpha Alpha oldhit\nbeta"),
+		New:    NewBuffer("alpha Alpha newhit\nbeta"),
+		Layout: DiffSplit,
+	}
+	tt := ui.NewTester(func(c *ui.Context) { DiffView(c, d).Fill() }, 800, 400)
+	tt.Frame()
+
+	q := FindQuery{Text: "Alpha", CaseSensitive: true}
+	d.SetFindQuery(q)
+	if got := d.FindQuery(); got != q {
+		t.Fatalf("new side FindQuery = %+v, want %+v", got, q)
+	}
+	if d.eds[0].find.open || d.eds[1].find.open {
+		t.Fatal("SetFindQuery opened a find bar")
+	}
+	if !d.Run(FindNext) {
+		t.Fatal("FindNext on new side found no match")
+	}
+	if got := d.eds[1].selectedText(); got != "Alpha" {
+		t.Fatalf("new side FindNext selected %q, want \"Alpha\"", got)
+	}
+
+	// Switch to the old side: SetFindQuery seeded both sides.
+	tt.ClickAt(200, 10)
+	tt.Frame()
+	if d.ActiveSide() != DiffOld {
+		t.Fatalf("ActiveSide after clicking old side = %v, want DiffOld", d.ActiveSide())
+	}
+	if got := d.FindQuery(); got != q {
+		t.Fatalf("old side FindQuery = %+v, want %+v", got, q)
+	}
+	if !d.Run(FindNext) || d.eds[0].selectedText() != "Alpha" {
+		t.Fatalf("old side FindNext selected %q, want \"Alpha\"", d.eds[0].selectedText())
+	}
+
+	// UseSelectionForFind updates the active side's query and can be read back.
+	d.eds[0].setSels([]sel{d.eds[0].newSel(12, 18)}, revealNone) // "oldhit"
+	d.Run(UseSelectionForFind)
+	if got := d.FindQuery(); got.Text != "oldhit" || !got.CaseSensitive {
+		t.Fatalf("FindQuery after UseSelectionForFind = %+v, want Text=\"oldhit\" CaseSensitive=true", got)
+	}
+
+	// SetFindQuery with an open bar after a non-matching query does not move the selection.
+	d.eds[0].setSels([]sel{d.eds[0].newSel(0, 0)}, revealNone)
+	d.Find("missing")
+	tt.Frame()
+	d.SetFindQuery(FindQuery{Text: "beta"})
+	tt.Frame()
+	if got := d.Cursor(); got != 0 {
+		t.Fatalf("SetFindQuery with open diff find bar moved cursor to %d, want 0", got)
+	}
+}
+
 // Typing in a shown line of an editable diff, with gaps before and after
 // it, searches the touched lines by their own: no panic, and the matches
 // are those of a search of the whole text.
