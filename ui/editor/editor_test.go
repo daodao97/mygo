@@ -194,6 +194,22 @@ func TestCodeEditorNewline(t *testing.T) {
 	ct.want("def f():\n    |")
 }
 
+func TestCodeEditorNewlineKeepsClosersInLineComments(t *testing.T) {
+	for _, tc := range []struct {
+		name, lang, input, want string
+	}{
+		{"go parentheses", "go", "// call(|)", "// call(\n// |)"},
+		{"indented go braces", "go", "\t// values{|}", "\t// values{\n\t// |}"},
+		{"python parentheses", "python", "# call(|)", "# call(\n# |)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ct := newEditorTest(t, tc.lang, tc.input)
+			ct.key(0, ui.KeyEnter)
+			ct.want(tc.want)
+		})
+	}
+}
+
 // TestCodeEditorOutdent checks that typing what closes a block outdents
 // its line, as Zed's auto-indent on input does.
 func TestCodeEditorOutdent(t *testing.T) {
