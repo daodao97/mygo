@@ -3333,6 +3333,10 @@ func View(view func(c *Context)) *Content {
 // the element had the focus, which the shortcuts around it and the
 // window's see. Its background and border paint around the page, which
 // its opacity fades, and assistive technology finds the page inside it.
+//
+// To close a *mygo.WebView when its owning element goes, make it in a
+// Local initializer on that element. Keeping the owner built with
+// Hidden(true) hides the web view and keeps its page.
 func WebView(c *Context, v NativeWebView) Element {
 	_ctx := c.build()
 	if _ctx == nil {

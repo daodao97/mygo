@@ -258,6 +258,52 @@ func TestWebViewPlaced(t *testing.T) {
 	}
 }
 
+func TestWebViewLocalClosesOnUnmount(t *testing.T) {
+	var owner *Window
+	var view *WebView
+	var createErr error
+	mounted, hidden := true, false
+	w, _, s := contentWindow(t, func(c *ui.Context) {
+		if owner == nil || !mounted {
+			return
+		}
+		container := ui.Column(c).Fill().Hidden(hidden)
+		web := ui.Local(container, "web", func() *WebView {
+			view, createErr = owner.NewWebView(WebViewOptions{})
+			return view
+		})
+		container.Children(func() {
+			ui.WebView(c, *web).Grow(1)
+		})
+	})
+	draw := func(change func()) {
+		w.Update(change)
+		onMain(func() { s.Frame() })
+	}
+	draw(func() { owner = w })
+	if createErr != nil {
+		t.Fatal(createErr)
+	}
+	views := s.WebViews()
+	if len(views) != 1 || !views[0].Shown {
+		t.Fatalf("want a visible web view, got %d web views", len(views))
+	}
+	native := views[0]
+
+	draw(func() { hidden = true })
+	if native.Shown || native.IsClosed() || view.IsDestroyed() {
+		t.Fatal("a hidden web view should keep its page")
+	}
+	draw(func() { hidden = false })
+	if views := s.WebViews(); len(views) != 1 || views[0] != native || !native.Shown {
+		t.Fatal("showing the element again should reuse the web view")
+	}
+	draw(func() { mounted = false })
+	if !native.IsClosed() || !view.IsDestroyed() || len(s.WebViews()) != 0 {
+		t.Fatal("removing the element should close its local web view")
+	}
+}
+
 // The web view's page calls Go as a window's does, with its window and its
 // page as callers, and hears events emitted to its window.
 func TestWebViewPage(t *testing.T) {

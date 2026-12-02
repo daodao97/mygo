@@ -42,7 +42,7 @@ func main() {
 
 web 视图会像窗口一样信任应用自己的页面，包括使用自定义协议（scheme）的页面：把第三方或用户提供的 HTML 放在[不受信任的页面](../frontend.md#不受信任的页面)中（`PageOptions.Untrusted`），或让它来自不信任的来源，参见[信任](../frontend.md#信任)。
 
-web 视图要像窗口一样只创建一次，不要在视图中创建：视图只负责显示它。视图没有构建的 web 视图会隐藏起来并保留页面，因此标签页视图只构建当前标签页的 web 视图，切回来时页面还在原处。
+如果页面需要在显示它的元素移除后继续保留，就把 web 视图存放在应用状态中。没有构建的 web 视图会隐藏并保留页面，因此切回标签页时，页面还在原处。
 
 ```go
 if app.tab == "docs" {
@@ -50,6 +50,22 @@ if app.tab == "docs" {
 } else {
 	ui.WebView(c, app.changelog).Grow(1)
 }
+```
+
+如果预览页面只需与其所属元素一起存在，可以在 `ui.Local` 的初始化函数中创建一次 web 视图。`WebView.Close` 会调用 `Destroy`，因此所属元素移除时，web 视图也会关闭。若要隐藏视图并保留页面，可以继续构建所属元素并设置 `Hidden(true)`。
+
+```go
+preview := ui.Column(c).Fill().Hidden(app.previewHidden)
+web := ui.Local(preview, "web", func() *mygo.WebView {
+	v, err := win.NewWebView(mygo.WebViewOptions{URL: "/preview"})
+	if err != nil {
+		log.Print(err)
+	}
+	return v
+})
+preview.Children(func() {
+	ui.WebView(c, *web).Grow(1)
+})
 ```
 
 ## 它的盒子
