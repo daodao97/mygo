@@ -1169,12 +1169,7 @@ func flexLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
 				continue
 			}
 			gaps := gap * float32(len(its)-1)
-			resolveFlexible(its, mainSize-gaps, ln.main-gaps < mainSize-gaps)
-			ln.main = gaps
-			for i := range its {
-				it := &its[i]
-				ln.main += it.main + it.marginMain
-			}
+			ln.main = resolveFlexible(its, mainSize-gaps, ln.main-gaps < mainSize-gaps, gaps)
 		}
 
 	}
@@ -1526,12 +1521,16 @@ func selfAlign(c *node, align Align) Align {
 }
 
 // resolveFlexible grows or shrinks the items of a line to fill space,
-// honoring their minimum and maximum sizes (CSS flexbox §9.7).
-func resolveFlexible(its []flexItem, space float32, growing bool) {
+// honoring their minimum and maximum sizes (CSS flexbox §9.7), and returns
+// the size the line takes along its main axis, gaps included. The sum is
+// taken along the walks that resolve the items, so that the items are not
+// walked again for it alone.
+func resolveFlexible(its []flexItem, space float32, growing bool, gaps float32) float32 {
 	// The first walk freezes the items that cannot grow or shrink, and
 	// sums what the others grow or shrink by, in one walk: the walk that
 	// freezes them is the walk that sums them, and it reads the item,
 	// which it has in order, and not the element again.
+	main := gaps
 	free, sum := space, float32(0)
 	for i := range its {
 		it := &its[i]
@@ -1540,6 +1539,7 @@ func resolveFlexible(its []flexItem, space float32, growing bool) {
 		// the ones they resolve: where the factors sum to zero, no round
 		// runs, and an item that cannot grow or shrink keeps this.
 		it.main = it.hyp
+		main += it.main + it.marginMain
 		factor := it.grow
 		if !growing {
 			factor = it.shrink
@@ -1556,10 +1556,12 @@ func resolveFlexible(its []flexItem, space float32, growing bool) {
 		if sum == 0 {
 			break
 		}
+		main = gaps
 		var violation float32
 		for i := range its {
 			it := &its[i]
 			if it.has(flagFrozen) {
+				main += it.main + it.marginMain
 				continue
 			}
 			if growing {
@@ -1579,6 +1581,7 @@ func resolveFlexible(its []flexItem, space float32, growing bool) {
 				violation += clamped - it.main
 			}
 			it.main = clamped
+			main += it.main + it.marginMain
 		}
 		if violation == 0 {
 			break
@@ -1608,6 +1611,7 @@ func resolveFlexible(its []flexItem, space float32, growing bool) {
 			}
 		}
 	}
+	return main
 }
 
 // justifyOffsets returns where the first item goes and the extra space
