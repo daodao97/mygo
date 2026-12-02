@@ -553,12 +553,15 @@ func TestEngineVideoBuiltOutOfSight(t *testing.T) {
 }
 
 // seekingDecoder is a decoder of solid frames of 100 ms each that seeks
-// to a frame at once, counting the frames it decodes.
+// to a frame at once, counting the frames it decodes after its last seek.
 type seekingDecoder struct {
 	colors []color.RGBA
 	next   int
 	mu     sync.Mutex
-	nexts  int
+	// sought is the frames decoded since the last Seek. The goroutine
+	// decoding ahead may be decoding a frame as the player seeks, which
+	// the seek waits for: counting from Seek leaves it out.
+	sought int
 }
 
 func (d *seekingDecoder) Next() (VideoFrame, error) {
@@ -567,7 +570,7 @@ func (d *seekingDecoder) Next() (VideoFrame, error) {
 	if d.next >= len(d.colors) {
 		return VideoFrame{}, io.EOF
 	}
-	d.nexts++
+	d.sought++
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	for i := 0; i < len(img.Pix); i += 4 {
 		c := d.colors[d.next]
@@ -583,6 +586,7 @@ func (d *seekingDecoder) Seek(at time.Duration) (time.Duration, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.next = min(int(at/(100*time.Millisecond)), len(d.colors)-1)
+	d.sought = 0
 	return time.Duration(d.next) * 100 * time.Millisecond, nil
 }
 
@@ -590,7 +594,7 @@ func (d *seekingDecoder) Duration() time.Duration {
 	return time.Duration(len(d.colors)) * 100 * time.Millisecond
 }
 
-func (d *seekingDecoder) decoded() int { d.mu.Lock(); defer d.mu.Unlock(); return d.nexts }
+func (d *seekingDecoder) decodedSinceSeek() int { d.mu.Lock(); defer d.mu.Unlock(); return d.sought }
 
 // TestVideoSeeker checks that a player seeks a VideoSeeker at once,
 // decoding the frame it goes to alone, rather than every frame before it.
@@ -608,14 +612,14 @@ func TestVideoSeeker(t *testing.T) {
 	t.Cleanup(p.Close)
 	tt, shows := videoTester(p, nil)
 	decodedAhead(t, p, 2)
+	// Paused, the player decodes nothing ahead after the seek.
 	p.Pause()
-	before := d.decoded()
 	p.Seek(4250 * time.Millisecond)
 	tt.Frame()
 	if got, pos := shows(), p.Position(); got != videoGreen || pos != 4250*time.Millisecond {
 		t.Fatalf("sought to 4.25s: %v at %v", got, pos)
 	}
-	if n := d.decoded() - before; n > 1 {
+	if n := d.decodedSinceSeek(); n > 1 {
 		t.Errorf("seeking decoded %d frames", n)
 	}
 	p.Play()
