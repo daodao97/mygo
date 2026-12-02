@@ -3737,6 +3737,21 @@ func (_handle Element) AlignSelf(a Align) Element {
 	return wrapElement(_node.AlignSelf(a))
 }
 
+// AlwaysBounce has a finger pull a vertical scroll container's content past
+// its ends, which spring back, even when the content fits it, as UIKit's
+// alwaysBounceVertical: a list the user expects to move under the finger
+// does, however short. Only where the system's scroll views bounce or
+// stretch (iOS and Android); elsewhere it does nothing.
+func (_handle Element) AlwaysBounce() Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.AlwaysBounce())
+}
+
 // Animate returns a value that moves to target over d, easing out, and
 // keeps frames coming while it moves; key tells apart the animations of
 // the element. The value starts at the first target. When the desktop asks

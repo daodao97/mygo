@@ -134,6 +134,7 @@ var elementChains = map[string]bool{
 	"AlignContent":         true,
 	"AlignItems":           true,
 	"AlignSelf":            true,
+	"AlwaysBounce":         true,
 	"AnimatePose":          true,
 	"AspectRatio":          true,
 	"Attach":               true,

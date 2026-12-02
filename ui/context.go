@@ -890,6 +890,7 @@ type state struct {
 	// The fork's touch extensions the last frame asked for, and the
 	// gestures since it (touch.go).
 	touchHold, touchPointer, gestureEnabled bool
+	alwaysBounce                            bool
 	keyboardDismiss                         KeyboardDismissMode
 	gestures                                []GestureEvent
 	contentW                                float64

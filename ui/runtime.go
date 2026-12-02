@@ -1782,6 +1782,7 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 	}
 	s.flags = e.flags
 	s.touchHold, s.touchPointer, s.keyboardDismiss = e.touchHold, e.touchPointer, e.keyboardDismiss
+	s.alwaysBounce = e.alwaysBounce
 	if s.gestureEnabled = e.gestureEnabled; !s.gestureEnabled {
 		s.gestures = nil
 	}

@@ -549,6 +549,7 @@ type node struct {
 	inputFn func(InputEvent) bool
 	// The fork's touch extensions this frame asks for (touch.go).
 	touchHold, touchPointer, gestureEnabled bool
+	alwaysBounce                            bool
 	keyboardDismiss                         KeyboardDismissMode
 	observeFn                               func(InputEvent) // the input in it (ObserveInput)
 	textClient                              TextInputClient

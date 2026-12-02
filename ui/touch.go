@@ -650,7 +650,7 @@ func (rt *engine) panTarget(x, y float32, axis Orientation) (uint64, Orientation
 		if s == nil {
 			continue
 		}
-		v := s.flags&flagScrollY != 0 && (s.contentH > float64(s.h) || s.refresh != nil)
+		v := s.flags&flagScrollY != 0 && (s.contentH > float64(s.h) || s.refresh != nil || s.alwaysBounce)
 		h := s.flags&flagScrollX != 0 && s.contentW > float64(s.w)
 		switch {
 		case v && h:
@@ -751,7 +751,7 @@ func (s *state) canOverscroll(axis int) bool {
 	if overscrollKind == overscrollNone {
 		return false
 	}
-	if axis == 1 && s.refresh != nil {
+	if axis == 1 && (s.refresh != nil || s.alwaysBounce && s.flags&flagScrollY != 0) {
 		return true
 	}
 	if axis == 0 {
@@ -1177,6 +1177,16 @@ func (e *node) TouchPointer() *node {
 // keyboard while the element, a text input, has the focus.
 func (e *node) KeyboardDismiss(m KeyboardDismissMode) *node {
 	e.keyboardDismiss = m
+	return e
+}
+
+// AlwaysBounce has a finger pull a vertical scroll container's content past
+// its ends, which spring back, even when the content fits it, as UIKit's
+// alwaysBounceVertical: a list the user expects to move under the finger
+// does, however short. Only where the system's scroll views bounce or
+// stretch (iOS and Android); elsewhere it does nothing.
+func (e *node) AlwaysBounce() *node {
+	e.alwaysBounce = true
 	return e
 }
 
