@@ -4,6 +4,7 @@ package darwin
 
 import (
 	"runtime"
+	"strings"
 
 	"github.com/ebitengine/purego/objc"
 )
@@ -14,19 +15,50 @@ import (
 // the corners of a display that has rounded ones, as a window comes close
 // to them. Cutting the content to a radius, as a frameless window is cut,
 // or setting the window's radius, would keep it fixed there. So the
-// window's class gives AppKit a subclass of the theme frame it would use
-// (frameViewClassForStyleMask:), which answers the window's radius where
+// window's class, a subclass of MyGo's own made for windows given a radius
+// (cornerWindowClass), gives AppKit a subclass of the theme frame it would
+// use (frameViewClassForStyleMask:), which answers the window's radius where
 // AppKit asks for the corners (_getCachedWindowCornerRadii), passed through
 // AppKit's own adjustment for the display (_adjustedCornerRadii:), and its
 // default radius (_getCachedDefaultWindowCornerRadius). After the approach
 // of UnevenRoundedWindow (https://github.com/mrkai77/UnevenRoundedWindow,
 // MIT). A frame AppKit does not ask so, as a borderless window's, is used
 // as it is.
+//
+// The methods it overrides are AppKit's private ones, so only an app that
+// gives a titled window a radius defines these classes, when it creates
+// the first such window: the windows of any other app keep AppKit's
+// classes and methods (see WindowOptions.CornerRadius on the Mac App
+// Store). The methods' names are in every app's executable all the same.
 
 const (
 	selCornerRadii  = "_getCachedWindowCornerRadii"
 	selCornerRadius = "_getCachedDefaultWindowCornerRadius"
 )
+
+// cornerWindows are the window classes made for windows of a radius of
+// their own, by the class of MyGo's they subclass ("MyGoWindow",
+// "MyGoPanel"). Main thread only.
+var cornerWindows = map[string]string{}
+
+// cornerWindowClass is the subclass of the window class cls ("MyGoWindow",
+// "MyGoPanel") whose windows draw corners of their own radius, defined the
+// first time a window asks for it. Its frameViewClassForStyleMask: is a
+// callback of its own, made once for the class and never freed.
+func cornerWindowClass(cls string) string {
+	if c, ok := cornerWindows[cls]; ok {
+		return c
+	}
+	base := "NSWindow"
+	if cls == "MyGoPanel" {
+		base = "NSPanel"
+	}
+	name := "MyGoCorners" + strings.TrimPrefix(cls, "MyGo")
+	classDef(name, cls, nil, nil)
+	class(name).Class().AddMethod(sel("frameViewClassForStyleMask:"), objc.NewIMP(frameViewClassFor(base)), "#24@0:8Q16")
+	cornerWindows[cls] = name
+	return name
+}
 
 // cornerFrames are the theme frame classes made for windows of a radius of
 // their own, by the frame class AppKit would use, which they subclass; a

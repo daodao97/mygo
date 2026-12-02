@@ -19,11 +19,12 @@ import type {
   Direction,
   LocaleChange,
   Runtime,
+  Source as SourceType,
   ThemePreferences,
   WindowControls,
 } from "./types";
 
-export type { CallOptions, Direction, LocaleChange, Platform, Runtime, ThemePreferences, WindowControls } from "./types";
+export type { CallOptions, Direction, LocaleChange, Platform, Runtime, ThemePreferences, WindowBounds, WindowControls } from "./types";
 
 declare global {
   interface Window {
@@ -128,6 +129,33 @@ export type Channel<T = unknown> = ChannelType<T>;
 export const Channel = function <T>(onmessage?: (value: T) => void): Channel<T> {
   return runtime().channel<T>(onmessage);
 } as unknown as new <T = unknown>(onmessage?: (value: T) => void) => Channel<T>;
+
+/**
+ * A stream of values to a Go method that takes a `*mygo.Source[T]`.
+ * Create one, pass it to the call in place of that parameter, then send
+ * values and close when done:
+ *
+ * ```ts
+ * const data = new Source<string>(); // a Go []byte crosses as base64
+ * const done = Files.save("report.bin", data);
+ * for (const chunk of chunks) await data.send(btoa(chunk));
+ * data.close();
+ * await done;
+ * ```
+ *
+ * Values cross as JSON, so a `[]byte` method parameter takes base64
+ * strings, as everywhere in the JSON API.
+ *
+ * The method receives the values in order; its result arrives after the
+ * source is closed. `send` waits while the method is behind, and rejects
+ * once the method returned. A source serves one call.
+ */
+export type Source<T = unknown> = SourceType<T>;
+
+/** Creates a {@link Source}. */
+export const Source = function <T>(): Source<T> {
+  return runtime().source<T>();
+} as unknown as new <T = unknown>() => Source<T>;
 
 /** Subscribes to a Go event by name. Returns a function that unsubscribes. */
 export function on<T = unknown>(name: string, listener: (payload: T) => void): () => void {
@@ -336,7 +364,18 @@ export const currentWindow: WindowControls = {
   unmaximize: async () => runtime().window.unmaximize(),
   toggleMaximize: async () => runtime().window.toggleMaximize(),
   isMaximized: async () => runtime().window.isMaximized(),
+  isMinimized: async () => runtime().window.isMinimized(),
   toggleFullScreen: async () => runtime().window.toggleFullScreen(),
+  setFullScreen: async (on) => runtime().window.setFullScreen(on),
+  isFullScreen: async () => runtime().window.isFullScreen(),
   close: async () => runtime().window.close(),
   setTitle: async (title) => runtime().window.setTitle(title),
+  focus: async () => runtime().window.focus(),
+  isFocused: async () => runtime().window.isFocused(),
+  setSize: async (width, height) => runtime().window.setSize(width, height),
+  setPosition: async (x, y) => runtime().window.setPosition(x, y),
+  center: async () => runtime().window.center(),
+  setAlwaysOnTop: async (on) => runtime().window.setAlwaysOnTop(on),
+  isAlwaysOnTop: async () => runtime().window.isAlwaysOnTop(),
+  getBounds: async () => runtime().window.getBounds(),
 };

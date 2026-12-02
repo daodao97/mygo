@@ -94,21 +94,12 @@ func (c *context) FocusTakesText() bool { return c.rt.focusTakesText() }
 // focusTakesText is FocusTakesText.
 func (rt *engine) focusTakesText() bool {
 	s := rt.states[rt.focused]
-	if s == nil || !rt.windowFocus() {
+	if s == nil || s.flags&flagDisabled != 0 || !rt.windowFocus() {
 		return false
 	}
 	// As updateTextInput has the window take text.
 	if s.textClient != nil {
-		return s.flags&flagDisabled == 0 && (s.editor == nil || !s.editor.readOnly)
+		return s.editor == nil || !s.editor.readOnly
 	}
 	return s.editor == nil && s.input != nil && s.takesText
-}
-
-// focusTakesTextItself reports whether the element with the keyboard focus
-// takes text itself, as a terminal does (HandleInput and TextCaret): the
-// input method types a key that types text for it, so the key is no
-// handler's, whatever the element reports as it keeps it for that text.
-func (rt *engine) focusTakesTextItself() bool {
-	s := rt.states[rt.focused]
-	return s != nil && s.editor == nil && s.input != nil && s.takesText && rt.windowFocus() && s.flags&flagDisabled == 0
 }

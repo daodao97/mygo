@@ -44,6 +44,46 @@ func TestContentWindowTextInputKeys(t *testing.T) {
 	}
 }
 
+// An element taking text itself (HandleInput and TextCaret), as a
+// terminal, takes every key down to wait for its text, and the input
+// method still brings the text of those that type (#2569). Option+F's ƒ
+// comes too, which the element drops itself for a key it acted on.
+func TestContentWindowTextViewKeys(t *testing.T) {
+	var frames atomic.Int32
+	var keys []ui.Key
+	var texts []string
+	w := newWindow(t, mygo.WindowOptions{Title: "Text view", Width: 400, Height: 120, Content: ui.View(func(c *ui.Context) {
+		ui.Box(c).Focusable().AutoFocus().Size(300, 80).HandleInput(func(ev ui.InputEvent) bool {
+			switch ev.Kind {
+			case ui.InputKeyDown:
+				keys = append(keys, ev.PhysicalKey)
+				return true
+			case ui.InputText:
+				texts = append(texts, ev.Text)
+				return true
+			}
+			return false
+		}).TextCaret(ui.Rect{W: 1, H: 16})
+		frames.Add(1)
+	})})
+	eventually(t, "a frame", func() bool { return frames.Load() > 0 })
+	const option = 1 << 19
+	if !pressKey(w, 38, "j") { // kVK_ANSI_J
+		t.Skip("key automation unavailable")
+	}
+	pressKeyFlags(w, 3, "ƒ", option) // kVK_ANSI_F
+	pressKey(w, 40, "k")             // kVK_ANSI_K
+	var got string
+	var n int
+	eventually(t, "the keys", func() bool {
+		mygo.RunOnMain(func() { got, n = strings.Join(texts, ""), len(keys) })
+		return n == 3
+	})
+	if got != "jƒk" {
+		t.Fatalf("the texts are %q after %d keys, want %q", got, n, "jƒk")
+	}
+}
+
 // A key OnInput takes is not the input method's too: Option+Shift+F taken
 // as a shortcut types no Ï after it, and the keys after it still type.
 func TestContentWindowCodeEditorKeyTaken(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/bridge"
 	"github.com/egoist/mygo/internal/platform"
@@ -71,7 +72,12 @@ const preferencesScriptIndex = 1
 
 // pageScripts are the scripts a page of the window gets at document start:
 // the bridge, the preferences of the page and the preload script.
+// It binds the controls of a title bar the first time a window has a page
+// (bindTitleBarControls).
 func (w *Window) pageScripts() []platform.UserScript {
+	if !w.content {
+		bindTitleBarControls()
+	}
 	scripts := []platform.UserScript{{Source: w.bridgeScript()}, {Source: preferencesScript()}}
 	if w.preload != "" {
 		scripts = append(scripts, platform.UserScript{Source: w.preload, AllFrames: w.preloadAllFrames})
@@ -172,8 +178,9 @@ const (
 )
 
 // evalCanceled, a hook of tests, runs after eval delivered the
-// cancellation of its context.
-var evalCanceled func()
+// cancellation of its context. Cancellations run on goroutines of their
+// own, which may outlive the test that set it, so it is atomic.
+var evalCanceled atomic.Pointer[func()]
 
 // eval returns the JSON result of code, which shares the memory of the
 // page's answer.
@@ -188,13 +195,10 @@ func (w *Window) eval(ctx context.Context, code string) (jsontext.Value, error) 
 	// The cancellation, the page and the window closing may all answer; the
 	// first one counts and the others must not block.
 	ch := make(chan result, 3)
-	// Snapshot the test hook with this invocation. A canceled context's
-	// callback can finish after the next test replaces the global hook.
-	canceled := evalCanceled
 	stop := context.AfterFunc(ctx, func() {
 		deliver(ch, result{err: ctx.Err()})
-		if canceled != nil {
-			canceled()
+		if f := evalCanceled.Load(); f != nil {
+			(*f)()
 		}
 	})
 	defer stop()
@@ -315,11 +319,29 @@ func (w *Window) handleMessage(msg string) {
 		go handleCall(w, w.pageContext(), msg, w.trusted)
 		return
 	}
+	// A source's value is the largest message a page sends: decode only
+	// what routes it, and let the call's goroutine decode the value. The
+	// bridge writes "t" first, so the prefix catches every value it sends;
+	// one written otherwise falls through and is dropped, which only the
+	// page's own bridge could do, and it never does.
+	if len(msg) > 16 && msg[:16] == `{"t":"src-push",` {
+		if hooks := sourceHooksPtr.Load(); hooks != nil {
+			var m struct {
+				C int64    `json:"c"`
+				K string   `json:"k"`
+				P rawValue `json:"p"`
+			}
+			if err := json.Unmarshal(stringBytes(msg), &m, decodeOptions); err == nil {
+				hooks.message(w, m.C, m.K, m.P, false)
+			}
+		}
+		return
+	}
 	var m struct {
 		T  string  `json:"t"`
 		X  float64 `json:"x"` // drop
 		Y  float64 `json:"y"`
-		C  int64   `json:"c"` // channels
+		C  int64   `json:"c"` // channels and sources
 		K  string  `json:"k"`
 		ID int64   `json:"id"` // the call of a cancel
 		N  int64   `json:"n"`
@@ -396,6 +418,10 @@ func (w *Window) handleMessage(msg string) {
 		}
 	case "chan-close":
 		w.pageClosedChannel(m.C, m.K)
+	case "src-end":
+		if hooks := sourceHooksPtr.Load(); hooks != nil {
+			hooks.message(w, m.C, m.K, nil, true)
+		}
 	}
 }
 

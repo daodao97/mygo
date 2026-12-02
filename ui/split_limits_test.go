@@ -404,7 +404,7 @@ func TestSplitLimitsAllocs(t *testing.T) {
 			e.Fill()
 		}, 800, 200)
 		tt.Frame()
-		return testing.AllocsPerRun(50, tt.Frame)
+		return allocsPerRun(t, 50, tt.Frame)
 	}
 	without, with := frame(nil), frame(&SplitLimits{FirstMin: 200, FirstMax: 400, SecondMin: 100, SecondMax: 500})
 	if with > without {

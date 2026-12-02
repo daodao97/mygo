@@ -50,7 +50,7 @@ app.list.Reorder = func(rows []int, to int) {
 
 见[列表](list.md#重新排序)和[网格视图](grid-view.md)。
 
-列表的行也可以拖出列表，如同把文件拖进文件夹：使用 `ListState.DragRows` 时，它们拖动的是应用的一个值，可由任意位置的 `ui.Drop` 接受。见[列表](list.md#把行拖出去)。
+列表的行也可以拖出列表，如同把文件拖进文件夹：使用 `ListState.DragRows` 时，它们拖动的是应用的一个值，可由任意位置的 `ui.Drop` 接受；设置 `ListState.DragLabel` 后，跟随指针的是说明它们的标签，而不是副本。见[列表](list.md#把行拖出去)。
 
 从其他应用拖来的文件是[拖放的文件](input.md#拖入的文件)。
 

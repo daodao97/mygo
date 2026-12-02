@@ -48,7 +48,7 @@ import (
 // z-index, and overlays keep the order they open in; an element inside a
 // text (inline) paints with its text.
 func (e *node) ZIndex(z int) *node {
-	e.zIndex = int32(max(math.MinInt32, min(z, math.MaxInt32)))
+	e.zIndex, e.zIndexSet = int32(max(math.MinInt32, min(z, math.MaxInt32))), z != 0
 	if z != 0 {
 		if zByZ.Load() == nil {
 			zByZ.Store(&zOrdering{(*Painter).paintByZ, (*engine).commitByZ})

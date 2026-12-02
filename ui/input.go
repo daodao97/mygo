@@ -96,7 +96,9 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 	case platform.SurfaceFrame:
 		rt.surfaceFrame()
 	case platform.SurfaceResize:
-		rt.requestFrame()
+		// A native layout can resize the surface while a frame is building.
+		// The replacement frame must survive requestFrame's inFrame guard.
+		rt.changed()
 	case platform.SurfaceShown:
 		// A video goes on from where it stood out of sight.
 		rt.shown = rt.now()
@@ -1228,14 +1230,11 @@ func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, code KeyCod
 	}
 	if h := rt.focusHandler(); h != nil && !rt.claimed(k) && rt.deliver(h, InputEvent{Kind: InputKeyDown, Key: key, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat}) {
 		rt.blinkStart = rt.now()
-		// An element that takes text itself, as a terminal (TextCaret), gets
-		// the text of a key that types one from the input method, which the
-		// element keeps the key for: the key is no handler's, so macOS still
-		// types it. The text of a key the element acted on, as its OnKey, it
-		// drops as it comes.
-		if !(typesText(k) && rt.focusTakesTextItself()) {
-			rt.keyHandled = true
-		}
+		// An element taking text itself (TextCaret), as a terminal, takes
+		// the keys that type to wait for their text, which the input
+		// method brings after them as InputText: kept to type, as a text
+		// input keeps them. It drops the text of one it acted on itself.
+		rt.keyHandled = !(typesText(k) && h.editor == nil && h.takesText)
 		return true
 	}
 	if s := rt.states[rt.focused]; s != nil && s.editor != nil && s.editor.onTextKey != nil && s.flags&flagEditable != 0 &&
@@ -1732,7 +1731,7 @@ func (rt *engine) updateTextInput() {
 			r := transformRect(s.world, Rect{X: s.x, Y: s.y, W: 1, H: s.h})
 			t.Caret = rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)})
 		}
-	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && rt.windowFocus() {
+	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && s.flags&flagDisabled == 0 && rt.windowFocus() {
 		// An element taking text itself: no text around the caret.
 		t.Active, t.NoInputMethod = true, s.noIME
 		r := transformRect(s.world, Rect{s.x + s.caret.X, s.y + s.caret.Y, s.caret.W, s.caret.H})
@@ -2001,8 +2000,10 @@ func (e *node) Focused() bool {
 	if e.hasState() && e.c.rt.insp.isForced(e.id, forceFocus|forceFocusVisible) {
 		return true
 	}
-	if e != nil && e.focusTo != nil {
-		return e.focusTo.Focused()
+	if e != nil {
+		if f := e.resolve(e.focusTo); f != nil {
+			return f.Focused()
+		}
 	}
 	return e.hasState() && e.c.rt.focused == e.id && e.c.rt.windowFocus()
 }
@@ -2024,7 +2025,7 @@ func (e *node) FocusWithin() bool {
 	}
 	rt := e.c.rt
 	rt.withinRead = true
-	if rt.insp.isForced(e.id, forceFocusWithin) {
+	if rt.insp.isForced(e.id, forceFocusWithin) || e.Focused() {
 		return true
 	}
 	for s := rt.states[rt.focused]; s != nil; s = rt.states[s.parent] {
@@ -2078,9 +2079,11 @@ type FocusOptions struct {
 // control focuses it where the user scrolled it, as on the web, and so does
 // the focus a page or a transition gives back.
 func (e *node) focus(reveal bool) {
-	if e != nil && e.focusTo != nil {
-		e.focusTo.focus(reveal)
-		return
+	if e != nil {
+		if f := e.resolve(e.focusTo); f != nil {
+			f.focus(reveal)
+			return
+		}
 	}
 	if !e.hasState() {
 		return

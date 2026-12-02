@@ -457,6 +457,15 @@ w, err := mygo.WatchFiles(ctx, dir, mygo.FileWatchOptions{
 
 只要文件内容重要，就绝不要用它：跟踪文稿、同步，或任何需要根据它无法得知的路径去操作的场景。使用它时，只会针对目录调用 `Ignore`（即使变化来自它本会忽略的文件，也仍然会提示该文件所在的目录），`MaxEntries` 统计的是纳入监视的目录数。在 macOS 和 Windows 上，递归的仅提示监视只纳入自己的目录，由系统整体监视该目录；在 Linux 上它纳入每个目录，读取其中条目的类型而不 stat 它们。符号链接仍然不会被跟随，目录之外的内容不会被监视；被监视的目录若消失，仍会以一个针对 `.` 的 `FileRemove` 结束监视。
 
+系统无法告诉监视哪些内容变了时，监视可以自己查看。`PollInterval` 让监视在系统没有文件监视功能的地方（浏览器、其他架构上的 Linux）轮询，而不是以 `errors.ErrUnsupported` 失败；`Poll` 让它在任何情况下都轮询，用于网络共享上的目录，系统不会报告其他机器在那里做的修改。轮询每隔 `PollInterval`（使用 `Poll` 时默认一秒）列出并 stat 监视覆盖的内容，报告的事件与系统通知的监视相同。`HintsOnly` 监视不轮询：没有可比较的内容，它只能提示一切都变了。
+
+```go
+w, err := mygo.WatchFiles(ctx, dir, mygo.FileWatchOptions{
+	Recursive:    true,
+	PollInterval: 2 * time.Second, // where the system cannot watch
+})
+```
+
 ## 全局快捷键
 
 全局快捷键在应用位于后台时工作，例如把它带到前台：

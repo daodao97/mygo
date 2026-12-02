@@ -1718,9 +1718,9 @@ func TestRichTextPasteForgetsColumn(t *testing.T) {
 	}
 }
 
-// NoMarker leaves the markers it names unpainted, the task's box here,
+// HideMarker leaves the markers it names unpainted, the task's box here,
 // and paints the others: the bullet's. It is asked about lists alone.
-func TestNoMarker(t *testing.T) {
+func TestHideMarker(t *testing.T) {
 	doc := NewDocument(TextOf(
 		Paragraph{Style: ParagraphStyle{List: Tasks}, Runs: []Run{{Text: "a"}}},
 		Paragraph{Style: ParagraphStyle{List: Bullets}, Runs: []Run{{Text: "b"}}},
@@ -1731,7 +1731,7 @@ func TestNoMarker(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		opts := EditorOptions{}
 		if noBox {
-			opts.NoMarker = func(p int, style ParagraphStyle) bool {
+			opts.HideMarker = func(p int, style ParagraphStyle) bool {
 				asked = append(asked, p)
 				return style.List == Tasks
 			}
@@ -1767,6 +1767,6 @@ func TestNoMarker(t *testing.T) {
 		t.Fatal("the bullet is not painted as it was")
 	}
 	if !slices.Contains(asked, 0) || !slices.Contains(asked, 1) || slices.Contains(asked, 2) {
-		t.Fatalf("NoMarker asked about %v", asked)
+		t.Fatalf("HideMarker asked about %v", asked)
 	}
 }

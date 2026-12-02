@@ -13,8 +13,8 @@ import (
 // lists and task lists, quotations, blocks of code, bold, italic,
 // strikethrough, code, links, images, and the HTML tags of these marks
 // and of underlines, <u>. A list item's paragraphs after its first are
-// indented under it; a table's rows are paragraphs of their cells apart
-// by tabs, the header's bold. Math, which the editor does not show, stays
+// indented under it; a table's rows are rows (ParagraphStyle.Row), their
+// cells apart by tabs. Math, which the editor does not show, stays
 // as written: \[ is an escaped bracket, as everywhere but in math.
 func ParseMarkdown(s string) Text {
 	// Invalid UTF-8 becomes U+FFFD: the halves of a broken sequence,
@@ -237,21 +237,34 @@ func (m *mdReader) block(i int, st ParagraphStyle, depth int) {
 			m.item(it, ist, depth+1)
 		}
 	case parser.Table:
+		// A row a paragraph, its cells apart by tabs, as many as the
+		// header has: GitHub's tables pad short rows and drop what's past.
+		cols := columnsOf(b.Align)
+		cell := func(s string, a Attributes) { m.b.add(cellText(s), a) }
 		for row := range m.d.Children(i) {
-			m.b.start(st)
-			var a Attributes
+			rs := st
+			rs.Heading, rs.Row, rs.Columns = 0, BodyRow, cols
 			if m.d.Block(row).Header {
-				a.Weight = 700
+				rs.Row = HeaderRow
 			}
-			first := true
-			for cell := range m.d.Children(row) {
-				if !first {
-					m.b.add("\t", a)
+			m.b.start(rs)
+			k := 0
+			for c := range m.d.Children(row) {
+				if k >= len(cols) {
+					break
 				}
-				first = false
+				if k > 0 {
+					m.b.add(string(CellSeparator), Attributes{})
+				}
+				k++
 				m.html = [4]int{}
-				in := m.d.Inlines(cell)
-				m.inlines(in, 0, len(in), a, m.b.add)
+				in := m.d.Inlines(c)
+				m.inlines(in, 0, len(in), Attributes{}, cell)
+			}
+			for ; k < len(cols); k++ {
+				if k > 0 {
+					m.b.add(string(CellSeparator), Attributes{})
+				}
 			}
 		}
 	case parser.FootnoteDefinition:

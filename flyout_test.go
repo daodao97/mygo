@@ -64,6 +64,22 @@ func TestFlyoutGlass(t *testing.T) {
 	}
 }
 
+// TestFlyoutBackgroundColor checks that a flyout's BackgroundColor reaches
+// its window and follows the theme, and makes it opaque.
+func TestFlyoutBackgroundColor(t *testing.T) {
+	parent, _ := testWindow(t, WindowOptions{})
+	light, dark := platform.Color{R: 0xf6, G: 0xf7, B: 0xf9, A: 255}, platform.Color{R: 0x0f, G: 0x11, B: 0x15, A: 255}
+	_, fw := testFlyout(t, FlyoutOptions{Parent: parent, BackgroundColor: "light-dark(#f6f7f9, #0f1115)", Content: ui.View(func(c *ui.Context) {})})
+	if o := fw.Opts; o.Transparent || o.BackgroundColor == nil || *o.BackgroundColor != light {
+		t.Errorf("background options %+v, want opaque %v", o, light)
+	}
+	Theme.SetSource(ThemeDark)
+	defer Theme.SetSource(ThemeSystem)
+	if fw.Background != dark {
+		t.Errorf("dark background %v, want %v", fw.Background, dark)
+	}
+}
+
 func TestFlyoutPlacement(t *testing.T) {
 	parent, pw := testWindow(t, WindowOptions{X: 100, Y: 100, Width: 400, Height: 300})
 	anchor := Rectangle{X: 10, Y: 20, Width: 80, Height: 24}
@@ -123,6 +139,7 @@ func TestFlyoutValidation(t *testing.T) {
 	parent, _ := testWindow(t, WindowOptions{})
 	expectPanic("no parent", func() { NewFlyout(FlyoutOptions{}) })
 	expectPanic("unknown placement", func() { NewFlyout(FlyoutOptions{Parent: parent, Placement: "below"}) })
+	expectPanic("invalid background", func() { NewFlyout(FlyoutOptions{Parent: parent, BackgroundColor: "nope"}) })
 }
 
 // TestFlyoutEscape closes a flyout on an Escape its page did not handle,

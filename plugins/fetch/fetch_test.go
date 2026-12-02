@@ -120,6 +120,32 @@ func TestFetch(t *testing.T) {
 	}
 }
 
+func TestFetchAllowRedirect(t *testing.T) {
+	var deniedHits int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/start", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/middle", http.StatusFound)
+	})
+	mux.HandleFunc("/middle", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/denied", http.StatusFound)
+	})
+	mux.HandleFunc("/denied", func(w http.ResponseWriter, r *http.Request) { deniedHits++ })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	s := New(Options{Client: srv.Client(), Allow: func(r *http.Request) bool {
+		return r.URL.Path != "/denied"
+	}}).Service.(*service)
+
+	parts, err := run(t, s, request{URL: srv.URL + "/start", Method: "GET"})
+	if err == nil || !strings.Contains(err.Error(), "does not allow") || len(parts) != 0 || deniedHits != 0 {
+		t.Errorf("follow denied redirect: parts=%v, err=%v, denied hits=%d", parts, err, deniedHits)
+	}
+	parts, err = run(t, s, request{URL: srv.URL + "/middle", Method: "GET", Redirect: "manual"})
+	if err != nil || len(parts) == 0 || parts[0].Status != http.StatusFound || deniedHits != 0 {
+		t.Errorf("manual redirect: parts=%v, err=%v, denied hits=%d", parts, err, deniedHits)
+	}
+}
+
 func TestFetchEmptyBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)

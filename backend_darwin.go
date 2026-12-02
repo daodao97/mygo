@@ -15,6 +15,10 @@ func linkNotificationImages() { darwin.LinkNotificationImages() }
 
 func linkContentRules() { darwin.LinkContentRules() }
 
+func linkDownloadControls(progress platform.DownloadProgress) func(platform.Page, string, string, platform.DownloadAction) error {
+	return darwin.LinkDownloadControls(progress)
+}
+
 func linkNowPlaying() { darwin.LinkNowPlaying() }
 
 func linkMenuIcons() { darwin.LinkMenuIcons() }

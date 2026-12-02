@@ -284,6 +284,7 @@ const (
 	wmMenuChar          = 0x0120
 	wmEnterMenuLoop     = 0x0211
 	wmExitMenuLoop      = 0x0212
+	wmSizing            = 0x0214
 	wmLButtonUp         = 0x0202
 	wmRButtonUp         = 0x0205
 	wmContextMenu       = 0x007B
@@ -444,7 +445,8 @@ const (
 
 	dwmColorNone = 0xFFFFFFFE // DWMWA_COLOR_NONE: no color, not the accent
 
-	dwmwcpRound = 2 // DWM_WINDOW_CORNER_PREFERENCE
+	dwmwcpDefault = 0 // DWM_WINDOW_CORNER_PREFERENCE
+	dwmwcpRound   = 2
 
 	lwaAlpha = 0x2
 	ulwAlpha = 0x2

@@ -391,7 +391,9 @@ func (s *surface) Native() platform.SurfaceNative {
 
 // ShowsMaterial reports whether the window has a material, whose effect
 // view, behind the surface, shows where its frames are transparent.
-func (s *surface) ShowsMaterial() bool { return s.w.effect != 0 || s.w.popover != 0 }
+func (s *surface) ShowsMaterial() bool {
+	return s.w.effect != 0 || s.w.popover != 0 && s.w.popoverBackground == 0
+}
 
 func (s *surface) scale() float64 {
 	if f := msgFloat(s.w.win, sel("backingScaleFactor")); f > 0 {
@@ -1373,8 +1375,9 @@ func registerSurfaceClass() {
 			}
 		}),
 		method("setFrameSize:", func(self id, cmd objc.SEL, size NSSize) {
+			previous := msgRect(self, sel("bounds")).Size
 			sendSuperSize(self, "MyGoSurfaceView", cmd, size)
-			if s := b().surfaceOf(self); s != nil {
+			if s := b().surfaceOf(self); s != nil && previous != size {
 				s.resized = true
 				s.send(platform.SurfaceEvent{Kind: platform.SurfaceResize})
 				send(self, "setNeedsDisplay:", 1)

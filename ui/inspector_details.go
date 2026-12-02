@@ -237,8 +237,8 @@ func ownStyles(rt *engine, e *node) []inspDecl {
 		add("scrollbar-insets", v)
 	}
 	source := e
-	if e.barsFrom != nil {
-		source = e.barsFrom
+	if bars := e.resolve(e.barsFrom); bars != nil {
+		source = bars
 	}
 	if source.hiddenScrollbars&hideAllScrollbars != 0 || source.hiddenScrollbars&(flagScrollX|flagScrollY) == flagScrollX|flagScrollY {
 		add("scrollbar-width", "none")

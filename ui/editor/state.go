@@ -25,10 +25,12 @@ type State struct {
 	// 1.5 when 0.
 	LineHeight float32
 	// TabSize is how many columns a tab and a level of indentation take:
-	// the language's, else 4, when 0.
+	// the language's, else 4, when 0 — with IndentDetect, the step the
+	// text's own lines take, when they take it with spaces.
 	TabSize int
 	// Indent says whether indenting inserts tabs or spaces: as the
-	// language's files usually do (Go's tabs) by default.
+	// language's files usually do (Go's tabs) by default, or as the text
+	// itself is indented, with IndentDetect.
 	Indent IndentStyle
 	// SoftWrap wraps lines at the editor's width, or at WrapColumn
 	// columns when narrower.
@@ -37,6 +39,11 @@ type State struct {
 	// LineNumbers shows the numbers of lines in the gutter, absolute by
 	// default.
 	LineNumbers LineNumbers
+	// GutterDigits is the minimum number of digits reserved for line
+	// numbers, as Monaco's lineNumbersMinChars: 0 is the default of three,
+	// and 1 or 2 make a narrower gutter. The gutter still grows when line
+	// numbers need more digits.
+	GutterDigits int
 	// ReadOnly makes the text selectable and copyable, not editable.
 	ReadOnly bool
 	// Whitespace says where spaces and tabs show as dots and arrows:
@@ -62,9 +69,9 @@ type State struct {
 	NoFolding bool
 	// NoActiveLine stops highlighting the lines with a caret.
 	NoActiveLine bool
-	// CursorShape is the shape of the carets: bars by default, or blocks
-	// over the character after them, as Vim's normal mode has, or
-	// underlines, as its pending operators do.
+	// CursorShape is the shape of the carets: bars by default, blocks
+	// over the character after them, as Vim's normal mode has,
+	// underlines, as its pending operators do, or none to hide them.
 	CursorShape CursorShape
 	// FitContent makes the editor as high as its lines, to show in a
 	// scroll view or a list, rather than scrolling them itself. The
@@ -186,6 +193,12 @@ const (
 	IndentAuto IndentStyle = iota
 	IndentSpaces
 	IndentTabs
+	// IndentDetect indents as the text's own lines do, as DetectIndent
+	// reads them, and as the language's files do when none of them is
+	// indented, or when the language writes its files with tabs and the
+	// text only leans to spaces. The text is read when the buffer is set,
+	// not on every edit.
+	IndentDetect
 )
 
 // LineNumbers is how the gutter numbers lines.
@@ -224,6 +237,9 @@ const (
 	CursorBlock
 	// CursorUnderline underlines the character after the caret.
 	CursorUnderline
+	// CursorNone hides the carets without arming the blink timer, as
+	// when the app draws its own carets over the editor.
+	CursorNone
 )
 
 // GutterMark marks a line in the gutter.
@@ -267,7 +283,7 @@ func (st *State) options() options {
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: 3,
+		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits),
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}
@@ -644,4 +660,13 @@ func (st *State) ensure() {
 		ed.init(st.Buffer, st.options(), ui.LightTheme())
 	}
 	ed.sync()
+}
+
+// gutterDigits is the gutter's digits for State.GutterDigits: three when it
+// is not set.
+func gutterDigits(n int) int {
+	if n < 1 {
+		return 3
+	}
+	return n
 }

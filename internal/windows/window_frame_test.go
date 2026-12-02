@@ -103,3 +103,37 @@ func TestTransparentWebWindowSuppressesNativeFramePainting(t *testing.T) {
 		})
 	}
 }
+
+// TestFramelessWindowDrawingAll checks which windows are popups, without
+// the caption Windows gives overlapped windows and the size it keeps for
+// it, and which panels keep Windows 11's rounded corners.
+func TestFramelessWindowDrawingAll(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		opts   platform.WindowOptions
+		popup  bool
+		rounds bool
+	}{
+		{name: "frameless, shadowless, fixed", opts: platform.WindowOptions{Frameless: true}, popup: true},
+		{name: "panel drawing all", opts: platform.WindowOptions{Frameless: true, Panel: true}, popup: true},
+		{name: "panel with a shadow", opts: platform.WindowOptions{Frameless: true, Panel: true, HasShadow: true}, rounds: true},
+		{name: "resizable panel", opts: platform.WindowOptions{Frameless: true, Panel: true, Resizable: true}, rounds: true},
+		{name: "framed panel", opts: platform.WindowOptions{Panel: true}, rounds: true},
+		{name: "frameless with a shadow", opts: platform.WindowOptions{Frameless: true, HasShadow: true}},
+		{name: "frameless, resizable", opts: platform.WindowOptions{Frameless: true, Resizable: true}},
+		{name: "rounded frameless", opts: platform.WindowOptions{Frameless: true, CornerRadius: 12}, rounds: true},
+		{name: "rounded panel", opts: platform.WindowOptions{Frameless: true, Panel: true, CornerRadius: 12}, rounds: true},
+		{name: "framed", opts: platform.WindowOptions{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := &window{opts: &test.opts, frameless: test.opts.Frameless, shadow: test.opts.HasShadow}
+			style, _ := w.styles()
+			if popup := style&wsPopup != 0; popup != test.popup || popup && style&wsCaption != 0 {
+				t.Errorf("style %#x: popup %v, want %v, without a caption", style, popup, test.popup)
+			}
+			if rounds := w.roundsCorners(test.opts.Resizable); rounds != test.rounds {
+				t.Errorf("rounds corners %v, want %v", rounds, test.rounds)
+			}
+		})
+	}
+}

@@ -1030,6 +1030,51 @@ func TestCodeEditorSharedBuffer(t *testing.T) {
 	}
 }
 
+func TestCodeEditorGutterDigits(t *testing.T) {
+	st := &State{Buffer: NewBuffer("")}
+	tt := ui.NewTester(func(c *ui.Context) {
+		View(c, st).Fill()
+	}, 600, 400)
+	textOrigin := func(lines int) float32 {
+		st.Buffer.Set(strings.Repeat("x\n", lines-1) + "x")
+		tt.Frame()
+		return st.ed.textX
+	}
+
+	before := textOrigin(999)
+	if after := textOrigin(1_000); after <= before {
+		t.Errorf("with the default gutter, text origin at 1,000 lines = %v, want greater than %v", after, before)
+	}
+
+	st.GutterDigits = 5
+	before = textOrigin(999)
+	for _, lines := range []int{1_000, 99_999} {
+		if after := textOrigin(lines); after != before {
+			t.Errorf("with five gutter digits, text origin at %d lines = %v, want %v", lines, after, before)
+		}
+	}
+	if after := textOrigin(100_000); after <= before {
+		t.Errorf("with five gutter digits, text origin at 100,000 lines = %v, want greater than %v", after, before)
+	}
+
+	// One and two digits make the gutter narrower than the default's three,
+	// one digit's narrower still, and it grows as the lines need more.
+	origin := func(digits, lines int) float32 {
+		st.GutterDigits = digits
+		return textOrigin(lines)
+	}
+	three, two, one := origin(0, 9), origin(2, 9), origin(1, 9)
+	if !(one < two && two < three) {
+		t.Errorf("text origin with 1, 2 and the default 3 digits at 9 lines = %v, %v, %v, want increasing", one, two, three)
+	}
+	if got := origin(3, 9); got != three {
+		t.Errorf("text origin with three gutter digits = %v, want the default's %v", got, three)
+	}
+	if got := origin(1, 10); got != two {
+		t.Errorf("with one gutter digit, text origin at 10 lines = %v, want two digits' %v", got, two)
+	}
+}
+
 // A double click selects the word under it and a triple click its line,
 // on a backend that does not count clicks.
 func TestCodeEditorMultiClick(t *testing.T) {

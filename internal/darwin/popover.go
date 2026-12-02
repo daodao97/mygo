@@ -65,11 +65,29 @@ func (b *Backend) closeHeldPopovers(win id) {
 func (w *window) createPopover(content NSRect) {
 	w.delegate = alloc("MyGoWindowDelegate")
 	w.createContent(content)
-	send(w.view, "setAutoresizingMask:", nsViewWidthHeightSizable)
-	w.popoverController = alloc("NSViewController")
-	send(w.popoverController, "setView:", uintptr(w.view))
 	w.popover = w.b.takePopover()
+	view := w.view
+	if w.opts.BackgroundColor != nil {
+		// The content view's background reaches the window's bounds, and
+		// its safe area keeps the content out of the arrow, which takes
+		// the color too (hasFullSizeContent, macOS 14).
+		w.popoverBackground = msgInitRect(send(class("NSView"), "alloc"), sel("initWithFrame:"), NSRect{Size: content.Size})
+		send(w.popoverBackground, "setWantsLayer:", 1)
+		send(w.popoverBackground, "setAutoresizingMask:", nsViewWidthHeightSizable)
+		w.setPopoverBackground(*w.opts.BackgroundColor)
+		send(w.popoverBackground, "addSubview:", uintptr(w.view))
+		constrainToSafeArea(w.view, w.popoverBackground)
+		view = w.popoverBackground
+	} else {
+		send(w.view, "setAutoresizingMask:", nsViewWidthHeightSizable)
+	}
+	w.popoverController = alloc("NSViewController")
+	send(w.popoverController, "setView:", uintptr(view))
 	send(w.popover, "setContentViewController:", uintptr(w.popoverController))
+	if respondsTo(w.popover, "setHasFullSizeContent:") {
+		// A reused popover must not keep the previous flyout's setting.
+		send(w.popover, "setHasFullSizeContent:", boolArg(w.popoverBackground != 0))
+	}
 	msgSetSize(w.popover, sel("setContentSize:"), content.Size)
 	behavior := uintptr(popoverBehaviorApplicationDefined)
 	if w.flyout.Focusable {
@@ -78,6 +96,49 @@ func (w *window) createPopover(content NSRect) {
 	send(w.popover, "setBehavior:", behavior)
 	send(w.popover, "setDelegate:", uintptr(w.delegate))
 	w.register()
+}
+
+// constrainToSafeArea pins view to the safe area of parent, whose layout
+// guide NSPopover keeps clear of the arrow when hasFullSizeContent is set.
+func constrainToSafeArea(view, parent id) {
+	send(view, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+	guide := send(parent, "safeAreaLayoutGuide")
+	for _, anchor := range []string{"topAnchor", "bottomAnchor", "leftAnchor", "rightAnchor"} {
+		c := send(send(view, anchor), "constraintEqualToAnchor:", uintptr(send(guide, anchor)))
+		send(c, "setActive:", boolArg(true))
+	}
+}
+
+func (w *window) setPopoverBackground(c platform.Color) {
+	send(send(w.popoverBackground, "layer"), "setBackgroundColor:", uintptr(send(nsColor(c), "CGColor")))
+}
+
+// fitPopoverContent sizes the popover's content, so that the area the
+// content keeps is the size asked for. The content view of a popover with
+// a background reaches the popover's bounds, and its safe area keeps the
+// content out of the arrow, which the content view reaches into: the
+// arrow's region is measured and added to the size asked for, as the
+// region is known only once the popover shows.
+func (w *window) fitPopoverContent(size platform.Size) {
+	want := NSSize{float64(size.Width), float64(size.Height)}
+	if w.popoverBackground != 0 {
+		// The popover's frame lays out the content view, which sets the
+		// safe area that keeps the content out of the arrow.
+		if w.win != 0 {
+			send(send(w.win, "contentView"), "layoutSubtreeIfNeeded")
+		}
+		send(w.popoverBackground, "layoutSubtreeIfNeeded")
+		cur := msgSize(w.popover, sel("contentSize"))
+		safe := msgRect(w.popoverBackground, sel("safeAreaRect")).Size
+		if safe.Width > 0 && safe.Height > 0 {
+			want.Width += cur.Width - safe.Width
+			want.Height += cur.Height - safe.Height
+		}
+	}
+	if want == msgSize(w.popover, sel("contentSize")) {
+		return
+	}
+	msgSetSize(w.popover, sel("setContentSize:"), want)
 }
 
 // popoverAnchor returns the view the popover shows from, the anchor in it
@@ -123,9 +184,12 @@ func (w *window) showPopover() {
 		// user did not activate, as AppKit's own status items' do.
 		send(w.b.app, "activateIgnoringOtherApps:", 1)
 	}
-	msgSetSize(w.popover, sel("setContentSize:"), NSSize{float64(w.flyoutSize.Width), float64(w.flyoutSize.Height)})
+	w.fitPopoverContent(w.flyoutSize)
 	msgRectIDUint(w.popover, sel("showRelativeToRect:ofView:preferredEdge:"), r, view, edge)
 	w.adoptPopoverWindow()
+	// The arrow's region is known now that the popover shows: the content
+	// keeps the size asked for.
+	w.fitPopoverContent(w.flyoutSize)
 	w.highlightTray(true)
 }
 
@@ -209,7 +273,7 @@ func (w *window) placePopover() {
 	if !sendBool(w.popover, "isShown") {
 		return
 	}
-	msgSetSize(w.popover, sel("setContentSize:"), NSSize{float64(w.flyoutSize.Width), float64(w.flyoutSize.Height)})
+	w.fitPopoverContent(w.flyoutSize)
 	if _, r, _ := w.popoverAnchor(); w.flyout.Tray == nil {
 		msgSetRect(w.popover, sel("setPositioningRect:"), r)
 	}
@@ -253,6 +317,13 @@ func (w *window) cleanupPopover() {
 	}
 	send(p, "setContentViewController:", 0)
 	release(w.popoverController)
+	w.popoverController = 0
+	if w.popoverBackground != 0 {
+		// The content leaves the background, which is released with it.
+		send(w.view, "removeFromSuperview")
+		release(w.popoverBackground)
+		w.popoverBackground = 0
+	}
 }
 
 // takePopover returns an NSPopover for a flyout to show in: one a closed
@@ -319,6 +390,8 @@ func popoverDelegateMethods() []objc.MethodDef {
 		// waited for it draws, unless its occlusion told so already.
 		method("popoverDidShow:", func(self id, _ objc.SEL, n id) {
 			if w := b().windowFor(self); w != nil {
+				// The arrow's region may be known only now.
+				w.fitPopoverContent(w.flyoutSize)
 				w.tellPopoverOcclusion()
 			}
 		}),

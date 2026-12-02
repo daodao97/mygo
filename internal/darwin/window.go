@@ -118,7 +118,10 @@ type window struct {
 	// a window was modal to it as it showed (holdPopover); popoverShown
 	// whether its surface was last told that some of it shows
 	// (tellPopoverOcclusion).
-	popover, popoverController  id
+	popover, popoverController id
+	// popoverBackground is the layer-backed view a BackgroundColor popover
+	// fills, under the content's safe area, so the arrow takes the color.
+	popoverBackground           id
 	popoverClosing, popoverHeld bool
 	popoverShown                bool
 	// ignoreMouse is SetIgnoreMouseEvents', and inputRegion
@@ -230,6 +233,11 @@ func (w *window) create() {
 		// the style it is created with.
 		cls = "MyGoPanel"
 		style |= styleNonactivatingPanel
+	}
+	if !o.Frameless && o.CornerRadius > 0 {
+		// AppKit draws a titled window's corners: a class of its own gives
+		// it a theme frame that draws them at the window's radius.
+		cls = cornerWindowClass(cls)
 	}
 	w.win = msgInitWindow(send(class(cls), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"),
 		content, style, nsBackingStoreBuffered, false)
@@ -716,6 +724,142 @@ func (w *window) stopObserving() {
 			send(w.web, "removeObserver:forKeyPath:", uintptr(w.delegate), uintptr(nsString(key)))
 		}
 	}
+	if k := keptDownloads; k != nil {
+		for download := range w.downloads {
+			k.forget(w, download)
+		}
+	}
+}
+
+// keptDownloads keeps the downloads the app may control, from when it
+// first controls one (LinkDownloadControls): it holds them, as they are
+// used outside WebKit's callbacks (cancel, progress), and watches the
+// progress of those the app asks it to, by KVO of their NSProgress. nil
+// before, so that apps that never control a download link none of it.
+var keptDownloads interface {
+	keep(w *window, download id)
+	progressed(w *window, download id)
+	forget(w *window, download id)
+}
+
+// downloadKeeper is keptDownloads: the downloads it holds, and those it
+// watches.
+type downloadKeeper struct{ held, watched map[id]bool }
+
+// downloadProgressKeys are the key paths of a WKDownload's NSProgress
+// whose changes report the download's progress.
+var downloadProgressKeys = [...]string{"progress.completedUnitCount", "progress.totalUnitCount"}
+
+func (k *downloadKeeper) keep(w *window, download id) {
+	send(download, "retain")
+	k.held[download] = true
+}
+
+func (k *downloadKeeper) watch(w *window, download id) {
+	if k.held[download] && !k.watched[download] {
+		k.watched[download] = true
+		for _, key := range downloadProgressKeys {
+			send(download, "addObserver:forKeyPath:options:context:", uintptr(w.delegate), uintptr(nsString(key)), 0, 0)
+		}
+	}
+}
+
+func (k *downloadKeeper) progressed(w *window, download id) {
+	if d, ok := w.downloads[download]; ok && k.watched[download] {
+		progress := send(download, "progress")
+		received := int64(send(progress, "completedUnitCount"))
+		total := int64(send(progress, "totalUnitCount"))
+		if total < 0 {
+			total = 0 // NSProgress counts -1 as unknown
+		}
+		downloadProgress(w.h, d[0], d[1], received, total)
+	}
+}
+
+// forget drops a download that ended, its progress observers and the
+// reference keep took. The reference goes to the pool, not straight back:
+// cancel: may call the delegate synchronously, and WebKit still uses the
+// download while it does.
+func (k *downloadKeeper) forget(w *window, download id) {
+	if k.watched[download] {
+		delete(k.watched, download)
+		for _, key := range downloadProgressKeys {
+			send(download, "removeObserver:forKeyPath:", uintptr(w.delegate), uintptr(nsString(key)))
+		}
+	}
+	if k.held[download] {
+		delete(k.held, download)
+		autorelease(download)
+	}
+}
+
+// downloadFor returns w's WKDownload of url saved at path, or 0 when none
+// is running.
+func downloadFor(w *window, url, path string) id {
+	for d, dp := range w.downloads {
+		if dp[0] == url && dp[1] == path {
+			return d
+		}
+	}
+	return 0
+}
+
+// downloadProgress reports the progress of watched downloads, which
+// LinkDownloadControls is given.
+var downloadProgress platform.DownloadProgress
+
+// LinkDownloadControls returns the download controls of a window's or a
+// web view's page (platform.DownloadAction), when the app first controls
+// a download: no method of the backend reaches them, so that apps that
+// never do link none of them.
+func LinkDownloadControls(progress platform.DownloadProgress) func(p platform.Page, url, path string, action platform.DownloadAction) error {
+	downloadProgress = progress
+	if keptDownloads == nil {
+		keptDownloads = &downloadKeeper{held: map[id]bool{}, watched: map[id]bool{}}
+	}
+	return func(p platform.Page, url, path string, action platform.DownloadAction) error {
+		w, ok := p.(*window)
+		if !ok {
+			return platform.ErrUnsupported
+		}
+		return controlDownload(w, url, path, action)
+	}
+}
+
+// controlDownload cancels or watches a download. Pausing a WKDownload
+// would be cancel: keeping its resume data, then -[WKWebView
+// resumeDownloadFromResumeData:completionHandler:] (macOS 11.3+), which
+// hands a new WKDownload to re-key, set the delegate of and observe
+// again. MyGo does not do that yet, so pausing and resuming are
+// unsupported.
+func controlDownload(w *window, url, path string, action platform.DownloadAction) error {
+	if action == platform.DownloadPause || action == platform.DownloadResume {
+		return platform.ErrUnsupported
+	}
+	d := downloadFor(w, url, path)
+	if d == 0 {
+		return platform.ErrNoDownload
+	}
+	if action == platform.DownloadWatch {
+		keptDownloads.(*downloadKeeper).watch(w, d)
+		return nil
+	}
+	// cancel: takes a handler for the resume data; nil discards it.
+	send(d, "cancel:", 0)
+	// WKDownload does not tell its delegate that a cancel ended it (CI's
+	// macOS runner: no didFailWithError after cancel:), so the end is
+	// reported here, on the next main-loop turn so the KVO notification
+	// this may run inside finishes first. A delegate callback that ends it
+	// sooner finds the entry gone, and this finds it gone too: neither
+	// reports twice.
+	theBackend.post(func() {
+		if downloadFor(w, url, path) == d {
+			delete(w.downloads, d)
+			keptDownloads.forget(w, d)
+			w.h.DownloadFinished(url, path, platform.ErrDownloadCanceled)
+		}
+	})
+	return nil
 }
 
 func nsColor(c platform.Color) id {
@@ -852,6 +996,12 @@ func (w *window) SetContentBounds(r platform.Rect) {
 }
 
 func (w *window) ContentBounds() platform.Rect {
+	if w.popoverBackground != 0 && w.win != 0 {
+		// The popover's content view reaches into the arrow's region: the
+		// content is the view in its safe area.
+		inWindow := msgConvertRectView(w.view, sel("convertRect:toView:"), NSRect{Size: msgRect(w.view, sel("bounds")).Size}, 0)
+		return rectFromMac(msgRectToRect(w.win, sel("convertRectToScreen:"), inWindow))
+	}
 	frame := msgRect(w.win, sel("frame"))
 	return rectFromMac(msgRectToRect(w.win, sel("contentRectForFrameRect:"), frame))
 }
@@ -869,6 +1019,16 @@ func (w *window) SetMaximumSize(s platform.Size) {
 		max.Height = float64(s.Height)
 	}
 	msgSetSize(w.win, sel("setMaxSize:"), max)
+}
+
+func (w *window) SetAspectRatio(ratio float64) {
+	if ratio > 0 {
+		msgSetSize(w.win, sel("setContentAspectRatio:"), NSSize{ratio, 1})
+		return
+	}
+	// AppKit derives resize increments from the aspect ratio; clearing it
+	// alone leaves them behind, as Electron's reset shows.
+	msgSetSize(w.win, sel("setResizeIncrements:"), NSSize{1, 1})
 }
 
 func (w *window) setStyle(bit uint, on bool) {
@@ -1153,8 +1313,30 @@ func (b *Backend) watchAnchorPresses() {
 }
 
 // flyoutAnchoredAt returns the focusable flyout that shows in a panel
-// whose anchor is under the press ev in its parent, or nil.
+// whose parent anchor or tray button is under the press ev, or nil.
 func (b *Backend) flyoutAnchoredAt(ev id) *window {
+	// A status item's window is not one of byNSWindow's application windows.
+	// Eat only primary presses so secondary clicks still open the tray menu.
+	if sendInt(ev, "type") == 1 {
+		for _, w := range b.byNSWindow {
+			if w.opts.Flyout == nil || w.popover != 0 || !w.flyout.Focusable || w.closed || !sendBool(w.win, "isVisible") {
+				continue
+			}
+			t, ok := w.flyout.Tray.(*tray)
+			if !ok || t == nil || t.button == 0 {
+				continue
+			}
+			win := send(t.button, "window")
+			if win == 0 || send(ev, "window") != win {
+				continue
+			}
+			p := msgPointFromView(t.button, sel("convertPoint:fromView:"), msgPoint(ev, sel("locationInWindow")), 0)
+			bounds := msgRect(t.button, sel("bounds"))
+			if p.X >= bounds.Origin.X && p.Y >= bounds.Origin.Y && p.X < bounds.Origin.X+bounds.Size.Width && p.Y < bounds.Origin.Y+bounds.Size.Height {
+				return w
+			}
+		}
+	}
 	p := b.byNSWindow[send(ev, "window")]
 	if p == nil || p.closed {
 		return nil
@@ -1349,6 +1531,9 @@ func (w *window) SetBackgroundColor(c platform.Color) {
 			w.systemBacking = false
 			release(w.backing)
 			w.backing = retain(nsColor(c))
+		case w.popoverBackground != 0:
+			// A BackgroundColor popover's arrow takes the color too.
+			w.setPopoverBackground(c)
 		case w.radius > 0:
 			// The window stays clear, its corners cut off (roundContent).
 			w.systemBacking = false
@@ -2383,13 +2568,6 @@ func registerWindowClasses() {
 		method("selectKeyViewFollowingView:", selectKeyView("MyGoWindow", false)),
 		method("selectKeyViewPrecedingView:", selectKeyView("MyGoWindow", true)),
 	})
-	// The theme frame of a titled window with corners of its own
-	// (corners.go).
-	frameClass := func(cls, base string) {
-		class(cls).Class().AddMethod(sel("frameViewClassForStyleMask:"), objc.NewIMP(frameViewClassFor(base)), "#24@0:8Q16")
-	}
-	frameClass("MyGoWindow", "NSWindow")
-
 	// A panel (WindowOptions.Panel) takes the keyboard, without
 	// activating the app, and is never the main window.
 	classDef("MyGoPanel", "NSPanel", nil, []objc.MethodDef{
@@ -2403,7 +2581,6 @@ func registerWindowClasses() {
 		method("selectKeyViewFollowingView:", selectKeyView("MyGoPanel", false)),
 		method("selectKeyViewPrecedingView:", selectKeyView("MyGoPanel", true)),
 	})
-	frameClass("MyGoPanel", "NSPanel")
 
 	// A flyout's panel becomes the key window only when it takes the
 	// keyboard, and never the main window: its parent stays it.
@@ -2635,6 +2812,10 @@ func registerWindowClasses() {
 				case "effectiveAppearance":
 					// AppKit lays the title bar out again after telling us.
 					b().post(w.layoutTrafficLights)
+				default:
+					if k := keptDownloads; k != nil {
+						k.progressed(w, object)
+					}
 				}
 			}),
 
@@ -2716,12 +2897,18 @@ func registerWindowClasses() {
 				}
 				os.Remove(path) // WebKit refuses to replace a file
 				w.downloads[download] = [2]string{url, path}
+				if k := keptDownloads; k != nil {
+					k.keep(w, download)
+				}
 				withPool(func() { callBlock(handler, uintptr(send(class("NSURL"), "fileURLWithPath:", uintptr(nsString(path))))) })
 			}),
 			method("downloadDidFinish:", func(self id, _ objc.SEL, download id) {
 				if w := b().windowFor(self); w != nil {
 					if d, ok := w.downloads[download]; ok {
 						delete(w.downloads, download)
+						if k := keptDownloads; k != nil {
+							k.forget(w, download)
+						}
 						w.h.DownloadFinished(d[0], d[1], nil)
 					}
 				}
@@ -2730,6 +2917,9 @@ func registerWindowClasses() {
 				if w := b().windowFor(self); w != nil {
 					if d, ok := w.downloads[download]; ok {
 						delete(w.downloads, download)
+						if k := keptDownloads; k != nil {
+							k.forget(w, download)
+						}
 						w.h.DownloadFinished(d[0], d[1], errors.New(goString(send(nserr, "localizedDescription"))))
 					}
 				}

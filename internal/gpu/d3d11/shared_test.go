@@ -111,6 +111,7 @@ func TestRemovedDeviceIsMadeAgain(t *testing.T) {
 	r1 := newRendererFor(t, s1)
 	r2 := newRendererFor(t, s2)
 	old := r1.dev
+	oldDevice, oldContext := old.device, old.ctx
 	defer func(f func(*sharedDevice) bool) { deviceRemoved = f }(deviceRemoved)
 	deviceRemoved = func(d *sharedDevice) bool { return d == old }
 
@@ -121,7 +122,7 @@ func TestRemovedDeviceIsMadeAgain(t *testing.T) {
 	r1.Release()
 	r1 = newRendererFor(t, s1)
 	defer r1.Release()
-	if r1.dev == old {
+	if r1.dev == old || r1.device == oldDevice || r1.ctx == oldContext {
 		t.Fatal("a renderer made after the device was removed draws on it")
 	}
 	if old.refs != 1 || old.device == 0 {
@@ -157,17 +158,17 @@ func TestRemovedDeviceIsMadeAgain(t *testing.T) {
 func TestDeviceOnWARPGivesWayToTheGPU(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	defer func(f func() (uintptr, uintptr, error)) { newDeviceOnGPU = f }(newDeviceOnGPU)
+	makeDevice, makeOnGPU := newDevice, newDeviceOnGPU
+	defer func() { newDevice, newDeviceOnGPU = makeDevice, makeOnGPU }()
+	newDevice = device.AcquireWARP
+	newDeviceOnGPU = func() (*device.Lease, error) { return nil, errors.New("no GPU") }
 	s := gputest.Scene()
 	r1 := newRendererFor(t, s)
 	defer func() { r1.Release() }()
-	if r1.dev.warp {
-		t.Skip("no GPU: the device is WARP's")
+	if !r1.dev.warp {
+		t.Fatal("renderer did not use the WARP device")
 	}
-	// It stands for a device made with WARP.
-	r1.dev.warp = true
 
-	newDeviceOnGPU = func() (uintptr, uintptr, error) { return 0, 0, errors.New("no GPU") }
 	r2 := newRendererFor(t, s)
 	if r2.dev != r1.dev {
 		r2.Release()
@@ -175,11 +176,19 @@ func TestDeviceOnWARPGivesWayToTheGPU(t *testing.T) {
 	}
 	r2.Release()
 
-	newDeviceOnGPU = device.NewOnGPU
+	compositor, err := device.AcquireOnGPU()
+	if err != nil {
+		t.Skip("no hardware GPU:", err)
+	}
+	defer compositor.Release()
+	newDeviceOnGPU = makeOnGPU
 	r2 = newRendererFor(t, s)
 	defer r2.Release()
 	if r2.dev == r1.dev || r2.dev.warp {
 		t.Fatal("a renderer made once the GPU can make a device draws with WARP")
+	}
+	if r2.device != compositor.Device || r2.ctx != compositor.Context {
+		t.Fatal("the renderer did not join the hardware device the compositor holds")
 	}
 	drawAndCompare(t, "d3d11 back on the GPU", r2, s)
 	if err := r1.Render(s); !errors.Is(err, errDeviceReplaced) {
@@ -190,4 +199,42 @@ func TestDeviceOnWARPGivesWayToTheGPU(t *testing.T) {
 	if r1.dev != r2.dev {
 		t.Fatal("a renderer made again after drawing with WARP does not share the device on the GPU")
 	}
+}
+
+// A renderer with unchanged content must leave a device retired by the
+// compositor even when it would otherwise skip presenting a frame.
+func TestRendererLeavesDeviceRetiredByCompositor(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	compositor, err := device.AcquireOnGPU()
+	if err != nil {
+		t.Skip("no hardware GPU:", err)
+	}
+	defer compositor.Release()
+	s := gputest.Scene()
+	old := newRendererFor(t, s)
+	defer old.Release()
+	if old.device != compositor.Device || old.ctx != compositor.Context {
+		t.Fatal("renderer and compositor did not share their hardware device")
+	}
+	if err := old.Render(s); err != nil {
+		t.Fatal(err)
+	}
+	compositor.Invalidate()
+	next, err := device.AcquireOnGPU()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Release()
+	if err := old.Render(s); !errors.Is(err, errDeviceReplaced) {
+		t.Fatalf("frame on the retired device: %v, want %v", err, errDeviceReplaced)
+	}
+	old.Release()
+	compositor.Release()
+	r := newRendererFor(t, s)
+	defer r.Release()
+	if r.device != next.Device || r.ctx != next.Context {
+		t.Fatal("releasing the old device displaced the replacement")
+	}
+	drawAndCompare(t, "d3d11 after compositor recovery", r, s)
 }

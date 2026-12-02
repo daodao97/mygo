@@ -706,7 +706,7 @@ func unsetStyle(e *node, name string) {
 	case "line-clamp":
 		e.maxLines = 0
 	case "z-index":
-		e.zIndex = 0
+		e.zIndex, e.zIndexSet = 0, false
 	case "white-space":
 		e.setNoWrap(false)
 		if e.single {

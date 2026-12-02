@@ -31,6 +31,23 @@ hoe.NewPlayer().SetPan(-0.4).SetSpeed(0.95 + rand.Float64()*0.1).Play()
 
 `OpenStream` 在播放时提前约一秒解码文件，适用于音乐和其他长音频；`NewPlayer` 对任意 `Decoder` 也是如此。流的播放器用完后要关闭：关闭它就会关闭文件。声音的播放器则无需关闭。
 
+## 波形
+
+`ReadPeaks` 将解码器读到 EOF，保留每组音频帧的最小值和最大值。它只保留读取缓冲区和峰值摘要，可以用这些峰值在编辑器或播放时间轴中绘制竖线。每组极值涵盖播放器播放的声道（前两个），即使两个声道在混成单声道时会相互抵消，也能保留短促的峰值。
+
+分析时单独打开文件。长音频的峰值可在 UI 线程外计算，并在绘制时复用。
+
+```go
+d, _, err := audio.NewDecoder(f)
+if err != nil {
+	return err
+}
+framesPerPeak := max(1, d.SampleRate()/100) // 每条竖线约 10 毫秒
+peaks, frameCount, err := audio.ReadPeaks(d, framesPerPeak)
+```
+
+第 `i` 个峰值从解码器起读位置之后的第 `i * framesPerPeak` 帧开始。最后一组可能不足 `framesPerPeak` 帧，解码器也可能没有预先报告长度。用 `frameCount` 确定波形的终点。
+
 ## 播放器
 
 `Player` 可以播放、暂停（`Pause`），并回到开头（`Stop`）；播完后再次 `Play` 会从开头重放。`Seek` 调整播放位置，`Position` 和 `Duration` 给出当前位置和时长，`Playing` 在播放结束时变为 false，游戏可以据此等待音效结束；`OnEnd` 会在此时通过独立的 goroutine 调用回调，例如让播放列表接着播放下一首（循环播放时不会触发结束）。
@@ -110,7 +127,21 @@ func (t *tone) Read(buf []float32) (int, error) {
 audio.NewPlayer(&tone{}).Play()
 ```
 
-`NewSound` 接收应用一次性计算好的采样。
+`NewSound` 接收应用一次性计算好的采样；`WriteWAV` 再把声音写回 WAV：16 位 PCM，所有系统都能播放。生成音效的工具用它保存音效，任何格式解码出来的声音也可以编码成 WAV：
+
+```go
+s := audio.NewSound(48000, 1, samples)
+f, err := os.Create("tone.wav")
+if err != nil {
+	return err
+}
+defer f.Close()
+if err := s.WriteWAV(f); err != nil {
+	return err
+}
+```
+
+写入时超出 -1 到 1 的采样（混音过载时会有）会被截断，而不是回绕（回绕会爆音），不是数字的采样是静音。
 
 ### MP4
 

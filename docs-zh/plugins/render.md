@@ -47,6 +47,18 @@ View: func(c *ui.Context, f render.Frame) {
 
 视图每次构建同一帧时必须得到相同的结果：`Video` 在绘制之前会先把所有帧构建一遍来混音，预览在跳转时也会再次构建。渲染之前先加载视图显示的内容，图片、字体、数据；从帧读取时间，而不是用 `time.Now`。
 
+## 多核
+
+渲染时同时绘制多帧，每帧在自己的工作者上绘制：共 `Options.Workers` 个，默认是核心数的一半，最多 4 个；没有运动模糊的视频例外，它一次只绘制一帧。*n* 个工作者中的第 *k* 个绘制第 *k*、*k*+*n*、*k*+2*n*……帧，这些帧按顺序交给编码器，写入同一个文件。每个工作者用自己的 `ui.Recorder` 构建最后一帧之前的每一帧，只绘制属于自己的那些，所以 `ui` 的动画处在单线程渲染时所在的位置，无论工作者有多少，帧都相同。构建一帧的开销只是绘制、读回和编码它的一小部分，而这些由工作者同时完成：在 Apple M5 上，带运动模糊或交给 `Frames` 时，每秒的帧数是原来的两倍。没有运动模糊的视频用一个工作者就能达到系统编码器接收帧的速度，内存只占四个工作者的四分之一，而且在 macOS 上 Metal 直接绘制进编码器的缓冲区。
+
+这样视图会同时在多个 goroutine 上运行。它读取的内容，`Sound`、图片、渲染前加载的数据，都不能修改。如果视图在帧与帧之间保存自己的状态，比如计数器、缓存、第一次绘制时才加载的图片，请设置 `Workers: 1`，在一个线程上构建并绘制每一帧。要发现视图意外共享的状态，可以在测试中用多个工作者渲染合成（通过 `render.Frames` 或 `render.Still`），并用 `go test -race` 运行。工作者多于一个时，Metal 不再直接绘制进编码器的缓冲区：帧会被读回，就像 Direct3D 和 OpenGL 那样。
+
+## 静止的帧
+
+与前一帧显示相同内容的帧既不绘制也不编码：前一帧持续得更久，作为视频的一个样本，就像旁白讲解时停留的幻灯片、等待下一个场景的标题。每一帧仍会构建，以便 `ui` 的动画继续；它会与前一帧比较，就像渲染器比较帧以便只重绘变化的部分。一段幻灯片先动画进入、再停留几秒的视频，制作速度快六倍；始终有内容在动的视频，速度与以前相同。以静止结束的视频会再次以它的最后一帧结束，以便播放器得到它的长度；GStreamer 会编码结尾处静止的帧，这是它的封装器所需要的。
+
+`Options{ConstantFrameRate: true}` 编码每一帧，用于只接受恒定帧率的视频编辑器。`Frames` 和 `Images` 无论如何都会交出每一帧，静止的帧不会再次绘制。
+
 ## 运动模糊
 
 `MotionBlur` 像相机快门一样模糊运动的内容，和 Remotion 的 `CameraMotionBlur` 相同：每一帧是 `Samples` 个帧的平均，它们构建在该帧之前快门打开的时间内，快门时长为帧时长的 `Shutter` 度（默认 180，即一半）。
@@ -75,7 +87,7 @@ f.Audio(music, render.AudioOptions{Volume: f.Interpolate([]float64{0, 30}, []flo
 - `Images(ctx, comp, "frames/%04d.png", options)` 把每一帧写成 PNG（透明合成会保留 alpha）或 JPEG（`.jpg`，质量为 `Options.Quality`），在后续帧绘制的同时用所有核心编码。
 - `Still(comp, frame, options)` 以 `*image.RGBA` 返回一帧，`Frames(ctx, comp, options, fn)` 把每一帧交给 `fn`，用于自己的编码器。
 
-`Options` 选择帧，从 `From` 到 `To` 之前；`Renderer`：`Auto`（GPU，没有 GPU 渲染器可用时用 CPU）、`GPU` 或 `CPU`；`Codec`、`Bitrate` 和 `AudioBitrate`；以及 `Progress`，每帧之后调用，告知渲染进度和绘制者，例如 `Metal (Apple M2)`。取消 `ctx` 会停止渲染。
+`Options` 选择帧，从 `From` 到 `To` 之前；`Renderer`：`Auto`（GPU，没有 GPU 渲染器可用时用 CPU）、`GPU` 或 `CPU`；同时绘制帧的 `Workers` 数（见[多核](#多核)）；`Codec`、`Bitrate` 和 `AudioBitrate`；以及 `Progress`，每帧之后调用，告知渲染进度和绘制者，例如 `Metal (Apple M2)`。取消 `ctx` 会停止渲染。
 
 ## 编解码器与平台
 

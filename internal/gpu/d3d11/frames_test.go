@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/egoist/mygo/internal/gpu/d3d11/device"
 	"github.com/egoist/mygo/internal/gpu/gputest"
 )
 
@@ -19,6 +20,10 @@ import (
 // context no other thread draws with.
 func TestFramesOnThreads(t *testing.T) {
 	const threads, steps = 4, 12
+	compositor, _ := device.AcquireOnGPU()
+	if compositor != nil {
+		defer compositor.Release()
+	}
 	draw := func(seed uint64, each func(step int, pix []byte)) error {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
@@ -29,6 +34,9 @@ func TestFramesOnThreads(t *testing.T) {
 			return err
 		}
 		defer f.Release()
+		if compositor != nil && (f.r.device == compositor.Device || f.r.ctx == compositor.Context) {
+			t.Error("Frames borrowed the device or context of the compositor")
+		}
 		pix := make([]byte, 4*s.Width*s.Height)
 		for step := range steps {
 			if step > 0 {

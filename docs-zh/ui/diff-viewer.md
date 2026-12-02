@@ -51,7 +51,7 @@ editor.DiffView(c, app.diff).Grow(1).FillWidth()
 启用 `Editable` 时，新侧会像代码编辑器一样编辑：输入、多个插入符、撤销、查找以及所有命令，差异视图会跟随每次按键更新。Cmd+F8 和 Shift+Cmd+F8 转到下一处和上一处更改（其他平台上是 Alt+F5 和 Shift+Alt+F5），`GoToHunk` 则转到指定的更改。
 
 - `HunkActions` 在指针下（或插入符所在）的更改上显示“还原”和“保留”：“还原”会把旧行放回 `New`，“保留”则让新行成为 `Old` 的内容，就像逐条审查智能体的更改那样。`Revert` 和 `Accept` 可以在应用里做同样的事；`Hunks` 列出各处的更改，`Stats` 统计新增和删除的行数。
-- `LineSelection` 允许点击、拖动或 Shift+点击行号来选择行，`OnLineSelection` 会报告选区，`SelectedLines` 和 `SetSelectedLines` 用于读取和设置选区，例如审查中指向某些行的链接。
+- `LineSelection` 允许点击、拖动或 Shift+点击行号来选择行，`OnLineSelection` 会报告选区，`SelectedLines` 和 `SetSelectedLines` 用于读取和设置选区，例如审查中指向某些行的链接。拖动时从按下的行选到指针所在的行，只在开始拖动的一侧，指针停在视图上方或下方时视图会滚动。拖动过程中 `OnLineSelection` 报告每次变化；`DraggingLines` 报告是否正在拖动，例如暂存这些行的应用可以等松开后再处理。
 - `OnGutterButton` 在指针所在行的行号栏中显示 + 按钮，例如用于添加评论；单击按钮时会调用该回调，并传入对应行。
 - `Annotations` 在行下方留出空间，供 `RenderAnnotation` 在那里构建内容，例如审查中的评论，每个高度由它自己决定；分栏视图的另一侧会把这块空间留空，以保持行对齐。
 
@@ -179,6 +179,17 @@ if err := d.SetPatchFiles(f, old, new); err != nil {
 	d.SetPatch(f) // the files moved on since the patch: show its hunks
 }
 ```
+
+补丁怎么读，也就怎么写：`FilePatch.Format` 把一个补丁打印成统一 diff 文本，`FormatPatch` 把一次更改的几个文件按顺序接成一段，`ParsePatch` 读回来就是它们本身。`DiffPatch(oldName, newName, old, new)` 用两个文本做出一个补丁：每个更改周围带上 `git diff` 显示的那三行上下文，相隔不到这么远的更改合成一个差异块，文本末尾没有换行符时写出 `\ No newline at end of file` 那一行。只有一侧的末尾有换行符时，最后一行即使文字没变也要重新写一遍，git 就是这么写的：把这行当作上下文再跟一个标记，等于说两侧都没有换行符。因此应用改完一个文件，可以把这次改动作为补丁交出去，交给 `git apply` 或别的工具：
+
+```go
+p := editor.DiffPatch("notes.md", "notes.md", before, after)
+if err := os.WriteFile("notes.patch", []byte(p.Format()), 0o644); err != nil {
+	return err
+}
+```
+
+`FilePatch` 里没有的东西，`Format` 写不出来：更改前后 blob 哈希的 `index` 行，以及二进制更改的内容——补丁只为它写出那一行说明，内容并不在里面。从 git 的输出读来的差异块保留它的 `Section`；`DiffPatch` 不写，因为两个文本之间没有函数名可写。
 
 ## 辅助功能
 

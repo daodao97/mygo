@@ -172,7 +172,10 @@ func (d *adts) Read(dst []float32) (int, error) {
 			return 0, err
 		}
 		if _, err := io.ReadFull(d.r, d.buf); err != nil {
-			return 0, io.EOF
+			if err == io.ErrUnexpectedEOF {
+				err = io.EOF
+			}
+			return 0, err
 		}
 		d.next++
 		out, err := d.c.Decode(d.out[:0], d.buf)

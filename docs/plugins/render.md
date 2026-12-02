@@ -109,9 +109,13 @@ quarter of the memory four do, and on macOS Metal draws into the
 encoder's buffers itself.
 
 The view then runs on several goroutines at once. What it reads, a
-`Sound`, a picture, data loaded before rendering, it must not change;
-`Workers: 1` builds and draws every frame on one thread, for a view that
-keeps state of its own across frames. With more than one worker, Metal
+`Sound`, a picture, data loaded before rendering, it must not change. If
+a view keeps state of its own across frames, a counter, a cache, a
+picture loaded the first time it is drawn, set `Workers: 1`, which
+builds and draws every frame on one thread. To catch state a view shares
+by mistake, render the composition in a test with more than one worker,
+through `render.Frames` or `render.Still`, and run it with `go test
+-race`. With more than one worker, Metal
 no longer draws into the encoder's buffers itself: the frames are read
 back, as Direct3D's and OpenGL's are.
 
@@ -128,7 +132,7 @@ video ending held ends with its last frame again, so that players find its
 length; GStreamer encodes the frames held at its end, which its muxer
 needs.
 
-`Options{ConstantRate: true}` encodes every frame, for a video editor
+`Options{ConstantFrameRate: true}` encodes every frame, for a video editor
 that takes constant frame rates alone. `Frames` and `Images` hand over
 every frame either way, those that hold still without drawing them again.
 

@@ -96,7 +96,7 @@ func (rt *engine) paint(root *node, w, h, scale float32) {
 		// size shows (platform.BackgroundSurface).
 		s.Background = root.bg.scene()
 	}
-	// A window whose system does not round its corners (Windows 10) cuts
+	// A window whose system does not round its corners (Windows 10, Linux) cuts
 	// its frames to the radius here, through the clip that both the raster
 	// and the GPU renderers antialias (scene.OpPushClip's radii), so that
 	// what it draws outside the corners is not shown either way. The

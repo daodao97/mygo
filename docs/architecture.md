@@ -972,7 +972,15 @@ features GTK 4 lacks become X11-only code beside it.
   extended for the shadow, which its invisible borders cast: extended, it
   shows as a white line along the top. Other windows without a caption
   extend it by a pixel, without which a window with no borders has no
-  shadow. The build comes from `RtlGetVersion`, which no manifest changes.
+  shadow. A frameless window without a shadow, borders or a
+  `CornerRadius` is a popup (`WS_POPUP`, `drawsAll`): Windows gives every
+  overlapped window a caption, whatever its style, and keeps a window
+  with one at least as large as the caption and its buttons (136 by 39
+  pixels at 100%), which `WM_GETMINMAXINFO` does not lower; DWM does not
+  round such a panel either, whose rounded corners come with a border and
+  a shadow. A shadow or borders given later (`SetHasShadow`,
+  `SetResizable`) bring the caption back (`fitStyle`). The build comes
+  from `RtlGetVersion`, which no manifest changes.
 - The top edge of a window without a caption (`topedge.go`), which
   `WM_NCCALCSIZE` gives to the client area, where the webview's or the
   surface's window answers `HTCLIENT`, is a child window above them: a
@@ -1078,8 +1086,9 @@ features GTK 4 lacks become X11-only code beside it.
   nothing GDI draws: it has no menu bar, like a window without a caption,
   and the buttons of its hidden title bar, layered without a bitmap too,
   show their pixels through DirectComposition (`compositor.go`), on a
-  Direct3D 11 device the windows share (`internal/gpu/d3d11/device`,
-  which links none of the renderer). A device found invalid after a
+  Direct3D 11 device shared with the native window renderers
+  (`internal/gpu/d3d11/device`, which links none of the renderer).
+  With WARP the compositor has its own device. A device found invalid after a
   failed draw, or whose GPU device signals its removed event
   (`ID3D11Device4::RegisterDeviceRemovedEvent`, waited for by a
   goroutine), is made again, and every window's buttons draw again;
@@ -1457,7 +1466,8 @@ document start into the main frame. It installs:
 
 - `window.mygo`: `call(method, ...args)`, `callWith(method, args, options)`,
   `on(event, fn)`, `once`, the
-  `window` controls (`minimize`, `toggleMaximize`, `close`, …), `platform`,
+  `window` controls (`minimize`, `toggleMaximize`, `isFullScreen`,
+  `setSize`, `center`, …), `platform`,
   `windowId`, `version`. Frozen, so pages cannot tamper with it.
 - `window.__mygo.receive(messages)`, used by Go to deliver messages.
 - dom-ready notification and `--app-region: drag` handling for frameless
@@ -1565,8 +1575,8 @@ WebKit platforms and `window.chrome.webview.postMessage` on WebView2.
 Apps reach the injected runtime through the `mygo-runtime` npm package:
 `call`, `on`/`once`, typed `event<T>(name)`, `currentWindow` controls,
 `isMyGo`, `isCallError`, `runtime()` (which throws a helpful error outside a
-MyGo window) and the public types (`Runtime`, `WindowControls`, `Platform`),
-which the bridge shares. It holds no transport of its own: it delegates to
+MyGo window) and the public types (`Runtime`, `WindowControls`,
+`WindowBounds`, `Platform`), which the bridge shares. It holds no transport of its own: it delegates to
 `window.mygo`, so the injected script stays the single implementation of the
 protocol. The template depends on `^<version>` from npm, released in step
 with the Go module.
@@ -1616,6 +1626,8 @@ Trust):
 | `{"t":"cancel","id":N,"k":token}` | the page gave the call up: its context is canceled |
 | `{"t":"chan-ack","c":N,"k":token,"n":S}` | the page took the values of channel N up to the S-th |
 | `{"t":"chan-close","c":N,"k":token}` | the page closed channel N |
+| `{"t":"src-push","c":N,"k":token,"p":value}` | a value the page sends to source N of a call |
+| `{"t":"src-end","c":N,"k":token}` | the page ended source N: no more values |
 | `{"t":"dom-ready"}` | DOMContentLoaded fired, or the page shows again from the web view's cache of pages |
 | `{"t":"theme-color","v":"#rrggbbaa"}` | the page's theme color changed; `""` for none |
 | `{"t":"content-size","w":W,"h":H,"sw":SW,"sh":SH}` | the size of the content of a window that fits it, and the room of its scrollbars, in CSS pixels |
@@ -1633,6 +1645,8 @@ faster, unless the inspector is enabled (development builds):
 | `{"t":"reply","id":N,"k":token,"ok":false,"e":"message"}` | error or panic |
 | `{"t":"chan","c":N,"k":token,"p":value}` | a value of channel N; `"a":1` asks for an acknowledgment |
 | `{"t":"chan","c":N,"k":token,"end":true}` | Go closed channel N |
+| `{"t":"src-ack","c":N,"k":token,"n":S}` | the method took the values of source N up to the S-th |
+| `{"t":"src-close","c":N,"k":token}` | the method closed source N: the page's send rejects |
 | `{"t":"event","n":"name","p":payload}` | typed event |
 
 `k` is a random per-page token: a reply meant for a page that has since
@@ -1647,7 +1661,10 @@ navigated away can never resolve a promise of the new page.
    main thread.
 2. `handleCall` decodes the envelope with `encoding/json/v2`, looks up the
    method, decodes each argument into the parameter type, calls it and
-   encodes the result. What the page sends is decoded with
+   encodes the result. The call runs inside the chain `Intercept`
+   registered (`middleware.go`), outermost first, after the trust checks
+   and the decoding; with no middleware the chain is the call alone. What
+   the page sends is decoded with
    `decodeOptions`: half of a surrogate pair, which a JavaScript string
    may hold and JSON.stringify writes as an escape, becomes U+FFFD
    instead of failing the envelope, which would leave the call without a
@@ -1673,7 +1690,12 @@ since the linker cannot tell which it calls: about 2.5 MB of a native UI
 app. So only apps that call `Bind` (or `Use` a plugin with a service) link
 it. MyGo's own service, `mygo:window` behind `window.mygo.window`, is bound
 by `bindFuncs`, from funcs, without it; `go build -ldflags=-dumpdep`
-prints `<ReflectMethod>` on what does it.
+prints `<ReflectMethod>` on what does it. Its title bar's controls are
+linked into every app, as the window's first page binds them; those that
+place the window (`setSize`, `getBounds`, …) reach more of `Window` and of
+the backend, so `BindWindowControls`, which an app calls, binds them into
+the same service (`register` lets MyGo's own services be bound in parts).
+Each signature shares one closure (`winDo`, `winIs`, …).
 
 JSON options (`jsonOptions` in `ipc.go`) are shared by calls and events:
 json/v2 defaults (nil slices encode as `[]`, case-sensitive names),
@@ -1714,6 +1736,29 @@ messages: every half MiB of messages, a value asks for an acknowledgment,
 which the page sends once it took that value (handled it, or yielded it to
 an iterator), and `Send` waits while more than a MiB is unacknowledged. It
 never waits on the main thread, which receives the acknowledgments.
+
+### Sources
+
+A `*Source[T]` parameter (`source.go`) receives values the page sends, the
+other direction of a channel. The page's `Source` goes into the call's
+arguments as an id it chose, from the same counter as channels;
+`method.call` creates the Go side, registered in `Window.sources`, and
+closes it when the method returns, before the reply is queued. The page
+fills it with `src-push` and ends it with `src-end`, which ends the
+sending, not the call: `Recv` returns `io.EOF` once the values are taken,
+and the method still returns its result. Values and ends that arrive
+before the call's goroutine made its source wait in the window's `sourceStore`
+(bounded, reset with the page) and are queued, in order, when it does;
+`handleMessage` routes them under the window lock so none slips past the
+creation. The page going away cancels the call, which `Recv` reports.
+
+Flow control mirrors the channel's, reversed: the method acknowledges
+every half MiB it took (`src-ack`), and the page's `send` waits while more
+than a MiB is unacknowledged. Both sides count a value as its JSON text
+(the page in UTF-16 units, Go in UTF-8 bytes, never fewer) plus 64 for its
+envelope (`sourceEnvelope`), so a window of tiny values holds about 16,000
+of them, not half a million. Values are decoded on the call's goroutine,
+not the main thread, which only queues their raw bytes.
 
 ### Eval
 
@@ -2574,6 +2619,8 @@ as in Tauri:
   binary; like deep links, files of those extensions among the launch
   arguments and those a second instance forwards reach `OnOpenFile`
   (paths relative to the working directory, and file URLs from `%U`).
+  `App.SetOpenFileExtensions` adds a process-local list to these argument
+  matches. Each batch uses one snapshot of the running app's list.
 - Downloads (`downloads.go`): links with `download`, and responses a page
   cannot show or that are attachments, become downloads. `OnWillDownload`
   gets the URL, the suggested name and a default path in Downloads (a
@@ -2696,6 +2743,13 @@ as in Tauri:
   (`popoverDidShow:`) and as it forgets the window
   (`tellPopoverOcclusion`), so that the frames held while it was hidden
   draw as it shows again (#2053).
+  A popover flyout with a `BackgroundColor` fills it with that color, the
+  arrow too: the content view reaches the popover's bounds
+  (`hasFullSizeContent`, macOS 14), a layer-backed view under the content,
+  and the content keeps to the safe area, which the arrow's region is out
+  of. The popover's content grows by that region, measured once the popover
+  shows (`fitPopoverContent`), so that the content keeps the size asked
+  for.
   `Flyout.Tray` anchors one to a tray icon's `Bounds` instead, without a
   parent: the panel at `NSPopUpMenuWindowLevel` or an `NSPopover` shown
   from the status item's button (macOS), a topmost unowned popup
@@ -2764,14 +2818,20 @@ as in Tauri:
   it by its size request, not its default size. It asks for the keyboard
   exclusively while it shows: compositors give none to an on-demand
   surface as it maps, and Sway takes it back from one that goes from
-  exclusive to on demand. Neither Linux nor Windows shows the application
-  menu in a panel. A frameless window that is `AlwaysOnTop` and
+  exclusive to on demand. One that `ShowInactive` shows takes it on
+  demand, which Sway gives at a press on a surface already on demand,
+  but on KWin, which activates such a surface as it maps, none until the
+  first press on it (`layerPressed`, KWin then activating it), as an
+  exclusive one would take the keyboard from the app the user types in
+  (`layerMode`). Neither Linux nor Windows shows the application menu in
+  a panel. A frameless window that is `AlwaysOnTop` and
   `SkipTaskbar`, nobody's child (`overlayWindow`), is a surface of the
   overlay layer too where it can be (`initOverlay`), since Wayland ignores
   keep-above: its exclusive zone is -1, so that its margins count from the
   output's edges whatever the desktop's panels reserve, and it asks for
-  the keyboard only on demand (not at all before gtk-layer-shell 0.6), as
-  it floats over the app the user types in. The compositor moves and
+  the keyboard only on demand, on KWin after a first press when it shows
+  inactive (not at all before gtk-layer-shell 0.6), as it floats over the
+  app the user types in. The compositor moves and
   resizes toplevels only, so a layer surface follows the pointer itself
   (`moveLayer`), through its margins and size, as `StartDrag` or a press
   on the page's edges starts, and reports each move (`Moved`), which
@@ -2934,6 +2994,12 @@ happens in the source, so a loop has no gap; the voice counts frames past
 it modulo the length for `Position`. A stream's decoder sleeps until a
 quarter of its ring is free.
 
+`ReadPeaks` runs a decoder independently of playback and keeps the
+extrema across the played channels in fixed groups of source frames. It holds
+one read buffer plus the resulting peaks. The decoded frame count gives
+the exact end of the waveform even with an unknown length or partial
+last group.
+
 Up to one source frame an output frame, a voice interpolates with a
 Catmull-Rom spline. Faster (a sound above 48 kHz, or one sped up), a spline
 would fold what is above 24 kHz back below it, so the voice interpolates
@@ -3025,6 +3091,14 @@ file, from each `moof`'s `trun` as playing reaches it, with the length
 from the `sidx`; AAC's packets it places 1024 frames apart whatever their
 durations say, since that is what each decodes to, and a seek decodes one
 packet before the one it lands in, whose sound overlaps it.
+
+WAV is written as well as read (`WriteWAV`): 16-bit PCM in the sound's own
+rate and channels, a canonical 44-byte header of RIFF, `fmt ` and `data`
+chunks, and the samples clipped to -1 and 1 rather than wrapped, which a sound
+mixed past full scale would otherwise do, and which clicks. Nothing of the
+mixer or the output is needed for it, so a tool that generates effects has no
+app to run: an hour at 48 kHz in stereo is 691 MB, which is why `WriteWAV`
+takes an `io.Writer` and converts 8 KB at a time.
 
 ## Watching files (`watch.go`)
 
@@ -3248,9 +3322,10 @@ Recent (about 290 KB).
 
 The public API keeps one stable `*Context` per window. Child builders share
 it and temporarily change its parent. `Element` is a 16-byte checked value:
-a direct owner record, arena slot and 32-bit generation. The owner detaches
-from the engine on close and retires before generation wrap. Old elements
-cannot alias recycled nodes. A closed window keeps nothing of what it
+a direct owner record, the pool's place of the node and the frame's
+generation. The owner detaches from the engine on close and retires
+before generation wrap. Old elements cannot alias recycled nodes.
+A closed window keeps nothing of what it
 showed (#1281): `mygo.Window` keeps only that it shows Content, handing the
 Content to its surface as it attaches, and the closed engine drops its view,
 the last frame's elements, states and scene, and the host its last scene,
@@ -3959,16 +4034,21 @@ either.
   buffer encoding anything after a pause, and gives them back a second or
   two after the last, as a bare Metal app does.
   A frame allocates next to nothing once the view builds what it built
-  before: elements come from the context's arena, the default theme is
+  before: elements come from the context's pool, which keeps a node per
+  identity: an element takes the node its state kept, or a free one, so
+  that the frames build into the same nodes. The default theme is
   copied for each pass, the states that pruning frees go to new elements
   (as rows coming into a list's view take those of rows that went out of
   it), without keeping their local resources, editors or callbacks.
-  The arena uses chunks of 32 elements, releases unused chunks after a
-  smaller frame, and keeps one empty chunk for growth; unused elements
-  and the spare arena of exit transitions give up their references after
-  the frame copied what it needs. A text keeps in its state what it made
-  of its spans
-  (`spanCache`: their text, the styles of their layout, encoded, and where
+  The pool uses chunks of 32 nodes and takes the lowest free place, so
+  that the nodes in use stay at its front; the chunks at the end whose
+  places are all free go when the view needs much less of the pool, so
+  that a view which shrank does not keep the room of the large one, and
+  one spare chunk stays for growth. The copies going with an `Exit` give
+  up their references after the frame copied what it needs. A text keeps
+  in its state what it made of its spans
+  (`spanCache`: their text, the styles of their layout, encoded, and
+  where
   each ends), which a frame compares rather than makes again. With
   `MYGO_FRAME_STATS` set, frames slower than its threshold log how long
   each part took, which path drew them, what the process allocated and
@@ -4215,10 +4295,9 @@ either.
   with a transform of its own, `under`). The element it came from goes
   with it if it flies too, fading out as it fades in (Motion's crossfade
   curves): itself while still built, as in a page going away, else a copy
-  that `matches.claim` takes, in place of its `Exit`, from the arena of
-  the frame before, which frames with an element flying keep as those
-  with an `Exit` do, with the text style and the theme of the elements
-  around it; copies of its ancestors going away hide theirs. Both are
+  that `matches.claim` takes, in place of its `Exit`, of the node as it
+  showed, with the text style and the theme of the elements around it;
+  copies of its ancestors going away hide theirs. Both are
   `lift`ed, over the rest of their layer: the window's content, which the
   root paints them over before the overlays, or the overlay they are in,
   which its layer paints them over (`matches.paint`), out of their
@@ -4257,20 +4336,20 @@ either.
   element on its way notes only where each `Match` showed and the element
   that showed it (`matchRec.node`), whose look and the transform of the
   elements around it an element flying from it reads in the next frame,
-  from the arena kept, rather than each frame noting them. The engine has
-  its `matcher` only once a `Transition` has a `Match` or `ScaleContent`,
-  so that apps without them link none of it. An element appears with
+  from the node the matcher keeps, rather than each frame noting them.
+  The engine has its `matcher` only once a `Transition` has a `Match` or
+  `ScaleContent`, so that apps without them link none of it. An element appears with
   its `Enter` only in a parent the frame before had; the overlay layer,
   built only while it holds something, counts as the root there. One no longer built,
   whose parent still is, goes with its `Exit` as an inert copy, laid out
   and painted under its siblings of its z-index without taking room; the frames after
   one in the overlay layer, or its copy, build the layer, empty but for
   the copies, which lets the pointer and the focus through
-  (`engine.overlayExits`). Frames that built
-  elements with an `Exit` leave their arena to the next frame, which
-  builds in the other (`Context.spare`), so that the next one copies those
-  gone (`ghostOf`), with states of their own and nothing referring to the
-  app's state. The parent's `ChildExit` in the frame it goes
+  (`engine.overlayExits`). An element that goes with its `Exit` leaves a
+  copy of the node it showed (`ghostOf`), with states of their own and
+  nothing referring to the app's state; the node itself goes back to the
+  pool, and the identity takes a node of its own when the element comes
+  back. The parent's `ChildExit` in the frame it goes
   (`context.childExits`) takes the place of its `Exit`. An element
   appearing with `AfterExits` waits unseen (`transition.held`,
   `flagInvisible`) while copies leave under its parent (`ghosts`, which
@@ -4468,7 +4547,9 @@ either.
   Tab and assistive technology keep its place among its siblings.
 - **Paint order** (`ui/zindex.go`). `ZIndex` sets `node.zIndex` and, on
   the parent, `zOrder`, which `add` sets too for a child added with one
-  (a copy leaving); a parent without it paints and commits its children
+  (a copy leaving), reading `zIndexSet`, a byte by the node's box that
+  says it has one, rather than the `zIndex` at the node's end; a parent
+  without it paints and commits its children
   as before, in two passes, with no sorting nor allocation. One with it
   paints and commits them through `zPaint` and `zCommit`, which `ZIndex`
   sets, so that an app never calling it links none of this. It paints
@@ -4803,14 +4884,24 @@ either.
   absolute offsets. Paragraph layout and height caches remain with the
   widget; newline-count changes update those indexes. Full text is produced
   for explicit export/value queries, never as a binding update per edit.
+- **Command palette** (`ui/command`) uses public ui controls: a modal
+  dialog, text input and a scroll container of fixed-height option rows.
+  `ScrollState` drives visible-row construction directly, preserving one
+  accessible option per result. Search caches comparable command snapshots
+  and stable fuzzy rankings; choices return IDs once, leaving actions and
+  shortcuts with the app. Unicode simple folding, localization and focus
+  scopes reuse the existing engine contracts.
 - **Charts** (`ui/chart`) use ui's public API alone: scales return
   fractions, the plot places marks in percentages, and paths turn those
   into DIPs while drawing. Log and SymLog (`nonlinear.go`) add only
   standard-library math: log domains stay on one side of zero, symlog's
   `log1p`/`expm1` keep a linear region around it. Reversed domains and
   clamping share the same normalized-coordinate contract. A separately
-  generated D3 fixture checks mappings, inverses, ticks and nice domains;
-  constant log domains intentionally keep one tick even where D3 omits it.
+  generated D3 fixture checks mappings, inverses, ticks and nice domains,
+  a time scale's too: a day of a step is a day of the month, and a step of a
+  year or of a millisecond is searched over the times themselves, as d3's
+  is. Constant log domains intentionally keep one tick even where D3 omits
+  it.
 - **Code editor and diff viewer** (`ui/editor`, `internal/diff`). Package
   `editor` is built on ui's public API, as `ui/chart` is, with four hooks
   for it: `Painter.TextLine` paints a shaped line with a color per
@@ -4992,11 +5083,18 @@ either.
   outermost block open after the last complete line (`restart`), which
   CommonMark makes sound: no rule looks ahead, and those rewriting an
   earlier block touch only open ones; the partial last line never decides
-  what is closed. Definitions made or unmade parse anew the inlines of the
-  blocks that looked their labels up, and the inlines of blocks parsed
-  again are reused when their text is the same. An edit parses from the
-  top-level block before it until a top-level block starts with nothing
-  open (`quiet`) where one did, and splices the old ones after, shifted.
+  what is closed. Front matter (`ExtFrontmatter`, opt-in) is the one
+  exception, since its closing fence, which may come later, decides whether
+  the first lines are front matter: `parse` looks for it before the block
+  parser runs when it starts at the top, and `parseTail` and `edit` ask
+  `frontmatterArrived`, which searches only the text not searched before
+  (`fmScanned`), and parse from the top when it has come; a closing fence
+  whose line may still grow does so too. Definitions made or unmade parse
+  anew the inlines of the blocks that looked their labels up, and the
+  inlines of blocks parsed again are reused when their text is the same. An
+  edit parses from the top-level block before it until a top-level block
+  starts with nothing open (`quiet`) where one did, and splices the old ones
+  after, shifted.
   Streaming completes the tail's inlines from the openers the parser left
   (`heal.go`) and holds back lines that may still change. The view keeps
   the document in its root's local state and the spans of each paragraph
@@ -5013,8 +5111,13 @@ either.
   (`ParseMarkdown`). `HTML` escapes the raw tags a browser reads to their
   end, which is cmark-gfm's tagfilter (`ExtTagFilter`, in `GFM` and so in
   `Default`), so that what an app copies as HTML carries no `<script>`
-  into what pastes it. Links open in the system only when `ui.SafeToOpen`
-  allows them, in both. Tasks' check boxes are boxes of `RoleCheckBox`,
+  into what pastes it. Front matter's collapsible view is reached through
+  a callback set by `Options.EnableFrontmatter`, never directly from
+  the default block renderer: setting `parser.ExtFrontmatter` alone reads
+  metadata without linking that UI. Copying metadata alone resolves its
+  owning view through nested `ShareSelection` views and escapes it as
+  code in the clipboard's HTML. Links open in the system only when
+  `ui.SafeToOpen` allows them, in both. Tasks' check boxes are boxes of `RoleCheckBox`,
   read-only, or, with `Options.OnTask`, focusable and named by the plain
   text of their item's first paragraph, kept by block while its start,
   end and revision stay, so that a steady frame makes no name. The line
@@ -5096,6 +5199,9 @@ either.
   only grew at its end keeps the selection, as a reply streaming in. A
   container's `CopyData` makes what Copy writes from the parts
   `SelectedTexts` returns: each paragraph's ID, text and runes selected.
+  `Selecting` reads the drag (`textSelection.dragging`, or a lone
+  paragraph's editor's) without a flag, as `Pressed` would set one that
+  takes the text out of the selection.
 - **Tables** (`ui/table.go`, `ui/editable.go`). A table's rows are a
   `List`'s that scrolls both ways: the list lays its rows out at least as
   wide as the columns ask (`rowMinW`), and the header, outside the list,
@@ -5831,8 +5937,9 @@ either.
     corners and as smooth as the glyph; color glyphs stroke their alpha.
     Cached with the glyphs, under a key with the width, and drawn by
     every renderer as any mask glyph, all of a text's before its glyphs
-    (`paint-order: stroke fill`). `TextStroke` links it, so that apps that
-    stroke no text do not.
+    (`paint-order: stroke fill`). `TextStroke` and `NewTextStroke`, which
+    a `Span`'s `Stroke` takes, link it, so that apps that stroke no text
+    do not.
   - *Shadows.* `TextShadow` and `Span.Shadow` draw each glyph's shadow
     as a mask of its own (`System.ShadowGlyph`), the glyph's coverage
     (the alpha of a color glyph) blurred in Go by a separable Gaussian
@@ -6199,14 +6306,15 @@ either.
     context (`shared.go`), with the shaders, input layout and states, which
     never change: a device costs the driver tens of megabytes, which a
     window each would multiply (#1517). Each keeps its swap chain and what
-    its frames change, and the device goes with the last of them. They draw
+    its frames change. On hardware the Windows compositor borrows the
+    same device, which goes with its last borrower. They draw
     on the main thread, each frame binding all it draws with; the device is
     multithread protected (`ID3D10Multithread`) all the same, so that DXGI's
     calls on a swap chain from another thread are serialized with the
-    context's. A renderer made after the device was removed makes a new
-    one; those holding the old one fail their next frame (`Render`), and
-    their windows make them again on the new one, as after any failed
-    frame. A device made with WARP gives way the same way to one on the GPU
+    context's. The compositor or a renderer can first detect device
+    removal. Renderers holding the old device fail their next frame
+    (`Render`), and their windows make them again on the new one, as
+    after any failed frame. A device made with WARP gives way the same way to one on the GPU
     once a renderer made can make one, as a window drawing in software
     tries from time to time. It draws
     into a flip-model swap
@@ -7758,6 +7866,7 @@ which npm allows only for packages that exist: the first release uses an
 | window icon | ignored | `gtk_window_set_icon` | `WM_SETICON` at the window's DPI |
 | URL schemes | Info.plist (`urlSchemes`); `RegisterURLScheme` makes the app the default handler | desktop entry + `mimeapps.list` | `HKCU\Software\Classes` |
 | downloads | `shouldPerformDownload`, non-displayable or attachment responses → `WKDownload` delegate | `download-started` / `decide-destination` on the web context; response policy for attachments | `DownloadStarting` (`ICoreWebView2_4`), replacing WebView2's download UI |
+| download controls (`ControlDownload`, linked by the first call: `LinkDownloadControls`) | progress by KVO of the `WKDownload`'s `progress`, held (retained) from then on; `cancel:`, whose end the backend reports; no pause (`ErrUnsupported`) | progress from `notify::estimated-progress`, received bytes of the response's content length; `webkit_download_cancel`; no pause | the `ICoreWebView2DownloadOperation` kept from then on: `BytesReceivedChanged`, `Pause` (interrupted as user-paused), `Resume`, `Cancel` |
 | Cookies | the session's `WKWebsiteDataStore`'s `WKHTTPCookieStore`, URLs matched in Go (`platform.CookieMatchesURL`), `Set` through `NSHTTPCookie`'s parser with a stand-in name and value; `Clear` with `removeDataOfTypes:` | the session's web context's `WebKitCookieManager` (2.42+; `get_cookies` for a URL), kept in `cookies.sqlite` of the user data directory, or of a persistent session's directory (`set_persistent_storage`, as WebKitGTK keeps them in memory otherwise); libsoup 3 or 2.4 to match WebKitGTK 4.1 or 4.0; `Clear` with `webkit_website_data_manager_clear` | `ICoreWebView2CookieManager` (`ICoreWebView2_2`) of a web view of the session's profile showing a page, a window's or one in native UI, or while there is none of a hidden web view of the profile in the app window, closed once one shows a page, once an ephemeral session's store closes, or once no call needed it for 5 s and closing it loses no cookie (a `GetCookies` finds no session cookie, nor any of an InPrivate profile, which go with WebView2's processes); a window's first navigation waits for the calls under way; `ClearBrowsingData` goes the same way; changes are polled with `GetCookies` until they show, failing after 2 s; `GetCookies(uri)`, `DeleteAllCookies`; `put_Expires` called with `comCallFloat` |
 | content rules | the default `WKContentRuleListStore`, which keeps compiled lists under an identifier of the id and a hash of the rules (looked up first, the id's others removed), on each window's `WKUserContentController`; the store's reason for a failure is in `NSHelpAnchorErrorKey` | a `WebKitUserContentFilterStore` in `content-rules` of the user data directory (2.24+), on each window's `WebKitUserContentManager` | matched in Go (`internal/contentrules`, indexed by the domains of `url-filter`s and four bytes of their literals) from `WebResourceRequested` with a `*` filter, blocked pages answered with an empty 403 and other blocked requests with a redirect to `data:`, which Chromium fails as a network error; WebSocket handshakes never reach it; `css-display-none` rules as a style sheet a document-creation script adopts, kept when the page sets `adoptedStyleSheets`; parsed on a goroutine, nothing kept |
 | `FitContent` | the bridge, as elsewhere; WebKit's private `_setSizeToContentAutoSizeMaximumSize:` is not used; native UI measures itself (`ui/fit.go`) | the bridge; native UI measures itself | the bridge; native UI measures itself |

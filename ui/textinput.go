@@ -70,8 +70,10 @@ func textInputBase(c *context, value *string, multiline bool) *node {
 // in place of the field's own: SearchField shows Search without one.
 func (e *node) Placeholder(s string) *node {
 	in := e
-	if in.st.editor == nil && in.focusTo != nil {
-		in = in.focusTo
+	if in.st.editor == nil {
+		if f := e.resolve(e.focusTo); f != nil {
+			in = f
+		}
 	}
 	if in.st.editor != nil {
 		in.st.editor.placeholder = s
@@ -534,8 +536,10 @@ func (e *node) Autofill(k AutofillKind) *node {
 //	ui.TextInput(c, &app.query).Placeholder("Search").Label("Search mail").Search()
 func (e *node) Search() *node {
 	in := e
-	if in.flags&flagEditable == 0 && in.focusTo != nil {
-		in = in.focusTo // the input of the field around it
+	if in.flags&flagEditable == 0 {
+		if f := e.resolve(e.focusTo); f != nil {
+			in = f // the input of the field around it
+		}
 	}
 	if in.flags&flagEditable != 0 {
 		in.search = true
@@ -582,6 +586,32 @@ type SelectedText struct {
 // does.
 func (e *node) SelectedTexts() []SelectedText {
 	return e.c.rt.selectedTexts(e.id)
+}
+
+// Selecting reports whether the pointer is selecting text of a Selectable
+// container, or of a Selectable paragraph alone: pressed on its text and
+// held down, until it lets go. Unlike Pressed, it leaves the element as
+// it is, and its text selectable: once it turns false, the selection is
+// the one the user made, as an app that offers what to do with the
+// selection shows it as the button goes up.
+//
+//	sel := text.SelectedTexts()
+//	if len(sel) > 0 && !text.Selecting() {
+//		// a button beside the selection
+//	}
+func (e *node) Selecting() bool {
+	if !e.hasState() {
+		return false
+	}
+	rt := e.c.rt
+	if rt.pressed == nil {
+		return false
+	}
+	if t := &rt.selection; t.dragging && t.scope == e.id {
+		return true
+	}
+	ed := e.st.editor
+	return e.st.textScope == 0 && e.st.flags&flagSelectable != 0 && ed != nil && ed.dragging && rt.pressed == e.st
 }
 
 // CopyData sets what Copy, its shortcut and the context menu's put on

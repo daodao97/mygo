@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -159,7 +160,7 @@ func forwardToFirstInstance(path string, msg []byte) bool {
 	// it exits.
 	backend().App().AllowForeground()
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-	_, _ = conn.Write(msg)
+	_, err = conn.Write(msg)
 	// The end of the message, for an instance of an older MyGo, which
 	// reads until it.
 	if uc, ok := conn.(*net.UnixConn); ok {
@@ -169,10 +170,15 @@ func forwardToFirstInstance(path string, msg []byte) bool {
 	// has the message, and an older one closes the connection. Windows
 	// sometimes never tells a reader of a Unix socket that the other end
 	// was shut down or closed, so the answer is what ends the wait.
-	var ack [1]byte
-	_, _ = conn.Read(ack[:])
+	if err == nil {
+		var ack [1]byte
+		_, err = conn.Read(ack[:])
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
+	}
 	conn.Close()
-	return true
+	return err == nil
 }
 
 // readSecondInstance reads the message of a later instance from conn and
@@ -229,7 +235,7 @@ func acceptSecondInstances(ln net.Listener) {
 			if err != nil {
 				return
 			}
-			postMain(func() {
+			App.WhenReady(func() {
 				backend().App().WithActivationToken(msg.ActivationToken, func() {
 					for _, fn := range singleInstance.handlers.snapshot() {
 						fn(msg.Args, msg.WorkingDir)

@@ -1,6 +1,10 @@
 package ui
 
 import (
+	"slices"
+	"sync"
+	"sync/atomic"
+
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/transfer"
@@ -141,14 +145,30 @@ func (e *node) takes(accepts func(any) bool) {
 	e.st.accepts = accepts
 }
 
-// valueTarget returns the innermost element at (x, y) taking value.
+// valueTarget returns the innermost element at (x, y) taking value. Rows
+// of a list being reordered keep the list as their target while the
+// pointer is above or below it, or over what covers its ends, as a bar
+// floating over them: the rows go to its first or last place. Beside the
+// list, as over a sidebar, they have none.
 func (rt *engine) valueTarget(x, y float32, value any) uint64 {
 	for _, id := range rt.hitChain(x, y) {
-		if s := rt.states[id]; s != nil && s.flags&flagValueDrop != 0 && s.flags&flagDisabled == 0 && s.accepts != nil && s.accepts(value) {
+		if s := rt.states[id]; takesValue(s, value) {
 			return id
 		}
 	}
+	if d, ok := value.(*rowDrag); ok && d.s.frame.e != nil {
+		if s := rt.states[d.s.frame.e.id]; takesValue(s, value) {
+			if lx, _ := s.local(x, y); lx >= 0 && lx < s.w {
+				return s.id
+			}
+		}
+	}
 	return 0
+}
+
+// takesValue reports whether s takes value dropped on it.
+func takesValue(s *state, value any) bool {
+	return s != nil && s.flags&flagValueDrop != 0 && s.flags&flagDisabled == 0 && s.accepts != nil && s.accepts(value)
 }
 
 // dragMove starts dragging the source pressed once the pointer moved
@@ -359,28 +379,35 @@ func (rt *engine) dragScroll() {
 	if rt.incoming == nil && (d == nil || d.canceled || d.native) {
 		return
 	}
-	const edge = 32
-	for _, id := range rt.hitChain(rt.pointerX, rt.pointerY) {
-		s := rt.states[id]
-		if s == nil || s.flags&flagScrollY == 0 {
-			continue
+	chain := rt.hitChain(rt.pointerX, rt.pointerY)
+	var s *state
+	for _, id := range chain {
+		if st := rt.states[id]; st != nil && st.flags&flagScrollY != 0 {
+			s = st
+			break
 		}
-		var dy float32
-		_, y := s.local(rt.pointerX, rt.pointerY)
-		switch top, bottom := y, s.h-y; {
-		case top < edge:
-			dy = -(edge - top) / 2
-		case bottom < edge:
-			dy = (edge - bottom) / 2
+	}
+	// A list's rows keep it as their target off it, above or below it or
+	// over a bar covering its end (valueTarget): it scrolls on there, as
+	// it does while rows are chosen dragging (scrollDragSelect).
+	if d != nil && !d.native && !d.canceled && d.over != 0 && !slices.Contains(chain, d.over) {
+		if o := rt.states[d.over]; o != nil && o.flags&flagScrollY != 0 {
+			s = o
 		}
-		if dy != 0 && scrollBy(s, 0, dy) {
-			rt.animate()
-			// The element under the pointer changes as the content moves.
-			if d != nil && !d.native && !d.canceled {
-				d.over = rt.valueTarget(rt.pointerX, rt.pointerY, d.value)
-			}
-		}
+	}
+	if s == nil {
 		return
+	}
+	// The edges are those of the part not under the bars the scroll bars
+	// keep clear of (ScrollbarInsets), which the pointer reaches.
+	_, y := s.local(rt.pointerX, rt.pointerY)
+	dy := dragScrollSpeed(y-s.barInset[0], s.h-s.barInset[0]-s.barInset[2])
+	if dy != 0 && scrollBy(s, 0, dy) {
+		rt.animate()
+		// The element under the pointer changes as the content moves.
+		if d != nil && !d.native && !d.canceled {
+			d.over = rt.valueTarget(rt.pointerX, rt.pointerY, d.value)
+		}
 	}
 }
 
@@ -399,8 +426,8 @@ func (rt *engine) paintDrag(p *Painter, w, h float32) {
 	if e == nil || e.c == nil {
 		return
 	}
-	if d.label != "" {
-		rt.paintDragLabel(p, e, d, w, h)
+	if l := dragLabelFuncs.Load(); d.label != "" && l != nil {
+		l.paint(rt, p, e, d, w, h)
 		return
 	}
 	px, py := e.world.Point(e.x+d.offX, e.y+d.offY)
@@ -519,6 +546,26 @@ func (rt *engine) paintDragCount(p *Painter, d *valueDrag, at *Rect) {
 	}
 	p.Fill(Rect{x, y, bw, bh}, t.Accent, bh/2)
 	p.RichText(x+(bw-tw)/2, y+2, 0, label)
+}
+
+// dragLabelLinks publishes the painter of the label of rows a list drags
+// out (ListState.DragLabel).
+type dragLabelLinks struct {
+	paint func(rt *engine, p *Painter, e *node, d *valueDrag, w, h float32)
+}
+
+var (
+	dragLabelOnce  sync.Once
+	dragLabelFuncs atomic.Pointer[dragLabelLinks]
+)
+
+// linkDragLabel publishes the drag label's painter once. A list with a
+// DragLabel calls it as it builds, before its rows can drag, so apps
+// without one do not link the painter.
+func linkDragLabel() {
+	dragLabelOnce.Do(func() {
+		dragLabelFuncs.Store(&dragLabelLinks{paint: (*engine).paintDragLabel})
+	})
 }
 
 // paintDragLabel paints the label of rows a list drags out

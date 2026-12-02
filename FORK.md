@@ -2,11 +2,11 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-11-29）
+## 快照（2026-12-02）
 
-- fork `main` 已合并 `upstream/main` 到 `59401127`（2026-11-29），含 #940（`6e712c6e`）。
+- fork `main` 已合并 `upstream/main` 到 `fbe98f5f`，含 v0.11.0（`cb40805b`）与 #940（`6e712c6e`）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- fork 独有 194 个非合并提交，与上游的增删差异约 36,000 行。
+- fork 独有 200 个非合并提交，与上游的增删差异约 36,700 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
 - 2026-11-09 同步了上游 39 个提交（到 `6a730f12`）。冲突：`docs/architecture.md` 两边都保留（fork 的 iOS 段落、上游的 `ffi`）；`ui/runtime.go` 两边都保留（fork 的帧计时、上游的 `sweepVideos`）；`ui/layoutcache_test.go` 字段清单取并集；`internal/gpu/gl/load_linux.go` 只取上游新增的 `uploadElement`，`setShaderSource`/`shaderLog`/`programLog`/`infoLog` 在 fork 已移到 `load_common.go`（与 Android 共用）；终端 `urlPattern` 按规则 1 改用上游 #1481（URL 在第一个非 ASCII 字符处结束），fork 的写法删除；shader 二进制取上游后重新 `go generate`。上游 #1476 给 `platform.Clipboard.WriteData` 加了 `concealed` 参数，iOS/Android 后端已跟上签名，但还没有标记机密内容（iOS 的 `UIPasteboard` localOnly、Android 的 `EXTRA_IS_SENSITIVE`）。
   合并后对照上游这批新增（`RowClicked`、`WindowDoubleClicked`、`ui/video` 与 `Bitmap.UpdateYUV`、`Power.KeepRunning`、`App.ChosenLocale`、`ClipboardOptions.Concealed`、`ffi`/native modules、文本框的 `ReadOnly`/`Multiline` 无障碍状态、新的 landmark/tabpanel 角色）检查了 fork 新增代码，没有按规则 1 需要删除的重复实现。容易误判的两处：fork 的 `platform` 文本输入状态里的 `ReadOnly`/`Multiline` 是移动端键盘和原生选区的配置，上游 #1493 的是无障碍状态（`AccessReadOnly`/`AccessMultiline`），两者不同层；`ui/text_input_client.go` 的 `TextInputClient` 是上游的，fork 只在其上加了 UTF-16 适配。`desktopcontrol` 用 `purego.Dlopen` 加载的是系统框架，不属于 `ffi` 规定的应用自带库。iOS 还没有为新的 landmark/tabpanel 角色单独映射（落到默认处理）。
@@ -116,6 +116,22 @@
 - 2026-11-29 同步上游 64 个提交（`aea7eeb9..59401127`）。冲突三处：`ui/layoutcache_test.go` 字段清单取并集（上游的 `passClick`、fork 的 `touchHold touchPointer keyboardDismiss`）；`internal/platform/surface.go` 的 `SurfaceEvent` 两边都保留（上游 #2482 等的 `Handled *bool`，fork 的 `Snapshot`、`MarkedStart`/`MarkedEnd`）；`device_test.go` 两个测试都保留（fork 的 `TestDeviceAndKeyboard`、上游的 `TestDeviceOnDesktop`）。自动合并的 `ui/touch.go` 重复导入了 `scene`，删掉一份。上游 #2467 把 `enableTouch` 的八个函数变量改成一次性发布的 `atomic.Pointer`，fork 的触摸代码已经通过它调用，没有残留的旧变量，`go test -race -run Touch ./ui` 通过。`Handled` 是可选的，手机后端暂时不设置；平台契约没有新增方法，iOS、Android 的 `go vet` 都通过。#1525、#1571 仍然开着。
 
   验证：macOS/Linux/Windows 的 `go build ./...`；`go vet . ./ui ./ui/editor ./ui/richtext ./internal/platform ./internal/mobile/... ./internal/darwin ./cmd/mygo ./plugins/terminal/...` 与 Linux/Windows 后端 vet；iOS（`DEVELOPER_DIR` 指向 Xcode）与 Android（Homebrew 的 `android-ndk` 30，`ANDROID_NDK_HOME=/opt/homebrew/share/android-ndk`）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet；`go test` 覆盖根包、`ui`、`ui/editor`、`ui/richtext`、`ui/markdown/...`、`ui/video`、`internal/text`、`internal/platform`、`internal/mobile/...`、`internal/darwin`、终端与 updater 插件，全部通过；`../Miya` 的 `go build ./...` 通过。`go test -short ./cmd/mygo` 只有 `TestFetchSignedRetry`（`[429 ok]: 3 requests, want 2`）失败，合并前的 fork `main` 和上游 `aea7eeb9` 上同样稳定失败，不是这次合并引入的。
+
+- 2026-12-02 同步上游 87 个提交（`59401127..fbe98f5f`）。7 处文本冲突中，`bridge.go` 采用 #2628 的原子测试钩子，`ui/input.go` 采用 #2570 的终端按键修复。`mygo_test.go` 保留下载控制桩和两种退出回归，Core Text 保留两边的测试。`ui/dragdrop.go` 合入上游的列表边缘自动滚动并沿用 fork 的帧诊断。`ui/combobox.go` 和 `ui/layoutcache_test.go` 接上游 #1955/#1974 的节点引用与复用机制，`inspector_details.go` 的滚动条来源改用同一种引用解析，触摸字段重新排布后节点保持 2,240 字节。`go generate ./ui` 和 UI 迁移表校验通过。
+
+  对照自动合并的功能，`command.Palette` 是完整的模态命令面板，`ComboboxParts.Inline` 仍供 Miya 自行构建选项面板。`camera.Options.OnCode` 报告相机预览中的二维码，`scanner.Scan` 继续提供独立的扫码流程以及 Android 相册导入。Markdown 自定义菜单、相册 `Recent`/`Export`、短内容回弹、自拖动控件的触摸仲裁仍是 fork 扩展。手机的 `SetAspectRatio` 使用上游空实现，下载控制在桌面通过可选钩子注册，wire 协议无变化。#1525、#1571 仍待上游合并。
+
+  macOS、Linux、Windows 的 `CGO_ENABLED=0 go build ./...`、`go vet ./...` 与生产标签 vet 通过。js/wasm 构建与 vet、Android 全仓 vet、iOS 根包／UI／手机后端及插件 vet 通过。iOS 全仓 vet 在合并前后均受 `internal/e2e` 和 Metal 的桌面测试限制。Go 全仓测试唯一失败是 CLI 的 `TestFetchSignedRetry`，合并前的 `ac79257d` 也复现了 `[stall]: 4 requests, want 3`。根包和 UI 的合并相关测试通过了 `-race`。Miya 用干净检出和临时 `go.work` 指向本次合并的源码，`go build ./...` 通过。Bun 1.4.5 的构建、287 项测试及类型检查全通过，生成的 bridge 与上游一致。
+
+  发布体积（arm64，`-trimpath -tags mygo_noinspector -ldflags '-s -w -X github.com/egoist/mygo.production=1'`，Windows 另加 `-H=windowsgui`，同步前后都用 `-buildvcs=false`）：
+
+  | 平台 | counter-native 同步前 → 后（字节） | hello 同步前 → 后（字节） |
+  |---|---:|---:|
+  | macOS | 10,243,730 → 10,277,938（+34,208） | 9,936,658 → 9,954,370（+17,712） |
+  | Linux | 9,765,127 → 9,765,127 | 9,502,983 → 9,502,983 |
+  | Windows | 10,308,096 → 10,345,472（+37,376） | 9,796,096 → 9,829,888（+33,792） |
+
+  `-dumpdep` 和符号差异显示，新增路径主要来自上游的 IPC（`validateType → hasSource`、`method.call → method.invoke`）、macOS popover 与窗口圆角、Windows 的窗口尺寸处理与 D3D11 设备共享（`device.Acquire → AcquireOnGPU`）。`counter-native` 还链接了 UI 节点复用（`context.newElement → take`）和 macOS 的长段落排版（`coreText.shapeText → typesetWindowed`）。两款应用均未新增反射方法查找挂点。
 
 ## 规则
 
@@ -322,8 +338,8 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 进行中的上游 PR：
 
-- #1525（2026-11-09 开为草稿，2026-11-21 确认仍待合并）：`plugins/desktopcontrol` 作为纯 Go 官方插件，附 `examples/desktopcontrol` 和 `docs/plugins/desktopcontrol.md`。不含 `RunPrivacy`（gamma 遮屏），它留在 fork，之后单独提交。分支 `pr/desktopcontrol-plugin`，worktree `~/.cache/mygo-pr/desktopcontrol`。合并后按规则 1 改用上游版本，fork 只保留 `privacy*`。
-- #1571（2026-11-09 开为草稿，2026-11-21 确认仍待合并）：loading 插件默认 30 fps（`Options.FPS`、`DefaultFPS`），`Painter.AnimationFrameRate` 在窗口没有键盘焦点时请求一半的帧，`ui.Tester.SetRefreshRate`。fork 的提交是 `2035305e`。上游版本的 `AnimationFrameRate` 保留上游的 `p.rt.repainting = true`，fork 用的是 frame-why 诊断的 `repaintFrames(false)`，其余相同。分支 `pr/loading-fps`，worktree `~/.cache/mygo-pr/loading-fps`。合并后同步时 `ui/paint.go` 以上游为准，同时保留 fork 的 `repaintFrames`。
+- #1525（2026-11-09 开为草稿，2026-12-02 确认仍待合并）：`plugins/desktopcontrol` 作为纯 Go 官方插件，附 `examples/desktopcontrol` 和 `docs/plugins/desktopcontrol.md`。不含 `RunPrivacy`（gamma 遮屏），它留在 fork，之后单独提交。分支 `pr/desktopcontrol-plugin`，worktree `~/.cache/mygo-pr/desktopcontrol`。合并后按规则 1 改用上游版本，fork 只保留 `privacy*`。
+- #1571（2026-11-09 开为草稿，2026-12-02 确认仍待合并）：loading 插件默认 30 fps（`Options.FPS`、`DefaultFPS`），`Painter.AnimationFrameRate` 在窗口没有键盘焦点时请求一半的帧，`ui.Tester.SetRefreshRate`。fork 的提交是 `2035305e`。上游版本的 `AnimationFrameRate` 保留上游的 `p.rt.repainting = true`，fork 用的是 frame-why 诊断的 `repaintFrames(false)`，其余相同。分支 `pr/loading-fps`，worktree `~/.cache/mygo-pr/loading-fps`。合并后同步时 `ui/paint.go` 以上游为准，同时保留 fork 的 `repaintFrames`。
 
 已被上游合并的 fork 改动：#928（macOS 空闲唤醒）、#1057（CJK 强调）、#1058（链接实线下划线）、#1077（zsh shell integration，上游在其基础上做了修改）、#1305（同步更新在 1 秒后放行，2026-11-06 同步时 `view.go` 取上游，两边的测试都保留）、#1530（macOS 原生 popover 跟随应用外观，2026-11-09 合并；同步时自动合并在 `showPopover` 里留下了 fork 和上游各一份 `setAppearance`，删掉 fork 那份，`popover.go` 与上游一致）、#1302（终端链接识别：Unicode 路径、带引号的路径、`(行,列)` 和 `#L行C列`，2026-11-07 同步时改用上游，见下表）。
 
@@ -346,13 +362,13 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | `deccef93` | 窗口空闲释放文本缓冲改用上游的 `System.ReleaseShaping`；删除 `ReleaseScratch` 和各引擎的 `releaseScratch` | #1301 已关闭 |
 | `deccef93` | 终端同步更新的唤醒改用上游的 `holdDue` | #1305 已被上游合并 |
 | `d298e2d8` | 终端路径识别改用上游 #1302 的 `pathAt`/`pathOf`/`urlAt`/`matchAt`/`balanced`；删除 fork 的 `pathTokenPattern`、`pathLocationPattern`、`linkProseDelimiters`、`trimLinkToken` 和旧的 `matchLink` 主体 | `matchLink` 只剩适配层：把上游返回的列范围换回 rune 下标，从 `path:line:col` 解析出 `Line`/`Column`，`raw` 就是交给 `OpenLink` 的字符串。行为变化：`main.go:0` 现在按上游打开 `main.go` |
+| `28158a24`（#2570，2026-12-02 同步） | macOS 终端打字采用上游的 `keyDownPhysical`。已删除 fork `0406ebc6` 的 `focusTakesTextItself` 及重复的 UI 测试 | 保留实际终端在按键抬起前收到文本的回归测试 `TestContentWindowTerminalTypesOnPress` |
 
 此外，滚动条策略在更早的合并中已经采用上游的“悬停时显示”和 `KeepScrollbars`。`93e7fb70`（延迟帧计时）优化的是 fork 自己的 API，不是上游的。
 
 ## 待提交上游的候选（尚未提交）
 
 - 触摸拖动交给自绘控件（`ui/touch.go`）：手指在一个自己拖动数值的控件（如 `SliderBase`）上拖动时，原来会被外层的 `Draggable` 祖先截走（`draggableAlong` 先于 `dragsPress`），而且按压还在 `pressDelay` 等待期间时 `rt.pressed` 为 nil，`dragsPress` 直接判定为平移。修复：`dragTarget` 在没有按压时取命中链上最内层的自拖动控件，`draggableAlong` 遇到它就让出，`drivesAxis` 只让控件接管它所在的长边方向（竖向拖动仍滚动外层容器）。测试 `ui/touch_drag_test.go` 的三个用例在修复前失败。**Miya 在用**（手机强度条）。通用，可以提交上游。
-- `0406ebc6`：`ui` 把「取文本本身」的元素（`HandleInput` + `TextCaret`，如终端）留下的打字按键当作已处理，macOS 因此跳过输入法，终端只在**抬起**按键时才收到字母，快速连打时前一个字母会丢（上游 #2419 只处理了有 editor 的文本框）。修在 `ui/input.go` 的 `keyDownPhysical`：这类元素留下的打字按键不置 `keyHandled`（新增 `focusTakesTextItself`）。测试 `ui.TestKeyHandledTakesTextItself` 和 `internal/e2e.TestContentWindowTerminalTypesOnPress` 在修复前失败。上游同步时注意这条要移植成上游的写法。
 - 搜索匹配以宽字符结尾时，上游的 `viewportMatches` 少高亮最后一个单元格（fork 原来的 `Highlights` 处理过）。
 - reflow 后上游的搜索保留了匹配，但丢失了选中状态（查找栏显示“0 of 1”）。
 - `fae3d440`：frame-why 诊断和 `LoopFPS`（提交时去掉 `AGENTS.md` 的改动）。

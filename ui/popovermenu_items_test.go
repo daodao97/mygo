@@ -558,3 +558,52 @@ func TestShortcutTextInABrowserOnAMac(t *testing.T) {
 		}
 	}
 }
+
+// A drawn item that cannot run is in TextMuted, its label and its keys,
+// at full opacity: not faded again as a disabled element, which left it
+// at 2:1 on the light theme (#2566).
+func TestPopoverMenuDisabledItemInk(t *testing.T) {
+	for _, th := range []*Theme{LightTheme(), DarkTheme()} {
+		a := &itemsApp{theme: th}
+		a.build = func(m *Menu) {
+			m.Item("Redo").Trailing("Ctrl+Y").Disabled(true)
+			m.Item("Cut").Trailing("Ctrl+X")
+		}
+		tt := coreNewTester(a.view, 400, 300)
+		if err := tt.Click("File"); err != nil {
+			t.Fatal(err)
+		}
+		img := tt.Image()
+		s := tt.h.scale
+		cut, _ := tt.Find("Cut")
+		panel := img.RGBAAt(int((cut.X-3)*s), int((cut.Y+cut.H/2)*s))
+		bg := Color{R: panel.R, G: panel.G, B: panel.B, A: 255}
+		// strongest is the pixel of text that contrasts most with the panel.
+		strongest := func(text string) Color {
+			r, ok := tt.Find(text)
+			if !ok {
+				t.Fatalf("no %q: %q", text, tt.Texts())
+			}
+			best, ratio := bg, 1.0
+			for y := int(r.Y * s); y <= int((r.Y+r.H)*s); y++ {
+				for x := int(r.X * s); x <= int((r.X+r.W)*s); x++ {
+					p := img.RGBAAt(x, y)
+					c := Color{R: p.R, G: p.G, B: p.B, A: 255}
+					if k := contrastRatio(c, bg); k > ratio {
+						best, ratio = c, k
+					}
+				}
+			}
+			return best
+		}
+		for _, text := range []string{"Redo", "Ctrl+Y"} {
+			if c := strongest(text); !sameRGB(c, th.TextMuted) {
+				t.Errorf("dark=%v: %s, disabled, at most %v (%.2f:1), not TextMuted %v (%.2f:1)", th.Dark, text,
+					c, contrastRatio(c, bg), th.TextMuted, contrastRatio(th.TextMuted, bg))
+			}
+		}
+		if c := strongest("Cut"); !sameRGB(c, th.Text) {
+			t.Errorf("dark=%v: Cut at most %v, not Text %v", th.Dark, c, th.Text)
+		}
+	}
+}

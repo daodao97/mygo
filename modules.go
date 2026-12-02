@@ -1179,6 +1179,8 @@ func NotificationsSupported() bool {
 // which leaves WebView2 out, reports false.
 func WebViewAvailable() bool { return backend().WebViewAvailable() }
 
+var notificationImagesOnce sync.Once
+
 // NewNotification creates a notification; call Show to display it.
 func NewNotification(opts NotificationOptions) *Notification {
 	id := opts.ID
@@ -1193,7 +1195,7 @@ func NewNotification(opts NotificationOptions) *Notification {
 	}
 	opts.Image = slices.Clone(opts.Image)
 	if len(opts.Image) > 0 {
-		linkNotificationImages()
+		notificationImagesOnce.Do(linkNotificationImages)
 	}
 	if opts.Sender != nil {
 		sender := *opts.Sender

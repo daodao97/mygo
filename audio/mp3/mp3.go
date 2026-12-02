@@ -62,6 +62,13 @@ func (d *decoder) Read(dst []float32) (int, error) {
 		dst[i] = float32(int16(binary.LittleEndian.Uint16(b[2*i:]))) / (1 << 15)
 	}
 	if got > 0 {
+		// A read can decode frames and then fail on a corrupt frame or on
+		// the input. Keep the samples decoded so far, and report the
+		// failure with them. An ordinary end of the file stays deferred,
+		// so that the next read reports it.
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return got / 2, err
+		}
 		return got / 2, nil
 	}
 	if err == io.ErrUnexpectedEOF {

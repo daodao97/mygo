@@ -172,6 +172,48 @@ try {
 
 `err.method` 是失败方法的名称，即 `"Notes.Add"`。
 
+### 取消调用
+
+调用可以用 `AbortSignal` 取消，就像 `fetch` 那样。客户端的方法用 `with` 接收调用的选项，它返回带这些选项调用的方法：
+
+```ts
+const ac = new AbortController();
+const note = await Notes.add.with({ signal: ac.signal })("Groceries");
+```
+
+中止会取消方法的上下文，让接收上下文的方法停止正在做的事：把上下文传给具体的工作，见[context 与调用窗口](#context-与调用窗口)。不接收上下文的方法会运行到结束，它的回复也不再有用：信号一中止，promise 就以信号的原因进入拒绝状态。
+
+```go
+// Export writes the notes to a file. It stops when the page cancels the
+// call.
+func (n *Notes) Export(ctx context.Context, path string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for _, note := range n.notes {
+		if _, err := f.WriteString(note.Title); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+	}
+	return nil
+}
+```
+
+不用生成的客户端时，`callWith` 做同样的事：
+
+```ts
+import { callWith } from "mygo-runtime";
+
+await callWith("Notes.Export", ["notes.txt"], { signal: ac.signal });
+```
+
 ## 事件
 
 事件把值从 Go 送到页面。在包级别用其载荷类型声明事件，这样 `mygo generate` 能找到它们：
@@ -270,15 +312,62 @@ await done; // rejects if Tail returned an error
 
 如何选择事件和通道？事件会发送给页面的所有监听器，页面存在期间都可以接收；通道只传递一次调用的结果，并随调用结束而关闭。
 
+## 数据源
+
+随时间接收值的方法，例如上传的分块、录音的采样、正在输入的长文本，通过 `*mygo.Source[T]` 参数接收它们，方向与通道相反：
+
+```go
+// Save writes what the page sends to a file.
+func (Files) Save(ctx context.Context, name string, data *mygo.Source[[]byte]) error {
+	f, err := os.Create(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for chunk, err := range data.Values() {
+		if err != nil {
+			return err
+		}
+		if _, err := f.Write(chunk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+```
+
+客户端把这个参数的类型定为 `mygo-runtime` 的 `Source`，由页面创建它并在该位置传入，然后填充并关闭它：
+
+```ts
+import { Source } from "mygo-runtime";
+import { Files } from "./mygo";
+
+const data = new Source<string>();
+const done = Files.save("report.bin", data);
+for (const chunk of chunks) await data.send(btoa(chunk));
+data.close();
+await done; // rejects if Save returned an error
+```
+
+- Go 的 `[]byte` 参数以 base64 字符串传递，与 JSON API 的其他地方一样：发送字节的页面要先编码（上例中的 `btoa`），方法收到的是解码后的字节。
+- 值按顺序送达。`Recv` 每次返回一个值；页面关闭数据源且值都已取完后，它返回 `io.EOF`。`Values` 迭代这些值并在那里结束，不产生错误：只有数据源因其他原因结束时，它才产生一个错误。
+- 页面的 `close()` 结束的是发送，而不是调用：方法仍会返回结果，结果随后到达。方法返回或调用 `Close` 时数据源也会关闭：此后 `send` 会被拒绝。
+- 方法尚未取走的值超过一 MiB 时（每个值按 JSON 文本长度加 64 计算），`send` 会等待，避免页面发送的速度超过方法处理的速度，导致数据在内存中堆积。
+- 页面导航离开或窗口关闭会取消调用：`Recv` 返回上下文的错误。
+
+一个数据源只服务一次调用，并且和通道一样只能作为参数。先把它传给调用，再发送：在此之前 `send` 会被拒绝。
+
 ## 不用生成的客户端
 
 `mygo-runtime` 按名称调用方法、订阅事件，没有构建步骤的页面可以在 `window.mygo` 上访问同样的函数：
 
 ```ts
-import { call, on } from "mygo-runtime";
+import { call, callWith, on } from "mygo-runtime";
 
 const note = await call<Note>("Notes.Add", "Groceries");
 on<ExportProgress>("progress", (p) => console.log(p));
+// A call that the page may cancel.
+await callWith("Notes.Export", ["notes.txt"], { signal: ac.signal });
 ```
 
 ```html
@@ -306,6 +395,26 @@ mygo.NewWindow(mygo.WindowOptions{
 `"*"` 信任每个来源，包括页面导航到的任何站点：在显示你无法控制的内容的窗口中避免使用它。页面中嵌入的 iframe 永远不能调用 Go，无论其来源是什么；只有窗口的顶层页面可以。
 
 受信任的页面还能做什么，以及如何显示不属于应用的内容：见[信任](frontend.md#信任)。
+
+## 中间件
+
+`mygo.Intercept` 在每个绑定方法的调用外注册中间件，就像 `net/http` 的中间件包装请求：身份验证、日志、限流、指标，集中在一处，而不必写在每个方法里。
+
+```go
+mygo.Intercept(func(ctx context.Context, call mygo.CallInfo, next func(context.Context) (any, error)) (any, error) {
+	if !signedIn(mygo.CallerWindow(ctx)) {
+		return nil, errors.New("sign in first")
+	}
+	start := time.Now()
+	v, err := next(ctx)
+	log.Printf("%s took %s (%v)", call.Method, time.Since(start), err)
+	return v, err
+})
+```
+
+中间件在调用自己的 goroutine 上运行，在页面通过上面的信任检查、参数解码之后，方法运行之前。`call.Method` 是 `"Service.Method"`，`call.Args` 是解码后的参数，不含方法开头的 `context.Context`；只读取它们，不要修改。`next` 用传给它的上下文运行方法或链中余下的部分，所以中间件可以派生一个带截止时间或值的上下文；传入 nil 时使用调用自己的上下文。每一步的 `next` 最多运行一次：第二次调用会返回错误，不会再次运行方法。不调用 `next` 就返回会让调用短路：方法不会运行，返回的错误使页面的 promise 进入拒绝状态。结果可以被包装或替换，但仍必须能编码为方法的结果类型。中间件中的 panic 会成为调用的错误，与方法中的 panic 一样。
+
+`Intercept(a, b)` 让 `a` 包着 `b`，`b` 包着方法；之后的调用会追加到链上。在 `App.Run` 之前注册，才能包装每一次调用。插件的调用也会经过这条链，名为 `plugin:<name>.<Method>`；MyGo 自己的页面对其窗口的调用也一样，名为 `mygo:window.<Method>`（页面自己绘制的标题栏的控件，以及 `BindWindowControls` 的控件）。按 `call.Method` 过滤即可跳过它们。
 
 ## 从 Go 到页面
 

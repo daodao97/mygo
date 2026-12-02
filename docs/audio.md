@@ -40,6 +40,30 @@ and other long audio, and `NewPlayer` does the same with any `Decoder`.
 Close a stream's player when you are done with it: it closes the file. A
 sound's players need no closing.
 
+## Waveforms
+
+`ReadPeaks` reads a decoder to EOF and keeps the minimum and maximum of
+each group of frames. It holds a read buffer and the peaks, which you can
+draw as vertical bars in an editor or playback timeline. The extrema span
+the channels a player plays (the first two), preserving sharp transients even when opposite signals in
+two channels would cancel in a downmix.
+
+Use a file opened separately from playback. For a long recording,
+compute the peaks off the UI thread and reuse them when drawing.
+
+```go
+d, _, err := audio.NewDecoder(f)
+if err != nil {
+	return err
+}
+framesPerPeak := max(1, d.SampleRate()/100) // about 10 ms per bar
+peaks, frameCount, err := audio.ReadPeaks(d, framesPerPeak)
+```
+
+Peak `i` starts at frame `i * framesPerPeak` from the decoder's starting
+position. Use `frameCount` to place the end of the waveform, since the
+last peak can cover fewer frames and the decoder's length may be unknown.
+
 ## Players
 
 A `Player` plays, pauses (`Pause`), and goes back to the start (`Stop`);
@@ -150,7 +174,26 @@ func (t *tone) Read(buf []float32) (int, error) {
 audio.NewPlayer(&tone{}).Play()
 ```
 
-`NewSound` takes samples an app computed once.
+`NewSound` takes samples an app computed once, and `WriteWAV` writes a sound
+back out as WAV: 16-bit PCM, which every system plays. A tool that generates
+effects saves them that way, and any sound, decoded from any format, encodes
+to WAV:
+
+```go
+s := audio.NewSound(48000, 1, samples)
+f, err := os.Create("tone.wav")
+if err != nil {
+	return err
+}
+defer f.Close()
+if err := s.WriteWAV(f); err != nil {
+	return err
+}
+```
+
+Writing clips samples beyond -1 and 1, which a sound mixed past full scale
+has, rather than wrapping them, which would click, and a sample that is not a
+number is silence.
 
 ### MP4
 

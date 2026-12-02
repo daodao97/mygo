@@ -2,6 +2,7 @@ package ui
 
 import (
 	"hash/fnv"
+	"image"
 	"image/color"
 	"math"
 	"testing"
@@ -428,6 +429,20 @@ func TestAvatar(t *testing.T) {
 	}
 	tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
 	accessNode(t, tt.h.access, platform.RoleImage, "Ada Lovelace")
+}
+
+func TestAvatarImageFillsOverriddenSize(t *testing.T) {
+	bmp := NewBitmap(image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	var avatar *node
+	coreNewTester(func(c *context) {
+		avatar = coreAvatar(c, "Ada Lovelace", bmp).Size(64, 64).Radius(32)
+	}, 200, 100)
+	if avatar == nil || avatar.first == nil {
+		t.Fatal("avatar image child missing")
+	}
+	if avatar.first.w != 64 || avatar.first.h != 64 {
+		t.Fatalf("avatar image size = %vx%v, want 64x64", avatar.first.w, avatar.first.h)
+	}
 }
 
 func TestInitials(t *testing.T) {

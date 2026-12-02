@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -63,6 +64,14 @@ func TestMain(m *testing.M) {
 	}
 	fb = fake.New()
 	backendOnce.Do(func() { theBackend = fb })
+	// The fake backend's download controls, which record what they do.
+	linkNativeDownloadControls = func(platform.DownloadProgress) func(platform.Page, string, string, platform.DownloadAction) error {
+		return func(p platform.Page, url, path string, action platform.DownloadAction) error {
+			return p.(interface {
+				ControlDownload(url, path string, action platform.DownloadAction) error
+			}).ControlDownload(url, path, action)
+		}
+	}
 	if os.Getenv("MYGO_TEST_STUCK_QUIT") != "" {
 		stuckQuit()
 	}
@@ -83,9 +92,15 @@ func TestMain(m *testing.M) {
 	App.SetName("MyGoTest")
 	// Keep running when tests close their windows.
 	App.OnWindowAllClosed(func() {})
-	App.WhenReady(func() {
-		go func() { os.Exit(m.Run()) }()
-	})
+	if ext := os.Getenv("MYGO_TEST_FILE_EXTENSION"); ext != "" {
+		App.SetOpenFileExtensions(ext)
+		App.OnOpenFile(func(path string) { fmt.Println(path) })
+		whenLaunched(func() { os.Exit(0) })
+	} else {
+		App.WhenReady(func() {
+			go func() { os.Exit(m.Run()) }()
+		})
+	}
 	if err := App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -97,11 +112,17 @@ func testWindow(t *testing.T, opts WindowOptions) (*Window, *fake.Window) {
 	t.Helper()
 	w := NewWindow(opts)
 	t.Cleanup(w.Destroy)
-	wins := fb.Windows()
-	fw := wins[len(wins)-1]
+	fw := fakeWindow(w)
 	// Like a page loaded with LoadHTML.
 	onMain(func() { fw.H.NavigationCommitted("about:blank") })
 	return w, fw
+}
+
+// fakeWindow returns the fake native window of w. Not the backend's last
+// window: what a test before left running, as a document it had opened,
+// can create one at any time.
+func fakeWindow(w *Window) *fake.Window {
+	return onMainValue(func() *fake.Window { return w.native.(*fake.Window) })
 }
 
 // readyWindow is testWindow for a window whose page is loaded.
@@ -805,6 +826,13 @@ func TestMessagesNeedTheSecret(t *testing.T) {
 }
 
 func TestWindowControls(t *testing.T) {
+	// The controls that place a window are bound by BindWindowControls,
+	// and until then a page calling one is told to call it.
+	if err := notBound("mygo:window.SetSize"); !strings.Contains(err.Error(), "mygo.BindWindowControls") {
+		t.Errorf("notBound(SetSize) = %v", err)
+	}
+	BindWindowControls()
+	BindWindowControls() // does nothing
 	w, fw := testWindow(t, WindowOptions{})
 	call(t, fw, 1, "mygo:window.Maximize")
 	if !w.IsMaximized() {
@@ -817,6 +845,59 @@ func TestWindowControls(t *testing.T) {
 	call(t, fw, 3, "mygo:window.SetTitle", "Set by page")
 	if w.Title() != "Set by page" {
 		t.Errorf("title = %q", w.Title())
+	}
+	call(t, fw, 4, "mygo:window.SetSize", 600, 400)
+	if width, height := w.Size(); width != 600 || height != 400 {
+		t.Errorf("SetSize left the window %dx%d", width, height)
+	}
+	call(t, fw, 5, "mygo:window.SetPosition", 30, 40)
+	if x, y := w.Position(); x != 30 || y != 40 {
+		t.Errorf("SetPosition left the window at %d,%d", x, y)
+	}
+	// GetBounds reports the frame the two calls made, in DIPs, under the
+	// names a page reads: the x, y, width and height of a rectangle.
+	if m := call(t, fw, 6, "mygo:window.GetBounds"); m["v"] != nil {
+		want := map[string]any{"x": 30.0, "y": 40.0, "width": 600.0, "height": 400.0}
+		got, _ := m["v"].(map[string]any)
+		if !maps.Equal(got, want) {
+			t.Errorf("GetBounds = %v, want %v", m["v"], want)
+		}
+	}
+	call(t, fw, 7, "mygo:window.SetFullScreen", true)
+	if !w.IsFullScreen() {
+		t.Error("SetFullScreen(true)")
+	}
+	if m := call(t, fw, 8, "mygo:window.IsFullScreen"); m["v"] != true {
+		t.Errorf("IsFullScreen = %v", m)
+	}
+	call(t, fw, 9, "mygo:window.SetAlwaysOnTop", true)
+	if m := call(t, fw, 10, "mygo:window.IsAlwaysOnTop"); m["v"] != true {
+		t.Errorf("IsAlwaysOnTop after SetAlwaysOnTop(true) = %v", m)
+	}
+	call(t, fw, 11, "mygo:window.SetAlwaysOnTop", false)
+	if m := call(t, fw, 12, "mygo:window.IsAlwaysOnTop"); m["v"] != false {
+		t.Errorf("IsAlwaysOnTop after SetAlwaysOnTop(false) = %v", m)
+	}
+	call(t, fw, 13, "mygo:window.Minimize")
+	if m := call(t, fw, 14, "mygo:window.IsMinimized"); m["v"] != true {
+		t.Errorf("IsMinimized = %v", m)
+	}
+	// The window has the keyboard before Focus is called, which would say
+	// nothing: it is left first, then given it again by the page.
+	fw.Blur()
+	if m := call(t, fw, 15, "mygo:window.IsFocused"); m["v"] != false {
+		t.Errorf("IsFocused after Blurred = %v", m)
+	}
+	call(t, fw, 16, "mygo:window.Focus")
+	if m := call(t, fw, 17, "mygo:window.IsFocused"); m["v"] != true {
+		t.Errorf("IsFocused after Focus = %v", m)
+	}
+	if !w.IsFocused() {
+		t.Error("Focus left the window unfocused")
+	}
+	call(t, fw, 18, "mygo:window.Center")
+	if n := fw.Centers(); n != 1 {
+		t.Errorf("Center was called %d times, want 1", n)
 	}
 }
 
@@ -1312,8 +1393,9 @@ func TestEvalLateReply(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	delivered := make(chan struct{})
 	var once sync.Once
-	evalCanceled = func() { once.Do(func() { close(delivered) }) }
-	t.Cleanup(func() { evalCanceled = nil })
+	canceled := func() { once.Do(func() { close(delivered) }) }
+	evalCanceled.Store(&canceled)
+	t.Cleanup(func() { evalCanceled.Store(nil) })
 	fw.AsyncCallback = func(body string, reply func(string, error)) {
 		postMain(func() {
 			cancel()
@@ -1438,7 +1520,12 @@ func TestEvalAfterQuit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"while stopping: " + errLoopStopped.Error() + "\n", "stopped: " + errDestroyed.Error() + "\n"} {
+	for _, want := range []string{
+		"while stopping: " + errLoopStopped.Error() + "\n",
+		"stopped: " + errDestroyed.Error() + "\n",
+		"capture while stopping: " + errLoopStopped.Error() + "\n",
+		"capture stopped: " + errDestroyed.Error() + "\n",
+	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
@@ -1457,6 +1544,8 @@ func evalAfterQuit() {
 		}
 		_, err := w.Page().Eval("1")
 		fmt.Printf("%s: %v\n", when, err)
+		_, err = w.CapturePage()
+		fmt.Printf("capture %s: %v\n", when, err)
 	}
 	fb.IgnoresQuit = true
 	stopGrace = 0

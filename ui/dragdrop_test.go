@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -151,6 +152,102 @@ func TestListReorder(t *testing.T) {
 	tt.settle()
 	if len(moves) != 3 || !slices.Equal(moves[2], []int{5, 0}) {
 		t.Errorf("moves %v, items %q", moves, items)
+	}
+	// Dragging past the list's top or bottom edge keeps the drop indicator
+	// and reorders to the start or end.
+	chosen.Clear()
+	b, _ = tt.Find("b")
+	tt.Press(b.X, b.Y+b.H/2)
+	tt.Move(b.X, b.Y)
+	tt.Move(b.X, -20)
+	if s.frame.e.paintAfterFn == nil {
+		t.Fatal("drop indicator disappeared when pointer moved above the list")
+	}
+	tt.Release(b.X, -20)
+	if len(moves) != 4 || !slices.Equal(moves[3], []int{5, 0}) || items[0] != "b" {
+		t.Errorf("drop above list: moves %v, items %q", moves, items)
+	}
+	b, _ = tt.Find("b")
+	tt.Press(b.X, b.Y+b.H/2)
+	tt.Move(b.X, b.Y+b.H)
+	tt.Move(b.X, 450)
+	if s.frame.e.paintAfterFn == nil {
+		t.Fatal("drop indicator disappeared when pointer moved below the list")
+	}
+	tt.Release(b.X, 450)
+	if len(moves) != 5 || !slices.Equal(moves[4], []int{0, 6}) || items[5] != "b" {
+		t.Errorf("drop below list: moves %v, items %q", moves, items)
+	}
+
+	// Beside the list, as over a sidebar, the rows have no place.
+	items = []string{"a", "b", "c", "d", "e", "f"}
+	moves = nil
+	tt = coreNewTester(func(c *context) {
+		coreRow(c).Fill().Children(func() {
+			coreBox(c).Size(100, 400)
+			coreList(c, &s, len(items), func(i int) {
+				coreText(c, items[i]).Padding(8)
+			}).Grow(1)
+		})
+	}, 300, 400)
+	b, _ = tt.Find("b")
+	e, _ = tt.Find("e")
+	tt.Press(b.X, b.Y+b.H/2)
+	tt.Move(b.X, b.Y)
+	tt.Move(50, e.Y)
+	if tt.rt.drag == nil || tt.rt.drag.over != 0 {
+		t.Errorf("the rows over the sidebar are over %v", tt.rt.drag)
+	}
+	tt.Release(50, e.Y)
+	if len(moves) != 0 {
+		t.Errorf("rows dropped beside the list moved: %v", moves)
+	}
+}
+
+// A list running under bars floating over its ends, which its scroll bars
+// keep clear of (ScrollbarInsets), scrolls as a row dragged nears a bar,
+// and on over it, where the row still drops (#2592).
+func TestListReorderScrollsUnderBars(t *testing.T) {
+	var moves [][]int
+	s := ListState{Reorder: func(rows []int, to int) { moves = append(moves, append(slices.Clone(rows), to)) }}
+	tt := coreNewTester(func(c *context) {
+		coreBox(c).Fill().Children(func() {
+			coreList(c, &s, 60, func(i int) {
+				coreText(c, fmt.Sprint("row ", i)).Padding(8)
+			}).Fill().Padding(64, 0, 84).ScrollbarInsets(64, 0, 84, 0)
+			coreBox(c).Absolute().Left(0).Top(0).Size(300, 64).Background(Color{A: 1})
+			coreBox(c).Absolute().Left(0).Bottom(0).Size(300, 84).Background(Color{A: 1})
+		})
+	}, 300, 400)
+	st := s.frame.e.st
+	r, _ := tt.Find("row 2")
+	hold := func(y float32) float64 {
+		was := st.scrollY
+		tt.Move(r.X+10, y)
+		for range 10 {
+			tt.Advance(16 * time.Millisecond)
+		}
+		return st.scrollY - was
+	}
+	tt.Press(r.X+10, r.Y+r.H/2)
+	tt.Move(r.X+10, r.Y)
+	if d := hold(150); d != 0 {
+		t.Fatalf("held in the middle, the list scrolled %v", d)
+	}
+	near := hold(400 - 84 - 8)
+	over := hold(400 - 20)
+	if near <= 0 || over <= near {
+		t.Fatalf("held above the bottom bar the list scrolled %v, over it %v", near, over)
+	}
+	if d := tt.rt.drag; d == nil || d.over != s.frame.e.id {
+		t.Fatalf("over the bottom bar, the row is over %v", d)
+	}
+	if up := hold(20); up >= 0 {
+		t.Fatalf("over the top bar the list scrolled %v", up)
+	}
+	tt.Release(r.X+10, 400-20)
+	if len(moves) != 1 || moves[0][1] <= 8 {
+		t.Errorf("dropped over the bottom bar after scrolling: moves %v", moves)
 	}
 }
 

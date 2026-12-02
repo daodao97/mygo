@@ -376,7 +376,7 @@ func coreRangeSlider(c *context, low, high *float64, lo, hi, step float64) *node
 			knob.flags |= flagDraggable | flagHover
 			knob.hasRange, knob.accRange, knob.accStep = true, [3]float64{lo, hi, *v}, keyStep
 			// Named after the slider, as "Price minimum".
-			knob.label, knob.nameFrom, knob.nameJoin = []string{"minimum", "maximum"}[k], e, true
+			knob.label, knob.nameFrom, knob.nameJoin = []string{"minimum", "maximum"}[k], refTo(e), true
 			knob.afterInput(func() {
 				back, forth := knob.arrows()
 				switch {
@@ -486,7 +486,7 @@ func coreAvatar(c *context, name string, image *Bitmap) *node {
 	e := coreBox(c).Size(size, size).Radius(size / 2).Clip().Shrink(0).Center().Role(RoleImage).Label(name)
 	e.widget = "Avatar"
 	if image != nil {
-		e.Children(func() { coreImage(c, image).Fit(Cover).Size(size, size) })
+		e.Children(func() { coreImage(c, image).Fit(Cover).Fill() })
 		return e
 	}
 	// The hue of the name's FNV-1a hash.

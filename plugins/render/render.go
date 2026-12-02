@@ -195,12 +195,12 @@ type Options struct {
 	// Quality is that of the JPEGs of Images, from 1 to 100, 90 when
 	// zero.
 	Quality int
-	// ConstantRate has Video encode every frame. Otherwise a frame that
-	// shows what the frame before showed is neither drawn nor encoded: the
-	// one before lasts longer, as one sample of the video, so a video that
-	// holds still is made and played at little cost. Some video editors
-	// take constant frame rates alone.
-	ConstantRate bool
+	// ConstantFrameRate has Video encode every frame. Otherwise a frame
+	// that shows what the frame before showed is neither drawn nor
+	// encoded: the one before lasts longer, as one sample of the video, so
+	// a video that holds still is made and played at little cost. Some
+	// video editors take constant frame rates alone.
+	ConstantFrameRate bool
 }
 
 // Progress tells how a render goes.
@@ -278,10 +278,10 @@ type holder interface {
 }
 
 // holder returns out as a holder, unless it is none or o asks for every
-// frame (ConstantRate).
+// frame (ConstantFrameRate).
 func (o Options) holder(out sink) holder {
 	h, ok := out.(holder)
-	if !ok || o.ConstantRate {
+	if !ok || o.ConstantFrameRate {
 		return nil
 	}
 	return h

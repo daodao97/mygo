@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -322,8 +324,9 @@ func (b *Backend) buildMenu(m *platform.Menu, title string, owner int) id {
 		item := b.buildItem(it, owner, metrics)
 		send(menu, "addItem:", uintptr(item))
 		if it.Role == "zoomIn" {
-			// Also accept Cmd+= (no shift) like other macOS apps.
-			alt := b.buildItem(&platform.MenuItem{ID: it.ID, Label: it.Label, Role: it.Role, Accelerator: "CmdOrCtrl+=", Enabled: it.Enabled}, owner, menuMetrics{})
+			// Also accept Cmd+= (no shift) like other macOS apps, while the
+			// item keeps the shortcut of its role (zoomInTwinAccelerator).
+			alt := b.buildItem(&platform.MenuItem{ID: it.ID, Label: it.Label, Role: it.Role, Accelerator: zoomInTwinAccelerator(it.Accelerator), Enabled: it.Enabled}, owner, menuMetrics{})
 			send(alt, "setHidden:", 1)
 			if respondsTo(alt, "setAllowsKeyEquivalentWhenHidden:") {
 				send(alt, "setAllowsKeyEquivalentWhenHidden:", 1)
@@ -332,6 +335,17 @@ func (b *Backend) buildMenu(m *platform.Menu, title string, owner int) id {
 		}
 	}
 	return menu
+}
+
+// zoomInTwinAccelerator returns the shortcut of the hidden twin of a "Zoom
+// In" item of shortcut acc: Cmd+= while the item has Cmd+Plus, its role's
+// shortcut, and none once the app gives it another or none, which leaves
+// Cmd+= to the command the app gives it (#2620).
+func zoomInTwinAccelerator(acc string) string {
+	if key, mods := keyEquivalent(acc); key == "+" && mods == 1<<20 {
+		return "CmdOrCtrl+="
+	}
+	return ""
 }
 
 func (b *Backend) buildItem(it *platform.MenuItem, owner int, metrics menuMetrics) id {
@@ -1356,9 +1370,13 @@ func (b *Backend) UpdateMenuItem(it *platform.MenuItem) {
 	withPool(func() {
 		key, mods := keyEquivalent(it.Accelerator)
 		for _, n := range itemsByID[it.ID] {
-			// The hidden Cmd+= twin of "Zoom In" only follows the enabled state.
+			// The hidden Cmd+= twin of "Zoom In" follows the enabled state,
+			// and has Cmd+= only while the item has its role's shortcut.
 			if it.Role == "zoomIn" && sendBool(n.item, "isHidden") && respondsTo(n.item, "allowsKeyEquivalentWhenHidden") &&
 				sendBool(n.item, "allowsKeyEquivalentWhenHidden") {
+				twinKey, twinMods := keyEquivalent(zoomInTwinAccelerator(it.Accelerator))
+				send(n.item, "setKeyEquivalent:", uintptr(nsString(twinKey)))
+				send(n.item, "setKeyEquivalentModifierMask:", uintptr(twinMods))
 				send(n.item, "setEnabled:", boolArg(it.Enabled))
 				continue
 			}
@@ -1466,13 +1484,14 @@ func keyEquivalent(acc string) (string, uint) {
 	if a.Has(accelerator.Shift) {
 		mods |= 1 << 17
 	}
-	if len(a.Key) == 1 {
+	// A character key is one code point, of one byte or more ("é").
+	if utf8.RuneCountInString(a.Key) == 1 {
 		// AppKit matches a lower case letter with Shift in the mask to the
 		// press without Shift too: Command-W would choose an item of
 		// Shift-Command-W. The upper case letter, as Shift types it, matches
 		// the shifted press alone.
-		if k := a.Key[0]; a.Has(accelerator.Shift) && k >= 'a' && k <= 'z' {
-			return string(k - 'a' + 'A'), mods
+		if r, _ := utf8.DecodeRuneInString(a.Key); a.Has(accelerator.Shift) && unicode.IsLower(r) {
+			return string(unicode.ToUpper(r)), mods
 		}
 		return a.Key, mods
 	}
