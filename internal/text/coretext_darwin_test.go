@@ -54,12 +54,12 @@ func TestCoreTextSyntheticItalic(t *testing.T) {
 				}
 				// Exercise the atlas cache in both orders as well, small enough
 				// for every glyph to fit the test system's 256×256 atlas.
-				pi := s.Glyph(p.Font, p.ID, 0.5, 0, Flat, false)
-				ii := s.Glyph(g.Font, g.ID, 0.5, 0, Flat, false)
+				pi := s.Glyph(p.Font, p.ID, 0.5, 0, Flat, false, true)
+				ii := s.Glyph(g.Font, g.ID, 0.5, 0, Flat, false, true)
 				if !pi.OK || !ii.OK || (pi.X == ii.X && pi.Y == ii.Y) {
 					t.Fatalf("upright and italic share an atlas entry: %+v %+v", pi, ii)
 				}
-				if again := s.Glyph(p.Font, p.ID, 0.5, 0, Flat, false); again != pi {
+				if again := s.Glyph(p.Font, p.ID, 0.5, 0, Flat, false, true); again != pi {
 					t.Fatal("italic replaced upright cache entry")
 				}
 				if i == 0 && tc.text != "gy" {

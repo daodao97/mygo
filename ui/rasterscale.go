@@ -217,6 +217,12 @@ func (p *Painter) glyphSpaceAt(x, y, size float32, moves bool) glyphSpace {
 	return gs
 }
 
+// hint reports whether glyphs rasterized in gs fit the pixel grid, as
+// the system's text stack hints text laid out: at the painter's scale,
+// not at a transform's, where a glyph's height would then grow by whole
+// pixels as the scale does, rather than with it (#2708).
+func (gs glyphSpace) hint() bool { return gs.q == 1 }
+
 // inlineTransform returns the transform of the glyph of cluster as
 // Painter.inlineTransform moves it, in the painter's pixels, for the glyph
 // rasterized in gs: none, unless moves tells that inline transforms move

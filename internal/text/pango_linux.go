@@ -473,6 +473,7 @@ type scaledKey struct {
 	font     *Font
 	scale    float32
 	subpixel bool
+	unhinted bool
 }
 
 // pangoLoaded binds the functions of Pango and its libraries once, as
@@ -1090,8 +1091,8 @@ func (e *pangoEngine) space(font uintptr, r rune) (uint32, int32) {
 // scaledFont returns the cairo font of f at scale pixels per DIP, with the
 // context's options, but grayscale antialiasing instead of subpixel unless
 // subpixel.
-func (e *pangoEngine) scaledFont(f *Font, scale float32, subpixel bool) uintptr {
-	key := scaledKey{f, scale, subpixel}
+func (e *pangoEngine) scaledFont(f *Font, scale float32, subpixel, hint bool) uintptr {
+	key := scaledKey{f, scale, subpixel, !hint}
 	if sf, ok := e.scaled[key]; ok {
 		return sf
 	}
@@ -1113,6 +1114,12 @@ func (e *pangoEngine) scaledFont(f *Font, scale float32, subpixel bool) uintptr 
 	identity := cairoMatrix{xx: 1, yy: 1}
 	opts := l.cairoFontOptionsCreate()
 	l.cairoScaledFontOptions(src, opts)
+	if !hint {
+		// The outline as it is, not fitted to the pixel grid, which
+		// would make a glyph's height a whole number of pixels at
+		// every scale (#2708).
+		l.cairoFontOptionsHintStyle(opts, cairoHintStyleNone)
+	}
 	if !subpixel && e.antialias != cairoAntialiasNone {
 		// Also where the desktop's settings leave antialiasing to
 		// fontconfig (cairo's default), which may give the font subpixel
@@ -1212,22 +1219,33 @@ func (e *pangoEngine) ink(f *Font, id uint32) (a, b float32, ok bool) {
 func (e *pangoEngine) baseline(y float32) float32 { return float32(math.Floor(float64(y) + 1e-3)) }
 
 func (e *pangoEngine) glyph(f *Font, id uint32, scale, dx float32, _ Shade, subpixel bool) bitmap {
+	return e.hinted(f, id, scale, dx, subpixel, true)
+}
+
+// unhintedGlyph is glyph with outlines as they are (unhinting).
+func (e *pangoEngine) unhintedGlyph(f *Font, id uint32, scale, dx float32, _ Shade, subpixel bool) bitmap {
+	return e.hinted(f, id, scale, dx, subpixel, false)
+}
+
+// hinted is glyph, hinted as the desktop's settings say if hint, else
+// not at all.
+func (e *pangoEngine) hinted(f *Font, id uint32, scale, dx float32, subpixel, hint bool) bitmap {
 	// Pango's empty glyphs, and the boxes it draws for missing ones, are
 	// not the font's.
 	if id == pangoGlyphEmpty || id&pangoGlyphUnknow != 0 {
 		return bitmap{}
 	}
-	b := e.draw(f, id, scale, dx, false)
+	b := e.draw(f, id, scale, dx, false, hint)
 	if b.color || b.pix == nil || !subpixel || e.antialias != cairoAntialiasSubpixel {
 		return b
 	}
-	return e.draw(f, id, scale, dx, true)
+	return e.draw(f, id, scale, dx, true, hint)
 }
 
 // draw rasterizes a glyph with cairo: with subpixel antialiasing if
 // subpixel, else in grayscale, or in color for color fonts.
-func (e *pangoEngine) draw(f *Font, id uint32, scale, dx float32, subpixel bool) bitmap {
-	sf := e.scaledFont(f, scale, subpixel)
+func (e *pangoEngine) draw(f *Font, id uint32, scale, dx float32, subpixel, hint bool) bitmap {
+	sf := e.scaledFont(f, scale, subpixel, hint)
 	if sf == 0 {
 		return bitmap{}
 	}

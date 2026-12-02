@@ -98,7 +98,7 @@ func TestMarksDrawWhereShaped(t *testing.T) {
 				continue // no farther off the baseline than the tolerance below
 			}
 			off++
-			gi := sys.Glyph(m.font, m.id, 1, m.pen, text.ShadeOf(0, 0, 0), true)
+			gi := sys.Glyph(m.font, m.id, 1, m.pen, text.ShadeOf(0, 0, 0), true, true)
 			if !gi.OK {
 				t.Fatalf("%s: mark %d has no bitmap", way, m.id)
 			}
