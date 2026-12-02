@@ -767,11 +767,10 @@ func (s *surface) pointer(kind platform.SurfaceEventKind, lp uintptr, button int
 }
 
 // takeKeyboard gives the surface the keyboard as a press lands on it,
-// unless it shows a flyout that is not focusable: SetFocus would
-// activate the flyout, WS_EX_NOACTIVATE or not, and take the keyboard
-// from the parent, which keeps it while such a flyout shows (#2462).
+// unless its window is not focusable: SetFocus would activate the window,
+// WS_EX_NOACTIVATE or not, and take the keyboard from the active window (#2462).
 func (s *surface) takeKeyboard() {
-	if f := s.w.opts.Flyout; f != nil && !f.Focusable {
+	if !s.w.focusable() {
 		return
 	}
 	procSetFocus.Call(s.hwnd)

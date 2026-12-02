@@ -854,14 +854,10 @@ func (s *surface) SetCursor(c platform.Cursor) {
 // SetTextInput moves the textarea to the caret, where input methods show
 // their candidates, and lets touch devices show their keyboard while an
 // element takes text: browsers show it, or hide it, as the inputmode of
-// the focused textarea changes. Keys of a hardware keyboard come either
-// way.
+// the focused textarea changes, in the layout of the input's keyboard.
+// Keys of a hardware keyboard come either way.
 func (s *surface) SetTextInput(t platform.TextInputState) {
-	if t.Active != s.text.Active {
-		mode := "none"
-		if t.Active {
-			mode = "text"
-		}
+	if mode := inputMode(t); mode != inputMode(s.text) {
 		s.input.Call("setAttribute", "inputmode", mode)
 	}
 	s.text = t
@@ -874,6 +870,29 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 	st.Set("left", ftoa(t.Caret.X)+"px")
 	st.Set("top", ftoa(t.Caret.Y)+"px")
 	st.Set("height", ftoa(max(t.Caret.H, 1))+"px")
+}
+
+// inputMode returns the textarea's inputmode for t: none while nothing
+// takes text, which hides the on-screen keyboard.
+func inputMode(t platform.TextInputState) string {
+	if !t.Active {
+		return "none"
+	}
+	switch t.Traits.Keyboard {
+	case platform.KeyboardNumber:
+		return "numeric"
+	case platform.KeyboardDecimal:
+		return "decimal"
+	case platform.KeyboardPhone:
+		return "tel"
+	case platform.KeyboardEmail:
+		return "email"
+	case platform.KeyboardURL:
+		return "url"
+	case platform.KeyboardSearch:
+		return "search"
+	}
+	return "text"
 }
 
 func (s *surface) UpdateAccessibility(*platform.AccessTree)  {}

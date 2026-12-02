@@ -126,6 +126,8 @@ mygo.NewNotification(mygo.NotificationOptions{
 
 为应用的 Apple App ID 启用 **Communication Notifications**，并把 `INSendMessageIntent` 添加到 `macos.infoPlist.NSUserActivityTypes`。使用 `com.apple.developer.usernotifications.communication` 签名，并嵌入匹配的描述文件，即使通过 Developer ID 分发也要如此：设置 `macos.provisioningProfile`，`mygo build` 会在签名前把它复制到 `Contents/embedded.provisionprofile`（见[描述文件](distribution.md#描述文件)）。描述文件必须授权应用的标识符、证书和各项权限。不要给 ad-hoc 构建添加这项受限权限：macOS 可能拒绝启动它。
 
+`mygo.NotificationSendersSupported()` 以只读方式报告当前运行的应用包是否具备发送者头像所需的授权与 `NSUserActivityTypes`（含 `INSendMessageIntent`）配置，不会触发权限弹窗；在其他平台返回 `false`。
+
 MyGo 会先检查签名中的授权，再向 SiriKit 提交收到的消息信息，并更新通知内容。如果缺少所需授权、发送者信息不完整、头像无效，或提交信息、转换内容失败，则回退为普通通知。Windows、Linux 和其他不支持的平台仍按原有方式显示通知。无论采用哪种方式，ID、声音、分组、点击处理器、`Close` 和 `ClearNotifications` 都遵循同一套通知生命周期。
 
 ## 剪贴板

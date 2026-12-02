@@ -35,6 +35,9 @@ type Span struct {
 	UnderlineOffset float32
 	// Background highlights the span, as search results are.
 	Background Color
+	// The border of a text input range's background.
+	backgroundBorder      Color
+	backgroundBorderWidth float32
 	// Radius rounds the corners of the Background, which then hugs the
 	// span's glyphs, a little wider than them, rather than filling the
 	// line, as code within text shows.
@@ -552,7 +555,29 @@ func (sp *spanPaint) runs(line *text.Line, fn func(k, i, j int, x0, x1 float32))
 // backgrounds fills behind the spans of a line that have a background,
 // from the top-left of the text at (x, y), in DIPs.
 func (sp *spanPaint) backgrounds(p *Painter, line *text.Line, x, y float32) {
-	sp.runs(line, func(k, i, _ int, x0, x1 float32) {
+	// box is the box of a span padded as one (text.Span.Slice), which the
+	// runs of the spans it carries on into go on with.
+	box := struct {
+		k, last, i, j int
+		x0, x1        float32
+	}{k: -1}
+	flush := func() {
+		if box.k >= 0 {
+			sp.box(p, line, x, y, box.k, box.i, box.j, box.x0, box.x1)
+			box.k = -1
+		}
+	}
+	sp.runs(line, func(k, i, j int, x0, x1 float32) {
+		if k >= 0 && k < len(sp.styles) && sp.styles[k].Slice {
+			if lo, hi := min(box.last, k), max(box.last, k); box.k >= 0 && hi == lo+1 && sp.styles[lo].OpenEnd && sp.styles[hi].OpenStart {
+				box.last, box.j, box.x0, box.x1 = k, j, min(box.x0, x0), max(box.x1, x1)
+				return
+			}
+			flush()
+			box.k, box.last, box.i, box.j, box.x0, box.x1 = k, k, i, j, x0, x1
+			return
+		}
+		flush()
 		saved := p.transform
 		p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
 		defer func() { p.transform = saved }()
@@ -578,6 +603,53 @@ func (sp *spanPaint) backgrounds(p *Painter, line *text.Line, x, y float32) {
 		}
 		p.Fill(Rect{x + x0, y + line.Y, x1 - x0, line.Height}, sp.spans[k].Background, 0)
 	})
+	flush()
+}
+
+// box fills and strokes the box of span k, padded as one inline box
+// (text.Span.Slice), on a line, over the glyphs [i, j) from x0 to x1: its
+// corners round and its border shows only at the box's ends, not where
+// it goes on, on another line, as box-decoration-break: slice draws it.
+func (sp *spanPaint) box(p *Painter, line *text.Line, x, y float32, k, i, j int, x0, x1 float32) {
+	s := &sp.spans[k]
+	border := s.backgroundBorderWidth
+	if s.backgroundBorder.A == 0 {
+		border = 0
+	}
+	if s.Background.A == 0 && border <= 0 {
+		return
+	}
+	saved := p.transform
+	p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
+	defer func() { p.transform = saved }()
+	pl, left := line.BoxEdge(sp.styles, i, true)
+	pr, right := line.BoxEdge(sp.styles, j-1, false)
+	r := Rect{x + x0, y + line.Y, x1 - x0, line.Height}
+	if s.Radius > 0 || s.PaddingX > 0 {
+		size := line.Glyphs[i].Size
+		if s.PaddingX <= 0 {
+			// No room left: a little wider than the glyphs, at its ends.
+			pl, pr = 0, 0
+			if px := min(size*0.22, s.Radius); left {
+				pl = px
+			}
+			if px := min(size*0.22, s.Radius); right {
+				pr = px
+			}
+		}
+		base := line.Baseline - s.BaselineShift
+		r = Rect{x + x0 - pl, y + base - size*0.98, x1 - x0 + pl + pr, size * 1.32}
+	}
+	radius := max(s.Radius, 0)
+	radii := [4]float32{radius, radius, radius, radius} // from the top left, clockwise
+	sides := [4]float32{border, border, border, border} // top, right, bottom, left
+	if !left {
+		radii[0], radii[3], sides[3] = 0, 0, 0
+	}
+	if !right {
+		radii[1], radii[2], sides[1] = 0, 0, 0
+	}
+	p.fillSides(r, radii, s.Background, sides, s.backgroundBorder)
 }
 
 // lines draws the underlines and strikethroughs of the spans of line li

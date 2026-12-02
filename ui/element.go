@@ -558,7 +558,11 @@ type node struct {
 	textClient TextInputClient
 	caret      Rect
 	takesText  bool
-	noIME      bool // InputMethod(false)
+	noIME bool // InputMethod(false)
+	// softKeys has a type-select element (flagTypeSelect) take the text
+	// of an on-screen keyboard while a finger focused it, as TimeInput's
+	// segments do: phones have no keys to type into them otherwise.
+	softKeys bool
 	// The fork's touch extensions this frame asks for (touch.go).
 	touchHold, touchPointer, gestureEnabled bool
 	alwaysBounce                            bool

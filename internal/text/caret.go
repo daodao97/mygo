@@ -40,36 +40,27 @@ func (l *Layout) visualStops(li int) []caretStop {
 	// them without rescanning the stops. Stops outside the line's range
 	// can't match a swept offset, so only in-range ones set a flag.
 	seen := make([]bool, line.End-line.Start+1)
-	line.upstream = slices.Clone(line.lineCarets())
+	line.upstream = slices.Clone(l.lineCarets(line))
 	for i := 0; i < len(line.Glyphs); {
-		g := line.Glyphs[i]
-		x0, x1 := g.X, g.X+g.Advance
-		i++
-		for i < len(line.Glyphs) && line.Glyphs[i].Cluster == g.Cluster && line.Glyphs[i].Runes == g.Runes {
-			x0 = min(x0, line.Glyphs[i].X)
-			x1 = max(x1, line.Glyphs[i].X+line.Glyphs[i].Advance)
-			i++
-		}
-		if g.Runes <= 0 {
+		c, next := l.clusterAt(line, i)
+		i = next
+		if c.runes <= 0 {
 			continue
 		}
-		for k := 0; k <= g.Runes; k++ {
-			at := g.Cluster + k
+		for k := 0; k <= c.runes; k++ {
+			at := c.start + k
 			if _, ok := slices.BinarySearch(l.boundaries, at); !ok {
 				continue
 			}
-			x := x0 + (x1-x0)*float32(k)/float32(g.Runes)
-			if g.RTL {
-				x = x1 - (x1-x0)*float32(k)/float32(g.Runes)
-			}
+			x := c.edge(k)
 			affinity, arrival := Downstream, 0
 			if k == 0 {
 				arrival = -1
 			}
-			if k == g.Runes {
+			if k == c.runes {
 				affinity, arrival = Upstream, 1
 			}
-			if g.RTL {
+			if c.rtl {
 				arrival = -arrival
 			}
 			if affinity == Upstream && at >= line.Start && at <= line.End {
@@ -82,7 +73,7 @@ func (l *Layout) visualStops(li int) []caretStop {
 		}
 	}
 	// Keep trimmed spaces and empty lines navigable too.
-	carets := line.lineCarets()
+	carets := l.lineCarets(line)
 	first, _ := slices.BinarySearch(l.boundaries, line.Start)
 	for k := first; k < len(l.boundaries) && l.boundaries[k] <= line.End; k++ {
 		at := l.boundaries[k]

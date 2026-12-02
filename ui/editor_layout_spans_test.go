@@ -32,7 +32,7 @@ func TestRangeSpansSame(t *testing.T) {
 			}
 			at = max(at, 0)
 		}
-		ed := &editor{ranges: ranges}
+		ed := &editor{ranges: ranges, rangeStyle: (*editor).styleInReach}
 		ed.sortRanges()
 		start := rng.IntN(420)
 		end := start + rng.IntN(60)
@@ -40,13 +40,13 @@ func TestRangeSpansSame(t *testing.T) {
 			ed.compose, ed.caret = "かな", max(0, start-2+rng.IntN(end-start+5))
 		}
 		k1, p1 := ed.rangeSpans(start, end)
-		if p1 != nil { // the editor's, which spansOf builds again
+		if p1 != nil { // the editor's, reused by the next call
 			p1 = &spanPaint{spans: slices.Clone(p1.spans), styles: slices.Clone(p1.styles)}
 		}
 		if k := ed.rangeKey(start, end); k != k1 {
 			t.Fatalf("ranges %v, %d to %d: key %q, want %q", ed.ranges, start, end, k, k1)
 		}
-		k2, p2 := ed.spansOf(ed.ranges, start, end)
+		k2, p2 := ed.styleRanges(ed.ranges, start, end, true)
 		if k1 != k2 || !reflect.DeepEqual(p1, p2) {
 			t.Fatalf("ranges %v, %d to %d, composing %d runes at %d: %q %+v, want %q %+v",
 				ed.ranges, start, end, utf8.RuneCountInString(ed.compose), ed.caret, k1, p1, k2, p2)
@@ -84,6 +84,26 @@ func TestSortRangesMergesThem(t *testing.T) {
 	}
 	if !reflect.DeepEqual(ed.ranges, want) {
 		t.Fatalf("kept %v, want %v", ed.ranges, want)
+	}
+}
+
+func TestSortRangesKeepsBoxBoundaries(t *testing.T) {
+	fill, ink := RGB(60, 80, 200), RGB(220, 20, 20)
+	given := []TextRange{
+		{Start: 0, End: 2, Background: fill, PaddingX: 4},
+		{Start: 2, End: 4, Background: fill, PaddingX: 4},
+		{Start: 0, End: 4, Color: ink},
+		{Start: 3, End: 4, PaddingX: 6},
+	}
+	ed := &editor{ranges: given}
+	ed.sortRanges()
+	want := []TextRange{
+		{Start: 0, End: 2, Color: ink, Background: fill, PaddingX: 4, box: 1},
+		{Start: 2, End: 3, Color: ink, Background: fill, PaddingX: 4, box: 2},
+		{Start: 3, End: 4, Color: ink, PaddingX: 6, box: 4},
+	}
+	if !slices.Equal(ed.ranges, want) {
+		t.Errorf("merged to %v, want %v", ed.ranges, want)
 	}
 }
 
@@ -171,7 +191,7 @@ func TestTextRangesCalledForEach(t *testing.T) {
 // line allocates no more than one without ranges does.
 func TestRangesPaintWithoutAllocating(t *testing.T) {
 	red := RGB(220, 0, 0)
-	ed := &editor{}
+	ed := &editor{rangeStyle: (*editor).styleInReach}
 	for l := range 20 {
 		for i := range 10 {
 			at := l*40 + i*4
@@ -219,7 +239,7 @@ func TestRangesPaintWithoutAllocating(t *testing.T) {
 // each line, and by walking all of them.
 func BenchmarkRangeSpans(b *testing.B) {
 	const lines, perLine, width = 3000, 10, 40
-	ed := &editor{}
+	ed := &editor{rangeStyle: (*editor).styleInReach}
 	for l := range lines {
 		for i := range perLine {
 			at := l*width + i*4
@@ -232,7 +252,7 @@ func BenchmarkRangeSpans(b *testing.B) {
 		f    func(start, end int) (string, *spanPaint)
 	}{
 		{"search", ed.rangeSpans},
-		{"every", func(start, end int) (string, *spanPaint) { return ed.spansOf(ed.ranges, start, end) }},
+		{"every", func(start, end int) (string, *spanPaint) { return ed.styleRanges(ed.ranges, start, end, true) }},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			for b.Loop() {

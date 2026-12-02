@@ -223,8 +223,8 @@ func (w *window) createSurface(content NSRect) {
 	send(layer, "setContentsGravity:", uintptr(nsString("resize")))
 	// Tracking for hover, inside the visible part of the view.
 	options := uint(0x01 | 0x02 | 0x04 | 0x40 | 0x200) // entered/exited, moved, cursor update, active app, visible rect
-	if w.opts.Panel || w.opts.Flyout != nil {
-		options = options&^0x40 | 0x80 // active always: panels and flyouts never make the app active
+	if w.opts.Panel || w.opts.Flyout != nil || !w.opts.Focusable {
+		options = options&^0x40 | 0x80 // active always: panels, flyouts and non-focusable windows never make the app active
 	}
 	s.tracking = msgInitTracking(send(class("NSTrackingArea"), "alloc"), sel("initWithRect:options:owner:userInfo:"), NSRect{}, options, s.view, 0)
 	send(s.view, "addTrackingArea:", uintptr(s.tracking))

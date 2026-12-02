@@ -123,7 +123,7 @@ func (w *window) initOverlay() bool {
 func (w *window) layerKeyboard(take bool) {
 	old := gtkLayerSetKeyboardMode == nil
 	var mode int32
-	mode, w.layerWaits = layerMode(take, w.overlay, old, w.b.onKWin)
+	mode, w.layerWaits = layerMode(w.opts.Focusable, take, w.overlay, old, w.b.onKWin)
 	if old {
 		gtkLayerSetKeyboardInteractivity(w.win, mode == keyboardExclusive)
 	} else {
@@ -133,7 +133,8 @@ func (w *window) layerKeyboard(take bool) {
 
 // layerMode is the keyboard mode a layer surface asks for as it shows, and
 // whether it waits for the first press on it to take the keyboard
-// (layerPressed). Compositors give the keyboard to a surface that asks for
+// (layerPressed). A non-focusable window never requests the keyboard.
+// Compositors give the keyboard to a surface that asks for
 // it alone (exclusive), and Sway takes it back from a surface that goes from
 // one to the other: a panel keeps the keyboard while it shows, as launchers
 // do, which blurs it only as it hides. An overlay never asks for it: it
@@ -144,8 +145,10 @@ func (w *window) layerKeyboard(take bool) {
 // on it. Before gtk-layer-shell 0.6, which has no mode on demand, a panel
 // that shows inactive asks for the keyboard alone at the first press on it,
 // which every compositor gives it then, and an overlay never takes it.
-func layerMode(take, overlay, old, kwin bool) (mode int32, waits bool) {
+func layerMode(focusable, take, overlay, old, kwin bool) (mode int32, waits bool) {
 	switch {
+	case !focusable:
+		return keyboardNone, false
 	case old && overlay:
 		return keyboardNone, false
 	case old && take:
@@ -162,7 +165,7 @@ func layerMode(take, overlay, old, kwin bool) (mode int32, waits bool) {
 // layerPressed lets a layer surface shown inactive take the keyboard, as a
 // press on any other window gives it, once the user presses on it.
 func (w *window) layerPressed() {
-	if !w.layerWaits {
+	if !w.opts.Focusable || !w.layerWaits {
 		return
 	}
 	w.layerWaits = false

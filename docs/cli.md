@@ -87,6 +87,24 @@ including local edits to those files. Other skills and extra custom files
 are preserved. Upgrade the CLI, then run the command again to refresh its
 guidance.
 
+## mygo vet
+
+`mygo vet [dir]` runs Go vet and then checks native UI build lifetimes.
+The directory defaults to the current directory. See the [UI migration
+guide](ui/migration.md) for the lifetime rules.
+
+Use `mygo vet -json [dir]` in editors and CI to collect findings from both
+checks in one JSON object on stdout. Its `schemaVersion` is `1`.
+`go` is an array of non-empty reports from `go vet -json`, grouped by Go
+package ID and analyzer name. Analyzer diagnostics, errors and suggested
+fixes retain the Go toolchain's format. `nativeUI` contains objects with
+`package`, `file`, `line`, `column`, and `message`. Line and column are
+1-based, with columns counted in bytes, as in Go source positions.
+
+Both arrays are empty on a clean run. A complete report with findings exits
+with status 1. If a check cannot complete, the command exits with status 1
+and prints the error to stderr without writing a report.
+
 ## mygo dev
 
 ```
@@ -208,13 +226,18 @@ after the directory (`src/locales.ts`). Errors in the catalogs stop it.
 ## mygo i18n check
 
 ```
-mygo i18n check [dir]
+mygo i18n check [-generated] [dir]
 ```
 
 Checks the app's [catalogs](i18n.md#checking-the-catalogs): it lists their
 errors, such as messages that do not parse or arguments a translation adds,
 and their warnings, such as missing translations, and exits with status 1
 when there are errors.
+
+Use `-generated` in CI to also check `catalog_gen.go` and, for an app
+with a frontend, the TypeScript catalog module next to the configured
+bindings. The check compares them with the output rendered in memory
+and exits with status 1 if a file is missing or out of date.
 
 ## mygo native
 

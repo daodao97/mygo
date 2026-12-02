@@ -83,6 +83,11 @@ type editor struct {
 	ranges []TextRange
 	apart  bool
 	merge  rangeMerge
+	// rangeStyle is set by TextRanges so apps without ranges need none
+	// of the range sorting or styling code.
+	rangeStyle func(ed *editor, start, end int, paint bool) (string, *spanPaint)
+	// padCarets is linked the first time TextRanges gives the input padding.
+	padCarets func(*text.Layout)
 	// paintStyles, paintSpans and painted hold what rangeSpans returns to
 	// paint a text, used again for the next: painting keeps none.
 	paintStyles []text.Span

@@ -252,6 +252,82 @@ func TestTimeInput12(t *testing.T) {
 	}
 }
 
+// TestTimeInputTouch checks a time field on a touch screen, which has no
+// keys to type or step with (#2692): a finger's tap on the hours or the
+// minutes shows the on-screen keyboard's digits, whose text sets them as
+// keys do, and a tap on the half of the day switches it.
+func TestTimeInputTouch(t *testing.T) {
+	alarm := time.Date(2026, 10, 4, 7, 30, 0, 0, time.UTC)
+	tt := coreNewTester(func(c *context) { coreTimeInput(c, &alarm).Label("Alarm") }, 300, 100)
+	tt.SetRegion(i18n.Region{Locale: "en-US", FirstWeekday: time.Sunday, HourCycle: 12})
+	tap := func(s string) {
+		t.Helper()
+		r, ok := tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q in %q", s, tt.Texts())
+		}
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		tt.FingerDown(x, y)
+		tt.FingerUp(x, y)
+	}
+	tap("7")
+	if !tt.Focused("7") {
+		t.Fatal("the hours took no focus")
+	}
+	if active, noIME := tt.TextInputActive(); !active || !noIME {
+		t.Fatalf("text input active %v, input methods off %v: want the keyboard's digits", active, noIME)
+	}
+	if ime := tt.h.ime; ime.ShowKeyboard == 0 || ime.Traits.Keyboard != platform.KeyboardNumber {
+		t.Fatalf("keyboard shown %d times, layout %v", ime.ShowKeyboard, ime.Traits.Keyboard)
+	}
+	tt.Type("1")
+	tt.Type("1")
+	if alarm.Hour() != 11 || !tt.Focused("30") {
+		t.Fatalf("1 and 1 typed: %v, minutes focused %v", alarm, tt.Focused("30"))
+	}
+	if active, _ := tt.TextInputActive(); !active {
+		t.Fatal("the keyboard went away for the minutes")
+	}
+	// A hardware keyboard's key types its digit once, by its text.
+	tt.TypeKey(0, Key4, "4")
+	tt.TypeKey(0, Key5, "5")
+	if alarm.Minute() != 45 {
+		t.Fatalf("4 and 5 in the minutes: %v", alarm)
+	}
+	// Digits of other scripts, as Arabic's keyboard types.
+	tt.Advance(time.Second)
+	tt.Type("٠٥")
+	if alarm.Minute() != 5 {
+		t.Fatalf("٠٥ in the minutes: %v", alarm)
+	}
+	tap("AM")
+	if alarm.Hour() != 23 || !tt.HasText("PM") {
+		t.Fatalf("a tap on AM: %v", alarm)
+	}
+	if active, _ := tt.TextInputActive(); active {
+		t.Error("the half of the day takes text")
+	}
+	tap("PM")
+	if alarm.Hour() != 11 {
+		t.Fatalf("a tap on PM: %v", alarm)
+	}
+
+	// A mouse's click focuses alone, and keys type, as on the desktop.
+	tt.Click("PM")
+	tt.Click("AM")
+	if alarm.Hour() != 11 {
+		t.Fatalf("clicks on AM: %v", alarm)
+	}
+	tt.Click("11")
+	if active, _ := tt.TextInputActive(); active {
+		t.Error("the hours take text after a click")
+	}
+	tt.Key(0, Key3)
+	if alarm.Hour() != 3 {
+		t.Errorf("3 after a click: %v", alarm)
+	}
+}
+
 // TestCalendarRegion checks that a calendar starts its weeks on the first
 // day of the user's formats and says its names in the window's language.
 func TestCalendarRegion(t *testing.T) {

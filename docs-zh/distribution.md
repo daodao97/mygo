@@ -356,7 +356,7 @@ export default defineConfig({
 
 ### 安装程序钩子
 
-`windows.installerInclude` 向安装程序添加应用自己的步骤：一个相对于项目目录的 NSIS 脚本，安装程序会在 MUI2.nsh 及其语言之后包含它，就像 electron-builder 的 `include`。它定义的宏中，`customInstall` 在安装结束时运行，此时应用的文件已在 `$INSTDIR` 中；`customUnInstall` 在卸载时运行，在卸载程序移除 `$INSTDIR` 之前；`customInit` 在 `.onInit` 中运行，也就是安装程序启动时，例如在安装任何东西之前检查应用需要什么。脚本没有定义的宏会被跳过；脚本不存在时，`mygo build` 会停止。
+`windows.installerInclude` 向安装程序添加应用自己的步骤：一个相对于项目目录的 NSIS 脚本，安装程序会在 MUI2.nsh 及其语言之后包含它，就像 electron-builder 的 `include`。它定义的宏中，`customInstall` 在安装结束时运行，此时应用的文件已在 `$INSTDIR` 中；`customUnInstallBefore` 在卸载开始时运行，此时应用已关闭，卸载程序还没有删除快捷方式、注册表键和文件关联，例如趁安装仍完整时注销[包标识](configuration.md#windows)；`customUnInstall` 在卸载时运行，在卸载程序移除 `$INSTDIR` 之前；`customInit` 在 `.onInit` 中运行，也就是安装程序启动时，例如在安装任何东西之前检查应用需要什么。脚本没有定义的宏会被跳过；脚本不存在时，`mygo build` 会停止。
 
 ```ts
 export default defineConfig({

@@ -4,7 +4,7 @@
 
 ## 快照（2026-12-02）
 
-- fork `main` 已合并 `upstream/main` 到 `fbe98f5f`，含 v0.11.0（`cb40805b`）与 #940（`6e712c6e`）。
+- fork `main` 已合并 `upstream/main` 到 `6297be98`，含 v0.11.1（`a6b14439`）与 #940（`6e712c6e`）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
 - fork 独有 200 个非合并提交，与上游的增删差异约 36,700 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
@@ -132,6 +132,23 @@
   | Windows | 10,308,096 → 10,345,472（+37,376） | 9,796,096 → 9,829,888（+33,792） |
 
   `-dumpdep` 和符号差异显示，新增路径主要来自上游的 IPC（`validateType → hasSource`、`method.call → method.invoke`）、macOS popover 与窗口圆角、Windows 的窗口尺寸处理与 D3D11 设备共享（`device.Acquire → AcquireOnGPU`）。`counter-native` 还链接了 UI 节点复用（`context.newElement → take`）和 macOS 的长段落排版（`coreText.shapeText → typesetWindowed`）。两款应用均未新增反射方法查找挂点。
+- 2026-12-02 第二次同步上游 20 个提交（`fbe98f5f..6297be98`，含 v0.11.1）。冲突 4 处：
+  - `internal/text/edit.go`：采用上游 #2674 的 `clusterAt`/`edge`，删掉 fork 原先在 `lineCarets` 里的 `cluster`/`pos` 块。
+  - `internal/fake/fake.go`：两边都保留，fork 的权限测试桩与上游 #2679 的 `NotificationSenders` 共存。
+  - `ui/element.go`：两边都保留，fork 的触摸扩展字段与上游 #2694 的 `softKeys`（手指聚焦类型选择元件时接受软键盘数字输入）共存。
+  - `ui/input.go`：合并两边条件为 `(rt.touch.down || rt.touch.pressing) && (focus.textClient != nil || focus.softKeys && focus.flags&flagTypeSelect != 0)`，保留 fork 对快速点按拉起键盘的修复（`rt.touch.pressing`）并支持上游的 `softKeys`。
+
+  `go generate ./ui` 重新生成 `ui/api_gen.go`（只带入 `TimeInput` 注释更新）；platform 契约与手机 wire 协议无变化。对照这批新增检查了 fork 代码：`WindowOptions.DisableFocus`、`NotificationSendersSupported()`、本地 `ui.Local` 拥有的 `WebView` 关闭、行内盒状文本选区范围（#2674）、OpenGL ES 3.0 60 分量限制修复（#2689）、`definiteRowHeight` 与 `flexLayout` 原地构建、编辑器行尾注释换行、`richtext` 长段分窗排版、`cmd/mygo` 的 `windows.packageIdentity` / `customUnInstallBefore` / `vet` JSON / i18n 目录校验 / Frameworks 由内而外签名，在 fork 中都没有同功能实现。
+
+  验证：macOS、Linux、Windows 的 `CGO_ENABLED=0 go build ./...`、`go vet ./...` 与生产标签 `mygo_noinspector` vet、js/wasm vet、iOS（`DEVELOPER_DIR` 指向 Xcode）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet、Android 全仓 vet（NDK）均通过；`go test ./... -count=1` 中除 `internal/nativegen`（默认 `xcode-select` 指向 CLT 触发 `ld: warning`，指定 Xcode `DEVELOPER_DIR` 后全包通过）与 `plugins/terminal/internal/pty` 的 `TestClose`（`the process outlived its terminal`，该包自 `6e712c6e` 起未改动）外全部通过；`go test -race` 通过根包、`internal/text`、`ui/editor`、`ui/richtext` 及 `ui` 合并相关测试（`ui` 全包在 `-race` 下仅 3 个分配次数测试因 race 插桩额外分配失败，无竞态报错）；`../Miya` 的 `go build ./...` 通过；Bun 1.4.5 的 287 项测试与 `tsc --noEmit` 通过。
+
+  发布体积（arm64，`-trimpath -tags mygo_noinspector -ldflags '-s -w -X github.com/egoist/mygo.production=1'`，Windows 另加 `-H=windowsgui`，同步前后都用 `-buildvcs=false`）：
+
+  | 平台 | counter-native 同步前 → 后（字节） | hello 同步前 → 后（字节） |
+  |---|---:|---:|
+  | macOS | 10,277,938 → 10,278,674（+736） | 9,954,370 → 9,954,914（+544） |
+  | Linux | 9,765,127 → 9,765,127（不变） | 9,502,983 → 9,502,983（不变） |
+  | Windows | 10,345,472 → 10,346,496（+1,024） | 9,829,888 → 9,830,400（+512） |
 
 ## 规则
 
