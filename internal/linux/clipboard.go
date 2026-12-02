@@ -242,6 +242,12 @@ func (c clipboard) ReadData(formats []transfer.Format) (transfer.Data, error) {
 		if generation != clipboardGeneration {
 			return transfer.Data{}, platform.ErrClipboardChanged
 		}
+		if f == transfer.FileList && targets[f] == targets[transfer.URIList] {
+			b = gtkURIFileList(b)
+			if len(b) == 0 {
+				continue
+			}
+		}
 		reps = append(reps, transfer.Bytes(f, b))
 	}
 	if len(reps) == 0 {
@@ -278,4 +284,17 @@ func (c clipboard) Close() {
 	if gtkClipboardCurrent != nil {
 		c.Clear()
 	}
+}
+
+// GTK uses the same URI target for files and links. Keep the regular URI
+// representation intact and derive the file-list representation separately.
+func gtkURIFileList(body []byte) []byte {
+	var files []string
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(strings.ToLower(line), "file:") {
+			files = append(files, line)
+		}
+	}
+	return []byte(strings.Join(files, "\r\n"))
 }
