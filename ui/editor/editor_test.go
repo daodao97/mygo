@@ -201,6 +201,32 @@ func TestCodeEditorNewlineKeepsClosersInLineComments(t *testing.T) {
 		{"go parentheses", "go", "// call(|)", "// call(\n// |)"},
 		{"indented go braces", "go", "\t// values{|}", "\t// values{\n\t// |}"},
 		{"python parentheses", "python", "# call(|)", "# call(\n# |)"},
+		{"trailing go parentheses", "go", "x := 1 // call(|)", "x := 1 // call(\n// |)"},
+		{"trailing python parentheses", "python", "x = 1 # call(|)", "x = 1 # call(\n# |)"},
+		{"after a block comment", "go", "/* note */ // call(|)", "/* note */ // call(\n// |)"},
+		{"after a string", "go", "x := \"//\" // call(|)", "x := \"//\" // call(\n// |)"},
+		{"trailing lua parentheses", "lua", "local x = 1 -- call(|)", "local x = 1 -- call(\n-- |)"},
+		{"trailing comment after an opening brace", "go", "\tif x { // note|more", "\tif x { // note\n\t\t// |more"},
+		{"trailing comment after a python colon", "python", "if x: # note|more", "if x: # note\n    # |more"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ct := newEditorTest(t, tc.lang, tc.input)
+			ct.key(0, ui.KeyEnter)
+			ct.want(tc.want)
+		})
+	}
+}
+
+func TestCodeEditorNewlineInsideOtherComments(t *testing.T) {
+	for _, tc := range []struct {
+		name, lang, input, want string
+	}{
+		{"trailing comment at its end", "go", "x := 1 // call|", "x := 1 // call\n|"},
+		{"block comment", "go", "x := 1 /* call|) */", "x := 1 /* call\n|) */"},
+		{"line marker in a block comment", "go", "/*// call|) */", "/*// call\n|) */"},
+		{"line marker in a string", "go", "x := \"// call|)\"", "x := \"// call\n|)\""},
+		{"line marker in a string between brackets", "go", "s := \"a // b(|)\"", "s := \"a // b(\n\t|\n)\""},
+		{"line marker in a multiline string", "javascript", "const x = `foo\nbar // call|)`", "const x = `foo\nbar // call\n|)`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ct := newEditorTest(t, tc.lang, tc.input)
