@@ -566,6 +566,7 @@ type PushWindow struct {
 	Child    int
 	Title    string
 	Animated bool
+	HideTabs bool
 }
 
 func (m *PushWindow) Encode(w *Writer) {
@@ -574,6 +575,7 @@ func (m *PushWindow) Encode(w *Writer) {
 	w.Int(m.Child)
 	w.String(m.Title)
 	w.Bool(m.Animated)
+	w.Bool(m.HideTabs)
 }
 
 // Wait reports whether the caller waits for the host to run it.

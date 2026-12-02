@@ -350,12 +350,14 @@ public struct PushWindowCall {
     public var child: Int = 0
     public var title: String = ""
     public var animated: Bool = false
+    public var hideTabs: Bool = false
     public init() {}
     init(_ r: inout WireReader) {
         parent = r.int()
         child = r.int()
         title = r.string()
         animated = r.bool()
+        hideTabs = r.bool()
     }
 }
 

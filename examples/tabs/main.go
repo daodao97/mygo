@@ -53,7 +53,8 @@ func (a *app) homeView(c *ui.Context) {
 
 // open pushes the window of fruit i over the home tab's.
 func (a *app) open(i int) {
-	detail := mygo.NewWindow(mygo.WindowOptions{
+	var detail *mygo.Window
+	detail = mygo.NewWindow(mygo.WindowOptions{
 		Title:  fruits[i],
 		Hidden: true,
 		Content: ui.View(func(c *ui.Context) {
@@ -71,10 +72,33 @@ func (a *app) open(i int) {
 					a.home.Update(func() {}) // the list shows the heart
 					a.updateBadge()
 				}
+				if ui.Button(c, "Full screen").Clicked() {
+					a.fullScreen(detail, fruits[i], 1)
+				}
 			})
 		}),
 	})
 	a.home.Push(detail)
+}
+
+// fullScreen pushes a page of the whole screen over w: the bar of tabs
+// hides until it is popped, through the pages pushed over it too.
+func (a *app) fullScreen(w *mygo.Window, name string, depth int) {
+	var page *mygo.Window
+	page = mygo.NewWindow(mygo.WindowOptions{
+		Title:              fmt.Sprintf("%s, level %d", name, depth),
+		Hidden:             true,
+		HideTabsWhenPushed: depth == 1,
+		Content: ui.View(func(c *ui.Context) {
+			ui.Column(c).Fill().Padding(24).Gap(16).Children(func() {
+				ui.Text(c, "No bar of tabs here: this page has the whole height.").TextColor(c.Theme().TextMuted)
+				if ui.Button(c, "Deeper").Clicked() {
+					a.fullScreen(page, name, depth+1)
+				}
+			})
+		}),
+	})
+	w.Push(page)
 }
 
 // updateBadge counts the fruits liked on the home tab.

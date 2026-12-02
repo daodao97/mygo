@@ -372,7 +372,7 @@ object HostImpl : HostCalls {
     override fun pushWindow(c: PushWindowCall) {
         val p = windows[c.parent] ?: return
         val w = windows[c.child] ?: return
-        Navigation.push(w, p, c.title, c.animated)
+        Navigation.push(w, p, c.title, c.animated, c.hideTabs)
         updateBack()
     }
     override fun setStack(c: SetStackCall): SetStackReply {

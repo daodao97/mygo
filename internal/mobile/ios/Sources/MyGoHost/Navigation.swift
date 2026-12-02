@@ -206,7 +206,7 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         }
     }
 
-    func push(_ w: HostWindow, over parent: HostWindow, title: String, animated: Bool) {
+    func push(_ w: HostWindow, over parent: HostWindow, title: String, animated: Bool, hideTabs: Bool) {
         let p = controller(parent)
         let nav = p.navigationController ?? {
             let n = stack(p)
@@ -215,6 +215,7 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         }()
         let c = controller(w)
         c.title = title
+        c.hidesBottomBarWhenPushed = hideTabs
         // Pushed windows take the bar's small title, as Settings' pages.
         c.navigationItem.largeTitleDisplayMode = .never
         // Above the window it is pushed over, as it was pushed from it: above

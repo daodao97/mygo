@@ -14,6 +14,52 @@ type quietWindow struct{ platform.WindowHandler }
 func (quietWindow) Focused() {}
 func (quietWindow) Blurred() {}
 
+// TestPushWindowSendsHideTabs verifies that a pushed window's tab-bar option
+// reaches the native host.
+func TestPushWindowSendsHideTabs(t *testing.T) {
+	b, h := startBackend(t)
+	h.answer = func(op uint64, r *wire.Reader) []byte {
+		if op == wire.CallCreateWindow {
+			var w wire.Writer
+			w.String("")
+			w.Int(0)
+			return w.Buf
+		}
+		return nil
+	}
+	var parent, child *window
+	onMain(b, func() {
+		var err error
+		parent, err = b.newWindow(&platform.WindowOptions{}, quietWindow{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		child, err = b.newWindow(&platform.WindowOptions{HideTabsWhenPushed: true}, quietWindow{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.PushWindow(parent, child, true)
+	})
+	h.onUI(func() {})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, op := range h.calls {
+		if op != wire.CallPushWindow {
+			continue
+		}
+		r := wire.Reader{Buf: h.msgs[i]}
+		r.Uvarint()
+		gotParent, gotChild := r.Int(), r.Int()
+		gotTitle, gotAnimated, gotHideTabs := r.String(), r.Bool(), r.Bool()
+		if gotParent != parent.id || gotChild != child.id || gotTitle != child.title || !gotAnimated || !gotHideTabs {
+			t.Errorf("PushWindow = %d/%d %q animated=%t hideTabs=%t, want %d/%d %q animated hideTabs", gotParent, gotChild, gotTitle, gotAnimated, gotHideTabs, parent.id, child.id, child.title)
+		}
+		return
+	}
+	t.Fatal("no PushWindow call")
+}
+
 // SetTitle sends SetTabTitle for a tab in range, nothing for one out of
 // range, as the public Tabs bounds the index.
 func TestSetTabTitle(t *testing.T) {

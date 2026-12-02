@@ -371,12 +371,14 @@ class PushWindowCall(
     @JvmField var child: Long = 0L,
     @JvmField var title: String = "",
     @JvmField var animated: Boolean = false,
+    @JvmField var hideTabs: Boolean = false,
 ) {
     constructor(r: WireReader) : this() {
         parent = r.int()
         child = r.int()
         title = r.string()
         animated = r.bool()
+        hideTabs = r.bool()
     }
 }
 

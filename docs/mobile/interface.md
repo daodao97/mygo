@@ -26,7 +26,10 @@ mygo.App.WhenReady(func() {
 A tab names an SF Symbol for iOS and gives a PNG for Android (and for iOS
 without a symbol), drawn as a template in the bar's colors. The back
 button, iOS's swipe from the left edge and Android's back pop a pushed
-window, which closes it; `Window.Pop` does too. On iOS the bars float
+window, which closes it; `Window.Pop` does too. A window pushed with
+`WindowOptions.HideTabsWhenPushed` hides the bar of tabs until it is
+popped, for a screen that wants the whole height (an editor, a
+terminal, a chat), as UIKit's `hidesBottomBarWhenPushed`. On iOS the bars float
 over native UI, whose lists scroll on beneath the tab bar's glass; on
 Android the bars take the color of the window's background. `Tabs.SetTitle`
 changes a tab's title after the fact, for an app whose language changes
