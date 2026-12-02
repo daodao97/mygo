@@ -145,14 +145,18 @@ func (v *view) grapheme(i, dir int) int {
 	if dir > 0 && i >= pe {
 		return min(i+1, n)
 	}
-	pv := v.paraLayout(p)
-	u := pv.units[min(v.local(p, i), len(pv.units)-1)]
+	aff := ui.TextDownstream
 	if dir < 0 {
-		u = pv.layout.PreviousBoundary(u)
-	} else {
-		u = pv.layout.NextBoundary(u)
+		aff = ui.TextUpstream
 	}
-	return v.global(p, pv.runeOfUnit(u))
+	layout, units, l, start := v.graphemeAt(p, v.local(p, i), aff)
+	u := units[l]
+	if dir < 0 {
+		u = layout.PreviousBoundary(u)
+	} else {
+		u = layout.NextBoundary(u)
+	}
+	return v.global(p, start+runeOfUnit(units, u))
 }
 
 // visual returns the caret one grapheme left (dir < 0) or right on screen,
@@ -162,17 +166,25 @@ func (v *view) grapheme(i, dir int) int {
 // the start of the next), and a step between them is a move.
 func (v *view) visual(dir int) (int, ui.TextAffinity) {
 	p := v.shown.paraAt(v.caret)
-	pv := v.paraLayout(p)
-	l := min(v.local(p, v.caret), len(pv.units)-1)
-	pos := ui.TextCaretPosition{Index: pv.units[l], Affinity: v.affinity}
-	next := pv.layout.MoveCaret(pos, dir)
+	local := v.local(p, v.caret)
+	aff := v.affinity
+	layout, units, l, start := v.graphemeAt(p, local, aff)
+	if dir < 0 && l == 0 && start > 0 {
+		aff = ui.TextUpstream
+		layout, units, l, start = v.graphemeAt(p, local, aff)
+	} else if dir > 0 && l == len(units)-1 && start+l < v.displayLen(p) {
+		aff = ui.TextDownstream
+		layout, units, l, start = v.graphemeAt(p, local, aff)
+	}
+	pos := ui.TextCaretPosition{Index: units[l], Affinity: aff}
+	next := layout.MoveCaret(pos, dir)
 	if next == pos {
 		if dir < 0 {
 			return max(v.shown.paraStart(p)-1, 0), ui.TextDownstream
 		}
 		return min(v.shown.paraStart(p)+v.para(p).n+1, v.shown.Len()), ui.TextDownstream
 	}
-	return v.global(p, pv.runeOfUnit(next.Index)), next.Affinity
+	return v.global(p, start+runeOfUnit(units, next.Index)), next.Affinity
 }
 
 // vertical moves the caret up or down lines, keeping its x.
@@ -712,25 +724,8 @@ func (v *view) linkAt(x float32, y float64) string {
 	if p < 0 {
 		return ""
 	}
-	pv := v.paraLayout(p)
-	top := v.hs.top(p)
-	if y < top || y >= top+float64(pv.h) {
-		return ""
-	}
-	ox, oy := v.origin(p)
-	lx, ly := x-ox, float32(y-oy)
-	for _, object := range pv.layout.Objects() {
-		if object.Rect.Contains(lx, ly) {
-			at := pv.runeOfUnit(object.Index)
-			start := v.caret - v.shown.paraStart(p)
-			if v.compose != "" && v.shown.paraAt(v.caret) == p && at >= start && at < start+len([]rune(v.compose)) {
-				return ""
-			}
-			return v.shown.AttributesAt(v.global(p, at)).Link
-		}
-	}
 	para := v.para(p)
-	if para.n == 0 || len(pv.units) < 2 {
+	if para.n == 0 {
 		return ""
 	}
 	cAt, cLen := para.n+1, 0
@@ -738,11 +733,42 @@ func (v *view) linkAt(x float32, y float64) string {
 		cAt = v.caret - v.shown.paraStart(p)
 		cLen = utf8.RuneCountInString(v.compose)
 	}
+	var paraH float32
+	clipStart, clipEnd := 0, para.n+cLen
+	if v.chunked(p) {
+		v.paraLayout(p)
+		paraH = v.paras[p].h
+	} else {
+		paraH = v.paraLayout(p).h
+	}
+	top := v.hs.top(p)
+	if y < top || y >= top+float64(paraH) {
+		return ""
+	}
+	ox, oy := v.origin(p)
+	lx, ly := x-ox, float32(y-oy)
+	if v.chunked(p) {
+		k := v.chunkAtY(p, ly)
+		c := v.ready(p, k)
+		clipStart, clipEnd = c.start, c.end
+	}
+	for _, object := range v.objects(p) {
+		if object.rect.Contains(lx, ly) {
+			at := object.at
+			start := v.caret - v.shown.paraStart(p)
+			if v.compose != "" && v.shown.paraAt(v.caret) == p && at >= start && at < start+cLen {
+				return ""
+			}
+			return v.shown.AttributesAt(v.global(p, at)).Link
+		}
+	}
 	hit := func(from, to int) bool {
-		if from >= to || from < 0 || to >= len(pv.units) {
+		from = max(from, clipStart)
+		to = min(to, clipEnd)
+		if from >= to {
 			return false
 		}
-		for _, r := range pv.layout.SelectionRects(ui.TextInputRange{Start: pv.units[from], End: pv.units[to]}) {
+		for _, r := range v.selectionRects(p, from, to) {
 			if r.Contains(lx, ly) {
 				return true
 			}

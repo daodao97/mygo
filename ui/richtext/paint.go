@@ -79,23 +79,26 @@ func (v *view) paintText(p *ui.Painter, r ui.Rect, w float32) {
 		pe := ps + v.para(i).n
 		if a != z && a <= pe && z >= ps && (focused || v.opts.ReadOnly) {
 			from, to := v.local(i, max(a, ps)), v.local(i, min(z, pe))
-			color := look.Selection
-			for _, s := range pv.layout.SelectionRects(ui.TextInputRange{Start: pv.units[from], End: pv.units[to]}) {
-				p.Fill(ui.Rect{X: x + s.X, Y: y + s.Y, W: s.W, H: s.H}, color, 0)
+			vis := p.Visible()
+			for _, s := range v.selectionRectsIn(i, from, to, vis.Y-y, vis.Y+vis.H-y) {
+				p.Fill(ui.Rect{X: x + s.X, Y: y + s.Y, W: s.W, H: s.H}, look.Selection, 0)
 			}
-			if z > pe && i < len(v.paras)-1 {
+			if z > pe && i < len(v.paras)-1 && (len(pv.chunks) == 0 ||
+				(pv.chunks[len(pv.chunks)-1].end == v.displayLen(i) &&
+					y+pv.chunks[len(pv.chunks)-1].y <= vis.Y+vis.H &&
+					y+pv.chunks[len(pv.chunks)-1].y+pv.chunks[len(pv.chunks)-1].h >= vis.Y)) {
 				// The newline selected, as a space after the line.
-				c := pv.layout.CaretAt(ui.TextCaretPosition{Index: pv.units[len(pv.units)-1], Affinity: ui.TextUpstream})
-				p.Fill(ui.Rect{X: x + c.X, Y: y + c.Y, W: look.size * 0.35, H: c.H}, color, 0)
+				cx, cy, ch := v.lastCaret(i)
+				p.Fill(ui.Rect{X: x + cx, Y: y + cy, W: look.size * 0.35, H: ch}, look.Selection, 0)
 			}
 		}
-		pv.layout.Draw(p, x, y, look.Text)
-		v.paintAttachments(p, i, pv, x, y)
+		v.paintWindows(p, i, x, y, look.Text)
+		v.paintAttachments(p, i)
 		v.paintMarker(p, i, st, pv, x, y)
 		if compose == i {
-			c := v.local(i, v.caret)
-			n := len([]rune(v.compose))
-			for _, s := range pv.layout.SelectionRects(ui.TextInputRange{Start: pv.units[c], End: pv.units[min(c+n, len(pv.units)-1)]}) {
+			cl := v.local(i, v.caret)
+			cn := len([]rune(v.compose))
+			for _, s := range v.selectionRects(i, cl, cl+cn) {
 				p.Fill(ui.Rect{X: x + s.X, Y: y + s.Y + s.H - 2, W: s.W, H: 1}, look.Text, 0)
 			}
 		}
@@ -181,6 +184,33 @@ func (v *view) paintBlock(p *ui.Painter, i int, st ParagraphStyle, x, top, heigh
 	}
 }
 
+// paintWindows paints the shaped windows of a paragraph at (x, y). A
+// whole layout is drawn as it was; a long paragraph paints only the
+// windows in the painter's clip.
+func (v *view) paintWindows(p *ui.Painter, i int, x, y float32, color ui.Color) {
+	pv := v.paraLayout(i)
+	if len(pv.chunks) == 0 {
+		pv.layout.Draw(p, x, y, color)
+		return
+	}
+	vis := p.Visible()
+	for k := range pv.chunks {
+		c := &pv.chunks[k]
+		cy := y + c.y
+		if cy+c.h < vis.Y || cy > vis.Y+vis.H {
+			continue
+		}
+		ready := v.ready(i, k)
+		if ready.clipped {
+			p.Clip(ui.Rect{X: vis.X, Y: cy, W: vis.W, H: max(c.h, 0)}, 0, func() {
+				p.TextLayout(ready.layout, x, cy, color)
+			})
+		} else {
+			p.TextLayout(ready.layout, x, cy, color)
+		}
+	}
+}
+
 // paintMarker paints the marker of an item of a list: its bullet, its
 // number, or its check box.
 func (v *view) paintMarker(p *ui.Painter, i int, st ParagraphStyle, pv *paraView, x, y float32) {
@@ -188,7 +218,7 @@ func (v *view) paintMarker(p *ui.Painter, i int, st ParagraphStyle, pv *paraView
 		return
 	}
 	look := &v.look
-	line := pv.layout.CaretAt(ui.TextCaretPosition{})
+	line := v.firstCaret(i)
 	font := v.paraFont(st)
 	if st.List == Tasks {
 		box := font.Size * 0.95
@@ -298,19 +328,25 @@ func romanNumber(n int) string {
 // paintAttachments draws the attachments of paragraph p in the boxes its
 // layout, at (x, y), keeps for them: an image, the app's drawing, or a
 // box with the attachment's name.
-func (v *view) paintAttachments(p *ui.Painter, i int, pv *paraView, x, y float32) {
-	objects := pv.layout.Objects()
+func (v *view) paintAttachments(p *ui.Painter, i int) {
+	objects := v.objects(i)
 	if len(objects) == 0 {
 		return
 	}
+	ox, oy := v.origin(i)
+	px := v.rect.X + v.padX + ox
+	py := v.rect.Y + v.padY + float32(oy-v.scroll)
 	ps := v.shown.paraStart(i)
 	for _, o := range objects {
-		l := pv.runeOfUnit(o.Index)
+		l := o.at
 		if v.compose != "" && v.shown.paraAt(v.caret) == i && l >= v.caret-ps && l < v.caret-ps+len([]rune(v.compose)) {
 			continue
 		}
 		at := v.shown.AttributesAt(v.global(i, l)).Attachment
-		r := ui.Rect{X: x + o.Rect.X, Y: y + o.Rect.Y, W: o.Rect.W, H: o.Rect.H}
+		if at == nil {
+			continue
+		}
+		r := ui.Rect{X: px + o.rect.X, Y: py + o.rect.Y, W: o.rect.W, H: o.rect.H}
 		switch {
 		case at == nil:
 		case at.Draw != nil:
