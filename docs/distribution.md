@@ -596,8 +596,12 @@ that has both.
 an NSIS script, relative to the project's directory, that the installer
 includes after MUI2.nsh and its languages, as electron-builder's `include`
 does. Of the macros it defines, `customInstall` runs at the end of the
-install, once the app's files are in `$INSTDIR`; `customUnInstall` runs in
-the uninstall, before the uninstaller removes `$INSTDIR`; and `customInit`
+install, once the app's files are in `$INSTDIR`; `customUnInstallBefore`
+runs first in the uninstall, once the app is closed and before the
+uninstaller deletes its shortcuts, registry keys and file associations, e.g.
+to unregister a [package identity](configuration.md#windows) while the
+install is still whole; `customUnInstall` runs in the uninstall, before the
+uninstaller removes `$INSTDIR`; and `customInit`
 runs in `.onInit`, when the installer starts, e.g. to check what the app
 needs before anything is installed. A macro the script does not define is left out, and
 `mygo build` stops when the script does not exist.
