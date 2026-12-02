@@ -74,8 +74,10 @@ func (rt *engine) syncStack() {
 	var screens []platform.StackScreen
 	if r := rt.stack.router; r != nil {
 		r.current()
-		for _, e := range r.entries[:r.at+1] {
-			screens = append(screens, platform.StackScreen{Key: r.entryKey(e), Title: e.title})
+		for i, e := range r.entries[:r.at+1] {
+			// The first screen is the window's own page, which the bar of
+			// tabs belongs to: it does not hide it.
+			screens = append(screens, platform.StackScreen{Key: r.entryKey(e), Title: e.title, HideTabs: i > 0 && e.hideTabs})
 		}
 	}
 	if slices.Equal(screens, rt.stack.sent) {

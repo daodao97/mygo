@@ -91,15 +91,26 @@ object Navigation {
     /**
      * The bar of tabs hides while a window in the stack in front asked it to
      * when pushed: as UIKit's hidesBottomBarWhenPushed, until that window
-     * goes off the stack, whatever is pushed over it.
+     * goes off the stack, whatever is pushed over it. A page of a router
+     * asks for it too: the bar hides while any page of the router's stack
+     * in front asked for it.
      */
     private fun updateTabsVisibility(t: Tabs) {
-        val hide = t.stacks.getOrNull(t.selected)?.pages?.any { it.hideTabsWhenPushed } == true
+        val hide = t.stacks.getOrNull(t.selected)?.pages?.any { hidesTabs(it) } == true
         val visibility = if (hide) View.GONE else View.VISIBLE
         if (t.bar.visibility != visibility) {
             t.bar.visibility = visibility
             insetsChanged()
         }
+    }
+
+    /**
+     * Whether a page hides the bar of tabs: a window pushed with the option,
+     * or a page of a router that asked for it.
+     */
+    private fun hidesTabs(p: Page): Boolean {
+        if (p.hideTabsWhenPushed) return true
+        return routed[p.window.id]?.hideTabs?.any { it } == true
     }
 
     /** A context with Material 3's theme, and the wallpaper's colors where the system has them. */
@@ -297,15 +308,16 @@ object Navigation {
     // The pages of routers.
 
     /** A window's router showing its pages in its stack: how deep, the window's title, and whether the toolbar is the router's. */
-    private class Routed(var depth: Int, val title: String, val added: Boolean)
+    private class Routed(var depth: Int, val title: String, val added: Boolean, var hideTabs: BooleanArray)
     private val routed = HashMap<Long, Routed>()
 
     /**
      * setStack shows the pages of w's router as a stack: the toolbar shows the
      * title of the page shown, with a back arrow past the first, which takes
-     * the router back. No titles take it away.
+     * the router back. No titles take it away. hideTabs tells, per page, that
+     * the bar of tabs hides while it shows.
      */
-    fun setStack(w: HostWindow, titles: List<String>) {
+    fun setStack(w: HostWindow, titles: List<String>, hideTabs: BooleanArray) {
         val s = stacks[w.id] ?: return
         val i = s.pages.indexOfFirst { it.window === w }
         if (i < 0) return
@@ -314,6 +326,7 @@ object Navigation {
         if (titles.isEmpty()) {
             if (r == null) return
             routed.remove(w.id)
+            s.tabs?.let { updateTabsVisibility(it) }
             val t = p.toolbar ?: return
             if (r.added) {
                 p.view.removeView(t)
@@ -333,11 +346,13 @@ object Navigation {
                 p.toolbar = t
                 insetsChanged()
             }
-            routed[w.id] = Routed(titles.size, t.title?.toString() ?: "", added)
+            routed[w.id] = Routed(titles.size, t.title?.toString() ?: "", added, hideTabs)
         }
         routed[w.id]?.depth = titles.size
+        routed[w.id]?.hideTabs = hideTabs
         t!!.title = titles.last()
         arrow(t, w, i)
+        s.tabs?.let { updateTabsVisibility(it) }
     }
 
     /**

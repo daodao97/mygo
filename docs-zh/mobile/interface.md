@@ -47,7 +47,7 @@ func (app *notes) view(c *ui.Context) {
 }
 ```
 
-路由器的 View 要占满窗口。在 iOS 上窗口只有一个绘制表面，它跟着当前页移动：下面的屏幕保留各自页面最后显示时的快照，手指返回时露出快照，回到该页后页面重新实时显示。`examples/gallery` 在手机上就是这样显示它的页面的。
+路由器的 View 要占满窗口。想要整个屏幕高度的页面用 `Route.HideTabs()` 说出来，和推送窗口用的 `WindowOptions.HideTabsWhenPushed` 一样：标签栏在这一页显示时隐藏，路由器回到没有隐藏它的页面时又回来。和 UIKit 一样，页面在进入栈时说出来，之后改变不再生效。在 iOS 上窗口只有一个绘制表面，它跟着当前页移动：下面的屏幕保留各自页面最后显示时的快照，手指返回时露出快照，回到该页后页面重新实时显示。`examples/gallery` 在手机上就是这样显示它的页面的。
 
 在 iPad 上，在 `mygo.json` 中设置 `"ios": {"multipleWindows": true}` 后，窗口可以成为系统自己的窗口，与应用的其他窗口并排：
 

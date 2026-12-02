@@ -260,6 +260,8 @@ type StackSurface interface {
 type StackScreen struct {
 	Key   uint64
 	Title string
+	// HideTabs tells that the bar of tabs hides while the screen shows.
+	HideTabs bool
 }
 
 // PluginViewSurface is a Surface that holds native views of plugins' native

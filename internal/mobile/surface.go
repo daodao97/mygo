@@ -297,9 +297,10 @@ func (s *surface) CanStack() bool { return !s.w.opts.OwnScene && s.w.parent == n
 func (s *surface) StackMoves() bool { return runtime.GOOS == "ios" }
 
 func (s *surface) SetStack(screens []platform.StackScreen) {
-	c := wire.SetStack{ID: s.w.id, Titles: make([]string, len(screens)), Keys: make([]string, len(screens))}
+	c := wire.SetStack{ID: s.w.id, Titles: make([]string, len(screens)), Keys: make([]string, len(screens)), HideTabs: make([]bool, len(screens))}
 	for i, sc := range screens {
 		c.Titles[i], c.Keys[i] = sc.Title, strconv.FormatUint(sc.Key, 10)
+		c.HideTabs[i] = sc.HideTabs
 	}
 	s.w.b.call(&c, &wire.SetStackReply{})
 }

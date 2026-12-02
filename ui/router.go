@@ -131,6 +131,9 @@ type routeEntry struct {
 	// Route.View takes, -1 for other pages and those not built yet.
 	layouts []int
 	title   string
+	// hideTabs tells that the bar of tabs hides while the entry's page
+	// shows, as UIKit's hidesBottomBarWhenPushed.
+	hideTabs bool
 	// key tells the entry's screen apart in a system's stack, 0 until it
 	// shows in one (Router.entryKey).
 	key uint64
@@ -524,6 +527,21 @@ func (r *Route) Query(name string) string { return queryOf(r.entry.loc, name) }
 // page inside names the entry of the history.
 func (r *Route) Title(title string) { r.entry.title = title }
 
+// HideTabs hides the bar of tabs while the page shows, as UIKit's
+// hidesBottomBarWhenPushed: on a phone, in a bar of tabs, the bar goes away
+// while the page shows, and comes back when the router goes back to a page
+// that does not hide it. It has no effect on desktops, which have no bar of
+// tabs, nor on a router without SystemStack, whose pages the content shows
+// itself. The router's first page shows in the window itself, which the bar
+// of tabs belongs to: it does not hide it. As with UIKit, the page asks as
+// it goes onto the stack: calling HideTabs later, or no longer calling it,
+// changes nothing while the page stays there.
+func (r *Route) HideTabs() {
+	if r.entry.key == 0 {
+		r.entry.hideTabs = true
+	}
+}
+
 // Page returns the element holding the page, a column filling the router,
 // for its style.
 func (r *Route) corePage() *node {
@@ -801,6 +819,11 @@ func (r *Router) page(c *context, parent *Route, e *routeEntry, fn func(*Route),
 		c.inert = true
 	} else {
 		c.router = r
+	}
+	if route.level == 0 && e.key == 0 {
+		// Until the page goes onto the system's stack, it asks again each
+		// time it builds (Route.HideTabs).
+		e.hideTabs = false
 	}
 	pg.Children(func() { fn(route) })
 	c.router, c.inert = saved, inert

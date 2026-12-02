@@ -70,11 +70,15 @@ func (app *notes) view(c *ui.Context) {
 }
 ```
 
-The router's View fills the window. On iOS the window keeps one surface,
-which goes with the page shown: the screens beneath hold a snapshot of
-their page as it last showed, which a finger going back uncovers, and
-the page shows live again once back. `examples/gallery` shows its
-pages so on phones.
+The router's View fills the window. A page that wants the whole height
+asks for it with `Route.HideTabs()`, as `WindowOptions.HideTabsWhenPushed`
+does for a pushed window: the bar of tabs hides while the page shows, and
+comes back when the router goes back to a page that does not hide it. As
+with UIKit, the page asks as it goes onto the stack. On iOS the window
+keeps one surface, which goes with the page shown: the screens beneath
+hold a snapshot of their page as it last showed, which a finger going
+back uncovers, and the page shows live again once back.
+`examples/gallery` shows its pages so on phones.
 
 On iPad a window can be a window of the system's own, beside the app's others, with
 `"ios": {"multipleWindows": true}` in `mygo.json`:

@@ -180,7 +180,7 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
         Navigation.shared.push(w, over: p, title: c.title, animated: c.animated, hideTabs: c.hideTabs)
     }
     func setStack(_ c: SetStackCall) -> SetStackReply {
-        if let w = windows[c.id] { Navigation.shared.setStack(w, titles: c.titles, keys: c.keys) }
+        if let w = windows[c.id] { Navigation.shared.setStack(w, titles: c.titles, keys: c.keys, hideTabs: c.hideTabs) }
         return SetStackReply()
     }
     func stackShown(_ c: StackShownCall) { windows[c.id].map { Navigation.shared.stackShown($0) } }

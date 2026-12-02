@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/internal/mobile/wire"
@@ -58,6 +60,60 @@ func TestPushWindowSendsHideTabs(t *testing.T) {
 		return
 	}
 	t.Fatal("no PushWindow call")
+}
+
+// TestSetStackSendsHideTabs verifies that the screens' tab-bar flags reach
+// the native host, one flag per screen.
+func TestSetStackSendsHideTabs(t *testing.T) {
+	b, h := startBackend(t)
+	h.answer = func(op uint64, r *wire.Reader) []byte {
+		if op == wire.CallCreateWindow {
+			var w wire.Writer
+			w.String("")
+			w.Int(0)
+			return w.Buf
+		}
+		return nil
+	}
+	var win *window
+	var err error
+	onMain(b, func() {
+		win, err = b.newWindow(&platform.WindowOptions{Surface: true}, quietWindow{})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.onUI(func() {})
+
+	onMain(b, func() {
+		s, ok := win.Surface().(platform.StackSurface)
+		if !ok {
+			err = errors.New("mygo: the window has no stack surface")
+			return
+		}
+		s.SetStack([]platform.StackScreen{{Key: 1, Title: "one"}, {Key: 2, Title: "two", HideTabs: true}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.onUI(func() {})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, op := range h.calls {
+		if op != wire.CallSetStack {
+			continue
+		}
+		r := wire.Reader{Buf: h.msgs[i]}
+		r.Uvarint()
+		gotID := r.Int()
+		titles, keys, hide := r.Strings(), r.Strings(), r.Bools()
+		if gotID != win.id || !slices.Equal(titles, []string{"one", "two"}) || !slices.Equal(keys, []string{"1", "2"}) || !slices.Equal(hide, []bool{false, true}) {
+			t.Errorf("SetStack = id %d titles %q keys %q hide %v, want %d, [one two], [1 2], [false true]", gotID, titles, keys, hide, win.id)
+		}
+		return
+	}
+	t.Fatal("no SetStack call")
 }
 
 // SetTitle sends SetTabTitle for a tab in range, nothing for one out of
