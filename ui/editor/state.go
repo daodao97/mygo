@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -375,7 +376,7 @@ func (st *State) GoTo(p Pos) {
 // it drops a pending reveal of the selections.
 func (st *State) ScrollTo(line int) {
 	st.ensure()
-	st.ed.reveal = revealNone
+	st.ed.reveal, st.ed.keepScrollX = revealNone, false
 	st.ed.setScroll(st.ed.view.heights.top(line))
 }
 
@@ -386,8 +387,34 @@ func (st *State) ScrollY() float64 { return st.ed.scrollY }
 
 func (st *State) SetScrollY(y float64) {
 	st.ensure()
-	st.ed.reveal = revealNone
+	st.ed.reveal, st.ed.keepScrollX = revealNone, false
 	st.ed.setScroll(y)
+}
+
+// ScrollX returns how far the editor's lines are scrolled sideways, in
+// DIPs, 0 when SoftWrap is on; SetScrollX scrolls them, clamped to how
+// far they scroll once the visible lines are laid out. It overrides a
+// pending horizontal reveal of the selections without cancelling vertical
+// scrolling.
+func (st *State) ScrollX() float32 { return st.ed.scrollX }
+
+func (st *State) SetScrollX(x float32) {
+	if math.IsNaN(float64(x)) {
+		return
+	}
+	st.ensure()
+	st.ed.unclampedX = 0
+	if st.SoftWrap != st.ed.toggledWrap {
+		st.ed.scrollX = 0
+		return
+	}
+	if x < 0 {
+		x = 0
+	}
+	st.ed.scrollX = x
+	if st.ed.reveal != revealNone {
+		st.ed.keepScrollX = true
+	}
 }
 
 // ViewportHeight returns the height of the part of the text the editor

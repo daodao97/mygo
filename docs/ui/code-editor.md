@@ -177,9 +177,9 @@ without opening the bar or moving the selection; `Fold`,
 `Unfold` and `Folded` fold lines, and `FoldImports` the first run of
 imports, as an editor can on opening a file; `Focused` reports whether the editor has
 the keyboard focus, and `VisibleLines` the first and last lines the last
-frame showed, as a half page of Vim's moves by. `ScrollY` and
-`SetScrollY` read and set how far the lines are scrolled, in DIPs,
-`ViewportHeight` how high the part of them in view is, and `LineTop`
+frame showed, as a half page of Vim's moves by. `ScrollY`, `SetScrollY`,
+`ScrollX` and `SetScrollX` read and set how far the lines are scrolled
+up and sideways, in DIPs, `ViewportHeight` how high the part of them in view is, and `LineTop`
 where a line starts, below the first, `LineTop` of the count of lines
 being the height of them all: editors side by side scroll together with
 them, an app draws what joins their lines, as the bands between the

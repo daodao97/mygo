@@ -52,7 +52,7 @@ func (ed *editor) layout(w, h, scale float32) {
 	v.setWrap(wrap, ed.textWidth())
 	if wrap {
 		// Wrapped lines fit: nothing is sideways.
-		ed.scrollX = 0
+		ed.scrollX, ed.unclampedX = 0, 0
 	}
 	v.refreshLineHeights()
 	v.heights.setLines(v.text.LineCount())
@@ -158,7 +158,14 @@ func (ed *editor) paint(p *ui.Painter, r ui.Rect) {
 		}
 	}
 	ed.paintedW = v.measured.widest()
+	prevX := ed.scrollX
+	if ed.unclampedX > 0 {
+		ed.scrollX, ed.unclampedX = ed.unclampedX, 0
+	}
 	ed.scrollX = min(ed.scrollX, ed.maxScrollX())
+	if ed.scrollX != prevX && (ed.popup.shown || ed.completing() || ed.hover.shown) {
+		ed.services.Invalidate()
+	}
 	if ct.Background.A > 0 {
 		p.Fill(r, ct.Background, 0)
 	}

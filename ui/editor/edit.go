@@ -78,6 +78,7 @@ func (ed *editor) applyEnds(edits []Edit, ends func(lineEnds) []string, kind edi
 	}
 	b.setSelectionsAfter(ed, slices.Clone(ed.sels))
 	ed.reveal = max(ed.reveal, revealFit)
+	ed.keepScrollX = false
 	ed.blinkAgain = true
 	ed.needsBuild = true
 	return true
@@ -258,6 +259,7 @@ func (ed *editor) autoPair(t string) bool {
 		ed.autoclosed = slices.DeleteFunc(ed.autoclosed, func(a autoclose) bool { return a.close == t && closers[a.at] })
 		ed.sels = sels
 		ed.reveal = max(ed.reveal, revealFit)
+		ed.keepScrollX = false
 		return true
 	}
 	var pair *BracketPair
@@ -437,7 +439,7 @@ func (ed *editor) undo(redo bool) bool {
 	if s, ok := saved.([]sel); ok && tx.owner == ed && s != nil {
 		ed.sels = mergeSels(ed.clampSels(s))
 	}
-	ed.reveal = revealFit
+	ed.reveal, ed.keepScrollX = revealFit, false
 	ed.needsBuild = true
 	ed.complete.close()
 	return true
