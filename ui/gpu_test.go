@@ -845,3 +845,112 @@ func TestRendererReleasedOnSurfaceRenew(t *testing.T) {
 		t.Errorf("after: %d renderers", len(made))
 	}
 }
+
+// TestFirstFrameShowsBeforeTheDevice checks that where the GPU's device is
+// slow to make, as the first of a process may take up to a second on some
+// Windows drivers (#2688), it is made off the main thread from the time
+// the window is attached, its first frame drawn in memory meanwhile, which
+// makes the window ready to show, and the next drawn with the GPU once the
+// device is made; that one made already draws the first frame; and that a
+// composed window, whose frames in memory need the device too, waits as
+// before.
+func TestFirstFrameShowsBeforeTheDevice(t *testing.T) {
+	made := false
+	var asked []func()
+	prepareGPU = func(ready func()) bool {
+		if !made {
+			asked = append(asked, ready)
+		}
+		return made
+	}
+	t.Cleanup(func() { prepareGPU = nil })
+	var renderers []*testGPU
+	host := func() (*windowHost, *testSurface, func(), func()) {
+		h, s, frame := gpuHost(t, func() (gpuRenderer, error) {
+			g := &testGPU{}
+			renderers = append(renderers, g)
+			return g, nil
+		})
+		var posted []func()
+		h.conn.Post = func(fn func()) { posted = append(posted, fn) }
+		h.conn.Invalidate = func() {}
+		run := func() {
+			for len(posted) > 0 {
+				fn := posted[0]
+				posted = posted[1:]
+				fn()
+			}
+		}
+		return h, s, frame, run
+	}
+
+	h, s, frame, run := host()
+	ready := false
+	h.conn.Ready = func() { ready = true }
+	h.startGPU()
+	if len(asked) != 1 || asked[0] != nil {
+		t.Fatalf("attaching the window asked for the device %d times", len(asked))
+	}
+	frame()
+	run()
+	if s.pixels != 1 || len(renderers) != 0 || !ready {
+		t.Fatalf("first frame, the device being made: %d frames in memory, %d renderers, ready to show %v", s.pixels, len(renderers), ready)
+	}
+	if h.accelerated() {
+		t.Error("Painter.Accelerated is true while the device is being made")
+	}
+	// Frames before the device is made draw in memory too.
+	frame()
+	if s.pixels != 2 || len(renderers) != 0 || len(asked) != 2 {
+		t.Fatalf("second frame, the device being made: %d frames in memory, %d renderers, asked %d times", s.pixels, len(renderers), len(asked))
+	}
+	made = true
+	asked[1]()
+	run()
+	if h.gpuWaiting {
+		t.Fatal("still waiting for the device once it is made")
+	}
+	frame()
+	if s.pixels != 2 || len(renderers) != 1 || renderers[0].frames != 1 {
+		t.Fatalf("once the device is made: %d frames in memory, %d renderers", s.pixels, len(renderers))
+	}
+
+	// A window opened once the device is made draws with it at once.
+	h, s, frame, _ = host()
+	h.startGPU()
+	frame()
+	if s.pixels != 0 || len(renderers) != 2 || renderers[1].frames != 1 {
+		t.Fatalf("device made: %d frames in memory, %d renderers", s.pixels, len(renderers))
+	}
+
+	// A window closed while the device is made draws nothing more.
+	made, asked = false, nil
+	h, _, frame, run = host()
+	frame()
+	h.detached = true
+	asked[0]()
+	invalidated := false
+	h.conn.Invalidate = func() { invalidated = true }
+	run()
+	if invalidated {
+		t.Error("a window closed while the device was made was drawn again")
+	}
+
+	// A composed window does not wait in memory.
+	asked = nil
+	cs := &composedSurface{}
+	h = &windowHost{conn: &surface.Conn{Surface: cs, Post: func(func()) {}}}
+	h.rt = newRuntime(func(c *context) { coreText(c, "Hello") }, h)
+	h.event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+	if cs.pixels != 0 || len(renderers) != 3 || len(asked) != 0 {
+		t.Fatalf("composed window: %d frames in memory, %d renderers, asked %d times", cs.pixels, len(renderers), len(asked))
+	}
+}
+
+// composedSurface is a test surface whose frames show through
+// DirectComposition.
+type composedSurface struct{ testSurface }
+
+func (s *composedSurface) Native() platform.SurfaceNative {
+	return platform.SurfaceNative{HWND: 1, Composed: true}
+}

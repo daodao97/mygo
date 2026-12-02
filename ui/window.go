@@ -117,8 +117,9 @@ func (v *Content) AttachContent(conn *surface.Conn) {
 		devAttach(h)
 	}
 	h.watchFonts()
-	// Load the fonts while the window shows up.
+	// Load the fonts, and make the GPU's device, while the window shows up.
 	go text.Shared().Preload()
+	h.startGPU()
 	h.requestFrame()
 }
 
@@ -132,6 +133,11 @@ type windowHost struct {
 	// objects to draw into, since SurfaceRenew (renewableRenderer): the
 	// next makeGPU attaches it to the new ones.
 	parked renewableRenderer
+	// gpuWaiting tells that frames draw in memory while what the GPU
+	// renderer needs is made off the main thread (prepareGPU), and
+	// gpuAsked that the window asked for it, which it does once.
+	gpuWaiting, gpuAsked bool
+
 	// gpuTried tells that the first frame tried the GPU, onGPU that its
 	// renderer drew on a GPU, degraded that one drawing in software took
 	// its place, and gpuSince when the renderer was made. After a failure,
@@ -329,6 +335,13 @@ func (h *windowHost) rightToLeft() bool { return h.conn.RightToLeft != nil && h.
 
 // newGPU makes the GPU renderer of a surface; tests replace it.
 var newGPU = newGPURenderer
+
+// prepareGPU, where the platform has it, reports whether what the GPU
+// renderers need, that is slow to make, is made: where it is not, it makes
+// it off the main thread, and ready, unless nil, runs once it is, or failed
+// to be, on any goroutine. Windows sets it: the first D3D11CreateDevice of
+// a process takes up to a second on some drivers (#2688).
+var prepareGPU func(ready func()) bool
 
 // event handles an event of the surface, noting when it asks for a frame:
 // only then may renderers draw (OpenGL's context is current only then).
@@ -541,6 +554,8 @@ func (h *windowHost) present(s *scene.Scene) {
 	}
 	due := !h.retryAt.IsZero() && !time.Now().Before(h.retryAt)
 	switch {
+	case !h.gpuTried && h.waitGPU():
+		// Drawn in memory, and shown, while the device is made.
 	case !h.gpuTried || h.gpu == nil && due:
 		h.makeGPU()
 	case due && h.degraded:
@@ -739,6 +754,59 @@ func (h *windowHost) makeGPU() {
 	}
 }
 
+// startGPU starts making what the GPU renderer needs that is slow to
+// make (prepareGPU), off the main thread, as the window is attached: it is
+// then made while the window and its first frame are, rather than after.
+func (h *windowHost) startGPU() {
+	if h.preparesGPU() {
+		prepareGPU(nil)
+	}
+}
+
+// waitGPU reports whether the frame draws in memory while what the GPU
+// renderer needs is made off the main thread, as it may be for the first
+// frame: that frame then shows the window at once rather than hold it back
+// (the window shows once a frame reaches it), and the frame drawn once it
+// is made draws with the GPU. The renderers draw the same pixels as in
+// memory, so only the time the window takes to show changes.
+func (h *windowHost) waitGPU() bool {
+	if h.gpuWaiting || h.gpuAsked {
+		return h.gpuWaiting
+	}
+	h.gpuAsked = true
+	if !h.preparesGPU() {
+		return false
+	}
+	if n := h.conn.Surface.Native(); n == (platform.SurfaceNative{}) || n.Composed ||
+		prepareGPU(func() { h.conn.Post(h.gpuReady) }) {
+		// What draws in memory in a composed window, through
+		// DirectComposition, needs the device too.
+		return false
+	}
+	h.gpuWaiting = true
+	return true
+}
+
+// preparesGPU reports whether what the GPU renderer needs is made off the
+// main thread (prepareGPU).
+func (h *windowHost) preparesGPU() bool {
+	return prepareGPU != nil && h.conn.Post != nil && os.Getenv("MYGO_GPU") != "0"
+}
+
+// gpuReady draws the window again, on the main thread, once what its GPU
+// renderer needs is made (waitGPU).
+func (h *windowHost) gpuReady() {
+	h.gpuWaiting = false
+	if h.detached {
+		return
+	}
+	if h.conn.Invalidate != nil {
+		h.invalidate()
+	} else {
+		h.requestFrame()
+	}
+}
+
 // attachParked returns the renderer kept since SurfaceRenew, drawing
 // into the surface's new native objects n, and nil when there is none or
 // it cannot: then it is released, and a new one made.
@@ -772,7 +840,7 @@ func (h *windowHost) tellOccluded() {
 // The first frame makes its GPU renderer as it paints rather than as it
 // presents, to tell.
 func (h *windowHost) accelerated() bool {
-	if h.framing && !h.gpuTried {
+	if h.framing && !h.gpuTried && !h.waitGPU() {
 		h.makeGPU()
 	}
 	h.told, h.asked = h.gpu != nil && !software(h.gpu), true

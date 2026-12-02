@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/internal/platform"
 )
 
+func init() { prepareGPU = d3d11.Prepare }
+
 func newGPURenderer(n platform.SurfaceNative) (gpuRenderer, error) {
 	if n.HWND == 0 {
 		return nil, errors.New("the surface has no window")
