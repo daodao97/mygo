@@ -1770,7 +1770,7 @@ func TestSpans(t *testing.T) {
 }
 
 func TestEncodeSpans(t *testing.T) {
-	spans := []Span{{End: 3, Family: "A, B", Size: 1.5, Weight: 600, Italic: true, LetterSpacing: -0.5, Features: "tnum", Lang: "ja"}, {End: 5, BaselineShift: -2.5}, {End: 7, SpacingSet: true, PaddingX: 3}, {End: 8, PaddingStart: 16}, {End: 9}}
+	spans := []Span{{End: 3, Family: "A, B", Size: 1.5, Weight: 600, Italic: true, LetterSpacing: -0.5, Features: "tnum", Lang: "ja"}, {End: 5, BaselineShift: -2.5}, {End: 7, SpacingSet: true, PaddingX: 3}, {End: 8, PaddingStart: 16}, {End: 9, PaddingX: 2, Slice: true, OpenEnd: true}, {End: 10, PaddingX: 2, Slice: true, OpenStart: true}}
 	if got := DecodeSpans(EncodeSpans(spans)); !slices.Equal(got, spans) {
 		t.Errorf("decoded %+v, want %+v", got, spans)
 	}
@@ -1922,6 +1922,141 @@ func TestSpanPadding(t *testing.T) {
 	j := s.Layout(Params{Text: text, Style: Style{Size: 14}, Width: fit, Justify: true, Spans: EncodeSpans(chip)})
 	if w := j.Lines[0].Width; len(j.Lines) > 1 && math.Abs(float64(w-fit)) > 0.01 {
 		t.Errorf("a justified padded line is %v wide, not %v", w, fit)
+	}
+}
+
+// TestSpanPaddingSlice checks spans padded as one inline box
+// (Span.Slice), as CSS's box-decoration-break: slice: a box split into
+// spans, or broken across lines, takes its padding at its ends only,
+// while boxes side by side keep their own.
+func TestSpanPaddingSlice(t *testing.T) {
+	s := newSystem()
+	const text = "See Ctrl K now"
+	const pad = 6
+	lay := func(width float32, spans ...Span) *Layout {
+		l := s.Shape(Params{Text: text, Style: Style{Size: 14}, Width: width, Spans: EncodeSpans(spans)})
+		l.EnablePaddedCarets()
+		return l
+	}
+	x := func(l *Layout, r int) float32 {
+		for _, line := range l.Lines {
+			for _, g := range line.Glyphs {
+				if g.Cluster == r {
+					return g.X
+				}
+			}
+		}
+		t.Fatalf("no glyph of rune %d", r)
+		return 0
+	}
+	near := func(a, b float32) bool { return math.Abs(float64(a-b)) < 0.01 }
+	plain := lay(0)
+	for _, c := range []struct {
+		name  string
+		spans []Span
+		boxes int
+		moves []struct{ r, by int }
+	}{
+		// One box whose runs differ, as a range with a color inside.
+		{"split", []Span{{End: 4}, {End: 6, PaddingX: pad, Slice: true, OpenEnd: true}, {End: 8, Weight: 400, PaddingX: pad, Slice: true, OpenStart: true, OpenEnd: true}, {End: 10, PaddingX: pad, Slice: true, OpenStart: true}, {End: 14}},
+			1, []struct{ r, by int }{{3, 0}, {4, pad}, {6, pad}, {8, pad}, {9, pad}, {10, 2 * pad}}},
+		// Two boxes side by side.
+		{"apart", []Span{{End: 4}, {End: 7, PaddingX: pad, Slice: true}, {End: 10, PaddingX: pad, Slice: true}, {End: 14}},
+			2, []struct{ r, by int }{{4, pad}, {6, pad}, {7, 3 * pad}, {10, 4 * pad}}},
+		// A box going on from before the text pads only its end.
+		{"open", []Span{{End: 4, PaddingX: pad, Slice: true, OpenStart: true}, {End: 14}},
+			0, []struct{ r, by int }{{0, 0}, {3, 0}, {4, pad}}},
+	} {
+		l := lay(0, c.spans...)
+		want := plain.Width + 2*pad*float32(c.boxes)
+		if c.name == "open" {
+			want = plain.Width + pad
+		}
+		if !near(l.Width, want) {
+			t.Errorf("%s: %v wide, want %v", c.name, l.Width, want)
+		}
+		for _, m := range c.moves {
+			if d := x(l, m.r) - x(plain, m.r); !near(d, float32(m.by)) {
+				t.Errorf("%s: rune %d moves %v, not %d", c.name, m.r, d, m.by)
+			}
+		}
+	}
+	// The carets of a split box: outside its padding at its ends, at the
+	// glyphs inside it, where its runs meet too.
+	split := lay(0, Span{End: 4}, Span{End: 7, PaddingX: pad, Slice: true, OpenEnd: true}, Span{End: 10, PaddingX: pad, Slice: true, OpenStart: true}, Span{End: 14})
+	for _, c := range []struct{ i, by int }{{4, 0}, {5, pad}, {7, pad}, {9, pad}, {10, 2 * pad}, {11, 2 * pad}} {
+		got, _, _ := split.Caret(c.i)
+		want, _, _ := plain.Caret(c.i)
+		if !near(got-want, float32(c.by)) {
+			t.Errorf("caret %d moves %v, not %d", c.i, got-want, c.by)
+		}
+	}
+	if r := split.Selection(4, 10); len(r) != 1 || !near(r[0].W, x(plain, 10)-x(plain, 4)+2*pad) {
+		t.Errorf("the box selected is %v", r)
+	}
+	// Broken across lines, a box pads its start on the first and its end
+	// on the last, and its runs' meeting nowhere.
+	for _, spans := range [][]Span{
+		{{End: 4}, {End: 14, PaddingX: pad, Slice: true}},
+		{{End: 4}, {End: 6, PaddingX: pad, Slice: true, OpenEnd: true}, {End: 14, PaddingX: pad, Slice: true, OpenStart: true}},
+	} {
+		at := x(plain, 9) + 1
+		unpadded, broken := lay(at), lay(at+pad, spans...)
+		if len(unpadded.Lines) != 2 || len(broken.Lines) != 2 || broken.Lines[0].End != unpadded.Lines[0].End {
+			t.Fatalf("lines %d and %d, the first to %d and %d", len(unpadded.Lines), len(broken.Lines), unpadded.Lines[0].End, broken.Lines[0].End)
+		}
+		for i := range broken.Lines {
+			if d := broken.Lines[i].Width - unpadded.Lines[i].Width; !near(d, pad) {
+				t.Errorf("%d spans: line %d is %v wider padded, not %v", len(spans), i, d, pad)
+			}
+		}
+		second := broken.Lines[1].Start
+		if d := x(broken, second) - x(unpadded, second); !near(d, 0) {
+			t.Errorf("%d spans: the second line's first glyph moves %v", len(spans), d)
+		}
+		for i, c := range []struct {
+			line, glyph int
+			left        bool
+			pad         float32
+			closed      bool
+		}{
+			{0, 4, true, pad, true}, {0, len(broken.Lines[0].Glyphs) - 1, false, 0, false},
+			{1, 0, true, 0, false}, {1, len(broken.Lines[1].Glyphs) - 1, false, pad, true},
+		} {
+			p, closed := broken.Lines[c.line].BoxEdge(spans, c.glyph, c.left)
+			if p != c.pad || closed != c.closed {
+				t.Errorf("%d spans, edge %d: padding %v, closed %v, want %v, %v", len(spans), i, p, closed, c.pad, c.closed)
+			}
+		}
+	}
+	// Right to left, the box's start is on its right; and a box ending in
+	// a right-to-left word in a left-to-right line pads its end on the
+	// line's right, after the word, not where the word starts.
+	for _, c := range []struct {
+		text       string
+		start, end int
+	}{{"שלום abc עולם", 5, 8}, {"to @سلام now", 3, 8}} {
+		spans := []Span{{End: c.start}, {End: c.end, PaddingX: pad, Slice: true}, {End: len([]rune(c.text))}}
+		bare := s.Shape(Params{Text: c.text, Style: Style{Size: 14}})
+		l := s.Shape(Params{Text: c.text, Style: Style{Size: 14}, Spans: EncodeSpans(spans)})
+		if !near(l.Width, bare.Width+2*pad) {
+			t.Errorf("%q: %v wide, want %v", c.text, l.Width, bare.Width+2*pad)
+		}
+		line := l.Lines[0]
+		first, last := -1, -1
+		for i, g := range line.Glyphs {
+			if g.Cluster >= c.start && g.Cluster < c.end {
+				if first < 0 {
+					first = i
+				}
+				last = i
+			}
+		}
+		lp, lc := line.BoxEdge(spans, first, true)
+		rp, rc := line.BoxEdge(spans, last, false)
+		if lp != pad || rp != pad || !lc || !rc {
+			t.Errorf("%q: the box's left %v %v, right %v %v", c.text, lp, lc, rp, rc)
+		}
 	}
 }
 

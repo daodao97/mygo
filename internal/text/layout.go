@@ -197,6 +197,16 @@ type Span struct {
 	// of a right-to-left one. Room for an icon drawn before the span, a
 	// link's site's.
 	PaddingStart float32
+	// Slice pads the span as one inline box with CSS's
+	// box-decoration-break: slice rather than clone: PaddingX and
+	// PaddingStart go only beside its first and last runes, not where a
+	// line breaks inside it.
+	Slice bool
+	// OpenStart and OpenEnd, with Slice, carry the span's box on past its
+	// start or end, into the span before or after it or past the text,
+	// with no padding there: runs of one box that differ in other ways
+	// (a color, a weight) make one box, padded only at its ends.
+	OpenStart, OpenEnd bool
 }
 
 // style returns the style of the span's runes in a text of style base.
@@ -256,6 +266,15 @@ func EncodeSpans(spans []Span) string {
 		}
 		if sp.PaddingStart != 0 {
 			flags |= 16
+		}
+		if sp.Slice {
+			flags |= 32
+		}
+		if sp.OpenStart {
+			flags |= 64
+		}
+		if sp.OpenEnd {
+			flags |= 128
 		}
 		b = append(b, flags)
 		if sp.BaselineShift != 0 {
@@ -325,6 +344,7 @@ func DecodeSpans(s string) []Span {
 		}
 		sp.Italic = flags&1 != 0
 		sp.SpacingSet = flags&4 != 0
+		sp.Slice, sp.OpenStart, sp.OpenEnd = flags&32 != 0, flags&64 != 0, flags&128 != 0
 		if flags&2 != 0 {
 			sp.BaselineShift = f32()
 		}
@@ -380,6 +400,7 @@ type Layout struct {
 	// included, Height the sum of the line heights.
 	Width, Height float32
 	boundaries    []int // retained whole-grapheme offsets for visual navigation
+	caretPadding  func(line *Line, at, next int) (left, right float32)
 	// Truncated reports that MaxLines cut the text.
 	Truncated bool
 }

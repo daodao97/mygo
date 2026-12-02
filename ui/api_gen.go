@@ -8703,10 +8703,14 @@ func (_handle Element) TextColor(c Color) Element {
 // TextRanges styles runs of a text input's text, in the frames that call
 // it. Ranges may overlap and nest, as the attributes of an attributed
 // string do: where they do, each of Color and Weight is that of the last
-// range given that sets it, across the calls of the frame. They follow the
-// text as it is: an app that finds them in the text finds them again as it
-// changes. A password shows none; an input method's composition shows
-// unstyled between them.
+// range given that sets it. The box (background, border, radius and
+// padding) comes from the last range with a fill, border or padding, and
+// each range draws its box as one, whatever colors and weights other
+// ranges give its runes, as a CSS inline box with box-decoration-break:
+// slice; ranges side by side draw a box each. They follow the text as it
+// is: an app that finds them in the text finds them again as it changes.
+// A password shows none. An input method's composition shows unstyled
+// between them, or inside a box when it is inside the box's range.
 func (_handle Element) TextRanges(ranges ...TextRange) Element {
 	_node := _handle.node()
 	if _node == nil {
