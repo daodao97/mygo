@@ -534,6 +534,16 @@ func naturalHeight(e *node, w, cbH float32) float32 {
 			return m.h
 		}
 	}
+	if e.row && e.nchild <= 4 && !e.wrap && !e.grid && !e.special && e.align != Baseline {
+		if h, ok := definiteRowHeight(e); ok {
+			h += e.padY()
+			if e.nmeasure < len(e.measures) {
+				e.measures[e.nmeasure] = measure{availW: w, h: h}
+				e.nmeasure++
+			}
+			return h
+		}
+	}
 	h := contentHeight(e, w-e.padX()) + e.padY()
 	if e.nmeasure < len(e.measures) {
 		e.measures[e.nmeasure] = measure{availW: w, h: h}
@@ -569,6 +579,40 @@ func contentHeight(e *node, cw float32) float32 {
 	}
 	_, h := boxLayout(e, cw, inf, false)
 	return h
+}
+
+// definiteRowHeight returns the natural height of a short row whose children
+// all have a definite height and at least one can flex. Their widths and the
+// flexible lengths cannot change those heights, so measuring the row would
+// build items and lines only to take the tallest child again. For a long row
+// the hold's one copy is cheaper than this scan, so naturalHeight uses this
+// only for a few children. A row that wraps or aligns baselines needs the full
+// layout, as does a child whose height is automatic or a percentage.
+func definiteRowHeight(e *node) (float32, bool) {
+	h := float32(0)
+	flexed := false
+	for c := e.first; c != nil; c = c.next {
+		if c.flags&flagAbsolute != 0 || c.hidden {
+			continue
+		}
+		if c.self == Baseline {
+			return 0, false
+		}
+		flexed = flexed || c.grow != 0 || c.shrink != 0
+		v, ok := c.height.resolve(-1)
+		if !ok {
+			return 0, false
+		}
+		top, bottom := c.margin[0], c.margin[2]
+		if isAuto(top) {
+			top = 0
+		}
+		if isAuto(bottom) {
+			bottom = 0
+		}
+		h = max(h, c.clampH(v, inf)+top+bottom)
+	}
+	return h, flexed
 }
 
 // boxLayout lays out the children of a box, with flexbox or as a grid.
