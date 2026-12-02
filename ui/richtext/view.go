@@ -235,6 +235,23 @@ type view struct {
 	// tables it touched (replaced).
 	natural map[uint64]naturalCells
 	tables  []tableSpan
+	// blocks are the attachments shown as elements of their own, by the
+	// paragraph's id, and built the elements of those in view.
+	blocks map[uint64]*block
+	built  []*block
+	// kept are the blocks to build whether they are in view or not, in the
+	// order of the paragraphs. They are found when the text changes.
+	kept []keptBlock
+	// blockFocus is the block whose element has the focus.
+	blockFocus *block
+	// escape says that the Escape was pressed, and the editor brings the
+	// focus back from a block to the text in the frame it builds: the
+	// element that has the focus sees the key first.
+	escape bool
+	// editor is the editor's own element, to give it the focus back.
+	editor ui.Handle
+	// c is the window's context, to read the boxes of the blocks' elements.
+	c *ui.Context
 }
 
 type editMode uint8
@@ -325,8 +342,10 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		v.opts = options[0]
 	}
 	v.services = c.Services()
+	v.c = c
 	v.setLook(t, styled)
 	v.sync()
+	v.findKept()
 	v.inView = e.Hovered()
 	focused := e.Focused()
 	if focused != v.focused {
@@ -349,6 +368,8 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 		e.HandleTextInput(v)
 	}
 	e.HandleInput(v.input)
+	// The Escape that brings the focus back from a block to the text.
+	e.ObserveInput(v.observe)
 	e.Cursor(v.cursor)
 	e.Draw(v.paint)
 	if v.opts.Menu != nil {
@@ -359,6 +380,29 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
 	if styled {
 		e.FocusRing(false)
 	}
+	// The blocks in view are built over the text, where their paragraphs
+	// are: the layout of the paragraphs is the one of the last frame, as
+	// the frame that paints it says where they are.
+	if v.shown.blocks > 0 {
+		if v.width > 0 {
+			// The paint lays the paragraphs out again, with the width of the
+			// frame, and reveals the caret in it.
+			reveal := v.reveal
+			v.layout(v.width, v.viewH)
+			v.reveal = reveal
+		}
+		v.buildBlocks(c, e)
+	} else {
+		v.built = nil
+	}
+	if v.escape {
+		// The Escape was pressed: the element that has the focus saw it
+		// first, and the editor brings the focus back to the text
+		// wherever in the card it was.
+		v.escape = false
+		v.backToText()
+	}
+	e.Bind(&v.editor)
 	if focused && !v.opts.ReadOnly {
 		// The caret blinks for half a minute after the last change.
 		const blink = 530 * time.Millisecond
@@ -469,6 +513,19 @@ func (v *view) lockedSync() (change, bool) {
 		v.shown, v.version = d.text, d.version
 		if moved {
 			v.editChunks(c)
+		}
+		// The blocks to build out of view are found again: the paragraphs
+		// of the text are not the ones they were.
+		v.kept = nil
+		if b := v.blockFocus; b != nil {
+			// The block whose element has the focus is gone with its
+			// paragraph: the focus it had is stale.
+			if p, ok := v.paraOf(b.id); !ok || v.blockAt(p) == nil {
+				if v.c != nil && b.handle.FocusWithin(v.c) {
+					v.editor.Focus(v.c)
+				}
+				v.blockFocus = nil
+			}
 		}
 		n := v.shown.Len()
 		if moved {
@@ -880,7 +937,17 @@ func (v *view) whole(p int) *paraView {
 		// The space around it follows its neighbours, which may have
 		// changed without it: a code block's last line, the first heading,
 		// a body paragraph after one that became a heading.
-		if above, below := v.space(p, para.style); above+below != pv.space {
+		above, below := v.space(p, para.style)
+		bh, isBlock := v.blockHeight(p)
+		switch {
+		case isBlock:
+			// The element of the block is as high as it was laid out at.
+			if h := above + below + bh; h != pv.h {
+				v.hs.add(p, float64(h-pv.h), 0)
+				pv.h = h
+			}
+			pv.space = above + below
+		case above+below != pv.space:
 			h := pv.h - pv.space + above + below
 			v.hs.add(p, float64(h-pv.h), 0)
 			pv.h, pv.space = h, above+below
@@ -940,6 +1007,15 @@ func (v *view) whole(p int) *paraView {
 	if v.opts.Spans != nil {
 		spans = v.opts.Spans(p, para.style, spans)
 	}
+	bh, isBlock := v.blockHeight(p)
+	if isBlock {
+		// The paragraph shows the element of the block: the line is as
+		// wide as the text and as high as the element is, as the caret
+		// in it is.
+		for i := range spans {
+			spans[i].ObjectWidth, spans[i].ObjectHeight = v.look.width, bh
+		}
+	}
 	// The indent is on the side the paragraph starts at, the right of one
 	// reading right to left.
 	var l paraText
@@ -959,6 +1035,10 @@ func (v *view) whole(p int) *paraView {
 	above, below := v.space(p, para.style)
 	_, lh := l.Size()
 	h := above + lh + below
+	if isBlock {
+		// The element of the block takes the place of the line.
+		h = above + below + bh
+	}
 	if pv.layout == nil {
 		v.laid++
 	}
