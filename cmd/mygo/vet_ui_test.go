@@ -49,3 +49,24 @@ func TestVetUICgo(t *testing.T) {
 		})
 	}
 }
+
+// TestVetUIPGO checks an app whose main package has a profile (#2673): go
+// list names the packages built for it "path [main]", and vet finds their
+// exports by their import paths.
+func TestVetUIPGO(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles programs")
+	}
+	dir := testModule(t, map[string]string{
+		"main.go":      "package main\n\nimport \"github.com/egoist/mygo/ui\"\n\nvar saved ui.Element\n\nfunc main() { _ = saved }\n",
+		"default.pgo":  "",                                                  // an empty profile is a valid one
+		"util/util.go": "package util\n\nfunc Answer() int { return 42 }\n", // ui is a dependency of main alone
+	})
+	got := ""
+	if err := runVetUI([]string{dir}); err != nil {
+		got = err.Error()
+	}
+	if want := "1 native UI lifetime issue(s)"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

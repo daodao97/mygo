@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/internal/uivet"
 )
@@ -69,7 +70,11 @@ func runVetUI(args []string) error {
 			_ = cmd.Wait()
 			return fmt.Errorf("%s", pkg.Error.Err)
 		}
-		exports[pkg.ImportPath] = pkg.Export
+		// A package built for one main package, with its PGO profile,
+		// is listed as "path [main]": its types are the same.
+		if path := basePath(pkg.ImportPath); exports[path] == "" {
+			exports[path] = pkg.Export
+		}
 		if !pkg.DepOnly {
 			packages = append(packages, pkg)
 		}
@@ -87,7 +92,7 @@ func runVetUI(args []string) error {
 	})
 	failures := 0
 	for _, pkg := range packages {
-		if pkg.ImportPath == "github.com/egoist/mygo/ui" {
+		if basePath(pkg.ImportPath) == "github.com/egoist/mygo/ui" {
 			continue
 		}
 		var files []*ast.File
@@ -101,7 +106,7 @@ func runVetUI(args []string) error {
 			files = append(files, f)
 		}
 		info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
-		checked, err := (&types.Config{Importer: imported, FakeImportC: true}).Check(pkg.ImportPath, fs, files, info)
+		checked, err := (&types.Config{Importer: imported, FakeImportC: true}).Check(basePath(pkg.ImportPath), fs, files, info)
 		if err != nil {
 			return err
 		}
@@ -114,4 +119,15 @@ func runVetUI(args []string) error {
 		return fmt.Errorf("%d native UI lifetime issue(s)", failures)
 	}
 	return nil
+}
+
+// basePath is a package's import path without the " [main]" that go list
+// adds when it builds the package for one main package: when several
+// packages are listed and a main package has a default.pgo, each of its
+// dependencies is built for it with its profile (load.Package.Desc).
+func basePath(path string) string {
+	if base, _, ok := strings.Cut(path, " ["); ok {
+		return base
+	}
+	return path
 }
