@@ -108,7 +108,7 @@ func (s *app) view(c *ui.Context) {
 		})
 		ui.Row(c).Gap(10).Children(func() {
 			sl := ui.Slider(c, &s.scrub, 0, 1).Grow(1)
-			s.held = sl.Dragging()
+			_, _, s.held = sl.Dragged()
 			if !s.held {
 				s.scrub = float64(tl.Progress())
 			}
