@@ -1734,6 +1734,7 @@ func (rt *engine) commit(root *node, w, h float32) {
 	rt.glassPlaces = rt.glassPlaces[:0]
 	rt.maxButton = Rect{}
 	rt.focusOrder, rt.focusScopes = rt.focusOrder[:0], rt.focusScopes[:0]
+	built := rt.modal
 	rt.modal, rt.modalLayer, rt.commitScope, rt.commitPage, rt.commitFade = 0, 0, focusScope{}, 0, 1
 	rt.observers = 0
 	if rt.groups == nil {
@@ -1744,6 +1745,12 @@ func (rt *engine) commit(root *node, w, h float32) {
 	// The window, which the inspector shares with the root.
 	full := Rect{0, 0, w, h}
 	rt.commitElement(root, full, false)
+	if rt.modal != built {
+		// The view was built with the dialog on top of the frame before
+		// (insideModal): build it again, for the window's shortcuts that
+		// waited behind the dialog gone, or that the new one makes wait.
+		rt.host.invalidate()
+	}
 	rt.liftHitsOver()
 	rt.inkStale = false
 	rt.arrangeFocus()
