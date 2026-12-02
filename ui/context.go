@@ -91,10 +91,11 @@ const allFree = 1<<chunkSize - 1
 
 // take returns the node an element of this pass is built with, empty as
 // the pool's are: the node its state kept, if the state has one, or one
-// from the pool.
-func (c *context) take(st *state) *node {
+// from the pool. parent is the node the element is built under, nil for
+// the root and the layer of overlays.
+func (c *context) take(st *state, parent *node) *node {
 	var e *node
-	if n := st.node; n != nil && c.rt.readsAsShown(st, n) {
+	if n := st.node; n != nil && (c.rt.readsAsShown(st, n) || c.shownUnder(n, parent)) {
 		// Something reads the node as the element showed in the frame
 		// before: a transition with an Exit, to copy it if the element
 		// goes (it goes though its identity is built again, when the
@@ -102,6 +103,11 @@ func (c *context) take(st *state) *node {
 		// matcher, for the look of the element it noted. The node stays
 		// as it is, and goes back to the pool when nothing keeps it any
 		// more; the element takes a node from the pool.
+		//
+		// So does a node still in the tree of an element of the pass
+		// before, which a transition copies if that element goes
+		// (shownUnder): it stays there rather than move into the new
+		// one, and goes back to the pool at the end of the frame.
 		st.node = nil
 		c.rt.loose = append(c.rt.loose, n)
 		e = c.pooled()
@@ -119,6 +125,20 @@ func (c *context) take(st *state) *node {
 	c.serial++
 	e.serial = c.serial
 	return e
+}
+
+// shownUnder reports whether n, the node an element built under parent
+// kept, is still in the tree of an element of the pass before that this
+// pass did not build again in its node: one set aside as it showed, as
+// that of an element with an Exit, or one whose identity the element in
+// its place gives the identity of a key after building its children,
+// which keep the identities of their places. A transition copies that
+// tree if its element goes, as it showed, so the node stays in it
+// (#2691). A parent built again in its own node, or gone back to the
+// pool, reads nothing as shown.
+func (c *context) shownUnder(n, parent *node) bool {
+	p := n.parent
+	return parent != nil && p != nil && p != parent && p.epoch != uint64(c.rt.epoch) && p.slot >= 0 && p.st != nil
 }
 
 // pooled returns a node from the pool, growing it when none is free. It
@@ -245,7 +265,7 @@ func (c *context) reset(now time.Time, w, h float32) {
 	c.router, c.routers, c.inert = nil, 0, false
 	c.serial = 0
 	st := c.rt.stateFor(rootID)
-	root := c.take(st)
+	root := c.take(st, nil)
 	root.c = c
 	root.id = rootID
 	root.kind = kindBox
@@ -311,7 +331,7 @@ const (
 func (c *context) overlayRoot() *node {
 	if c.overlay == nil {
 		st := c.rt.stateFor(overlayID)
-		o := c.take(st)
+		o := c.take(st, nil)
 		o.c = c
 		o.id = overlayID
 		o.kind = kindBox
@@ -357,7 +377,7 @@ func (c *context) newElement(k kind) *node {
 		id = place
 		st, built = c.rt.lookState(place)
 	}
-	e := c.take(st)
+	e := c.take(st, p)
 	e.c = c
 	e.kind = k
 	e.id = id
