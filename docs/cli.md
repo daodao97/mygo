@@ -208,13 +208,18 @@ after the directory (`src/locales.ts`). Errors in the catalogs stop it.
 ## mygo i18n check
 
 ```
-mygo i18n check [dir]
+mygo i18n check [-generated] [dir]
 ```
 
 Checks the app's [catalogs](i18n.md#checking-the-catalogs): it lists their
 errors, such as messages that do not parse or arguments a translation adds,
 and their warnings, such as missing translations, and exits with status 1
 when there are errors.
+
+Use `-generated` in CI to also check `catalog_gen.go` and, for an app
+with a frontend, the TypeScript catalog module next to the configured
+bindings. The check compares them with the output rendered in memory
+and exits with status 1 if a file is missing or out of date.
 
 ## mygo native
 

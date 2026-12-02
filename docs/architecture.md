@@ -6775,7 +6775,8 @@ make it work, and phones a fourth:
   (`MYGO_GENERATE`; `RequestSingleInstanceLock` then returns true at once).
   Before that, with `i18n` in the configuration, it checks the catalogs
   and writes their functions (see Catalogs of messages), as `dev` and
-  `build` do; `i18n check` only checks them. `dev -lang` passes the
+  `build` do. `i18n check` validates the catalogs and, with `-generated`,
+  compares the files to the output rendered in memory. `dev -lang` passes the
   language to the app as `MYGO_LOCALE` (in browsers, through `go.env`).
 - `dev` (`dev.go`, `watch.go`) writes the client as `generate` does (the
   frontend imports it), runs `devCommand` in the project directory, waits

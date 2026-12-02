@@ -128,10 +128,12 @@ mygo generate [-o file] [dir]
 ## mygo i18n check
 
 ```
-mygo i18n check [dir]
+mygo i18n check [-generated] [dir]
 ```
 
 检查应用的[消息目录](i18n.md#检查消息目录)：它列出消息目录的错误，例如无法解析的消息或翻译中添加的参数，以及警告，例如缺少翻译，并在有错误时以状态 1 退出。
+
+在 CI 中使用 `-generated`，还会检查 `catalog_gen.go`，以及有前端的应用中配置的绑定文件旁的 TypeScript 消息模块。命令在内存中生成预期内容并进行比较，有文件缺失或过期时以状态 1 退出。
 
 ## mygo native
 
