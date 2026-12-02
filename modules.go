@@ -1144,6 +1144,22 @@ func NotificationsSupported() bool {
 	return onMainValue(func() bool { return backend().NotificationsSupported() })
 }
 
+// NotificationSendersSupported reports whether the running app can display
+// sender avatars via NotificationOptions.Sender (macOS communication
+// notifications). It is read-only and never requests permission or shows a
+// notification. On platforms without communication notifications it returns
+// false.
+func NotificationSendersSupported() bool {
+	needsApp("NotificationSendersSupported")
+	return onMainValue(func() bool {
+		b := backend()
+		if sb, ok := b.(interface{ NotificationSendersSupported() bool }); ok {
+			return sb.NotificationSendersSupported()
+		}
+		return notificationSendersSupported(b)
+	})
+}
+
 // WebViewAvailable reports whether the system webview is there, and so
 // whether a window showing a web page can work: WKWebView on macOS,
 // WebKitGTK on Linux, the WebView2 Runtime on Windows. A window showing

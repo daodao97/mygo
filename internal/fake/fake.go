@@ -159,6 +159,8 @@ type Backend struct {
 	OnOpenDialog func(opts *platform.OpenDialogOptions) []string
 	OnSaveDialog func(opts *platform.SaveDialogOptions) string
 	OnMessageBox func(opts *platform.MessageBoxOptions) platform.MessageBoxResult
+	// NotificationSenders is what NotificationSendersSupported reports.
+	NotificationSenders bool
 	// NotificationError, when set, is what showing a notification fails
 	// with.
 	NotificationError error
@@ -508,7 +510,8 @@ func (b *Backend) PressHotkey(acc string) {
 
 // Notifications are recorded rather than shown, so that a test can see
 // what the app asked for and report a click as a platform does.
-func (b *Backend) NotificationsSupported() bool { return true }
+func (b *Backend) NotificationsSupported() bool       { return true }
+func (b *Backend) NotificationSendersSupported() bool { return b.NotificationSenders }
 
 // WebViewAvailable reports whether the fake system webview is there:
 // windows showing web pages work, unless NoWebView says otherwise.

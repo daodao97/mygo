@@ -193,6 +193,11 @@ profile must authorize the app's identifier, certificate and entitlements.
 Do not add the restricted entitlement to an ad-hoc build: macOS can refuse
 to launch it.
 
+`mygo.NotificationSendersSupported()` reports without side effects whether the
+running bundle is entitled and configured (`NSUserActivityTypes` contains
+`INSendMessageIntent`) for sender avatars; on other platforms it returns
+`false`.
+
 MyGo checks the signed entitlement before donating the incoming message to
 SiriKit and updating its notification content. Without the capability, with
 an incomplete sender or invalid avatar, or when donation/content conversion
