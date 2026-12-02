@@ -141,6 +141,7 @@ var (
 	cfAbsoluteTimeGetCurrent      func() float64
 	cfRunLoopTimerCreate          func(alloc uintptr, fireDate, interval float64, flags uint64, order int, callout uintptr, ctx *cfTimerContext) uintptr
 	cfRunLoopTimerSetNextFireDate func(timer uintptr, date float64)
+	cfRunLoopTimerSetTolerance    func(timer uintptr, tolerance float64)
 	cfRunLoopAddTimer             uintptr
 	cfRunLoopGetMain              uintptr
 	cfRunLoopTimerInvalidate      uintptr
@@ -198,6 +199,7 @@ func load() error {
 		timeNow := sym(cf, "CFAbsoluteTimeGetCurrent")
 		timerCreate := sym(cf, "CFRunLoopTimerCreate")
 		timerSetNext := sym(cf, "CFRunLoopTimerSetNextFireDate")
+		timerSetTol := sym(cf, "CFRunLoopTimerSetTolerance")
 		cfRunLoopAddTimer = sym(cf, "CFRunLoopAddTimer")
 		cfRunLoopGetMain = sym(cf, "CFRunLoopGetMain")
 		cfRunLoopTimerInvalidate = sym(cf, "CFRunLoopTimerInvalidate")
@@ -216,6 +218,7 @@ func load() error {
 		purego.RegisterFunc(&cfAbsoluteTimeGetCurrent, timeNow)
 		purego.RegisterFunc(&cfRunLoopTimerCreate, timerCreate)
 		purego.RegisterFunc(&cfRunLoopTimerSetNextFireDate, timerSetNext)
+		purego.RegisterFunc(&cfRunLoopTimerSetTolerance, timerSetTol)
 		commonModes = *(*uintptr)(ptr(modes))
 		trimCallback = purego.NewCallback(func(timer, info uintptr) {
 			if r := trimTimers[info]; r != nil {
@@ -2103,10 +2106,15 @@ func (r *Renderer) armTrim() {
 	}
 }
 
-// setTrimTimer has the trim timer fire at at.
+// setTrimTimer has the trim timer fire at at, with 10% tolerance so macOS
+// can coalesce the idle cleanup wakeup with other system wakeups.
 func (r *Renderer) setTrimTimer(at time.Time) {
 	r.trimAt, r.trimArmed = at, true
-	cfRunLoopTimerSetNextFireDate(r.trimTimer, cfAbsoluteTimeGetCurrent()+time.Until(at).Seconds())
+	wait := time.Until(at).Seconds()
+	cfRunLoopTimerSetNextFireDate(r.trimTimer, cfAbsoluteTimeGetCurrent()+wait)
+	if cfRunLoopTimerSetTolerance != nil && wait > 0 {
+		cfRunLoopTimerSetTolerance(r.trimTimer, wait*0.1)
+	}
 }
 
 // trimIfIdle trims the drawables if the window drew nothing for the time

@@ -93,6 +93,7 @@ func (t *tray) resume() {
 		return
 	}
 	t.pending = false
+	t.imageApplied, t.titleApplied, t.tipApplied = false, false, false
 	if t.image != nil {
 		_ = t.SetImage(t.image, t.template)
 	}

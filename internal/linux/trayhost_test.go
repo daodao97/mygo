@@ -128,3 +128,67 @@ func TestTrayDestroyedWhileHeld(t *testing.T) {
 		t.Errorf("a destroyed tray called the indicator: %q", *calls)
 	}
 }
+
+// TestTrayDeduplicatesSetters checks that repeated identical SetImage,
+// SetTitle, and SetToolTip calls skip indicator IPC and extra icon files,
+// while real changes, dark-mode template re-tints, and watcher reconnects
+// still publish.
+func TestTrayDeduplicatesSetters(t *testing.T) {
+	calls := indicatorCalls(t)
+	b, tr := testTray(t)
+	b.watcherChanged(true)
+	*calls = nil
+	img := pngImage(t)
+
+	if err := tr.SetImage(img, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetImage(bytes.Clone(img), true); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetTitle("1.2 MB/s")
+	tr.SetTitle("1.2 MB/s")
+	tr.SetToolTip("Connected")
+	tr.SetToolTip("Connected")
+
+	want := []string{
+		"icon " + tr.iconDir + "/icon-1.png",
+		"label 1.2 MB/s",
+		"title Connected",
+		"tooltip Connected",
+	}
+	if !slices.Equal(*calls, want) || tr.icons != 1 {
+		t.Fatalf("first pass: calls %q, icons %d; want %q, 1", *calls, tr.icons, want)
+	}
+
+	// Dark-mode change must re-tint and republish a template image.
+	*calls = nil
+	tr.appearanceChanged(true)
+	if want := []string{"icon " + tr.iconDir + "/icon-2.png"}; !slices.Equal(*calls, want) || tr.icons != 2 {
+		t.Fatalf("dark change: calls %q, icons %d; want %q, 2", *calls, tr.icons, want)
+	}
+
+	// Watcher drop + return must replay even if values match what was applied before.
+	*calls = nil
+	b.watcherChanged(false)
+	if err := tr.SetImage(img, true); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetTitle("1.2 MB/s")
+	tr.SetToolTip("Connected")
+	if len(*calls) != 0 {
+		t.Fatalf("called indicator while held: %q", *calls)
+	}
+	b.watcherChanged(true)
+	wantReplay := []string{
+		"drop tooltips",
+		"icon " + tr.iconDir + "/icon-3.png",
+		"label 1.2 MB/s",
+		"title Connected",
+		"tooltip Connected",
+		"menu",
+	}
+	if !slices.Equal(*calls, wantReplay) {
+		t.Fatalf("replay: calls %q; want %q", *calls, wantReplay)
+	}
+}

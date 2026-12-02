@@ -142,9 +142,11 @@ type window struct {
 	ignoreMouse bool
 	// inputRegion is SetInputRegion's (input_region.go), nil for none;
 	// through tells that the window lets the mouse through
-	// (WS_EX_TRANSPARENT), as it or SetIgnoreMouseEvents set it last.
-	inputRegion []platform.Rect
-	through     bool
+	// (WS_EX_TRANSPARENT), as it or SetIgnoreMouseEvents set it last;
+	// regionPolling tracks whether timerInputRegion is currently armed.
+	inputRegion   []platform.Rect
+	through       bool
+	regionPolling bool
 
 	menu    *platform.Menu // menu bar
 	hmenu   uintptr
@@ -916,12 +918,18 @@ func (w *window) sized(kind uintptr) {
 	case sizeMinimized:
 		if w.state != sizeMinimized {
 			w.state = sizeMinimized
+			if inputRegionShown != nil {
+				inputRegionShown(w, false)
+			}
 			w.h.Minimized()
 		}
 	case sizeMaximized:
 		w.fitWorkArea()
 		if w.state != sizeMaximized {
 			if w.state == sizeMinimized {
+				if inputRegionShown != nil {
+					inputRegionShown(w, !w.hidden)
+				}
 				w.h.Restored()
 			}
 			w.state = sizeMaximized
@@ -930,6 +938,9 @@ func (w *window) sized(kind uintptr) {
 	case sizeRestored:
 		switch w.state {
 		case sizeMinimized:
+			if inputRegionShown != nil {
+				inputRegionShown(w, !w.hidden)
+			}
 			w.h.Restored()
 		case sizeMaximized:
 			w.h.Unmaximized()
