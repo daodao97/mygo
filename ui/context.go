@@ -1106,6 +1106,7 @@ type state struct {
 	caret       Rect
 	takesText   bool
 	noIME       bool
+	softKeys    bool
 	// traits describe the element's text to on-screen keyboards, as this
 	// frame set them.
 	traits platform.TextTraits

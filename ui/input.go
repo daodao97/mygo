@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"slices"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -620,7 +621,7 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 		newFocus := uint64(0)
 		if focus != nil {
 			newFocus = focus.id
-			if rt.touch.down && focus.textClient != nil {
+			if rt.touch.down && (focus.textClient != nil || focus.softKeys && focus.flags&flagTypeSelect != 0) {
 				rt.ime.show++
 			}
 		}
@@ -1255,18 +1256,14 @@ func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, code KeyCod
 		return true
 	}
 	if s := rt.states[rt.focused]; s != nil && s.flags&flagTypeSelect != 0 && !rt.claimed(k) {
-		// The first letters of a row of a list: they add up while typed
-		// quickly enough, with spaces once the first came.
-		now := rt.now()
-		if now.Sub(s.typedAt) >= typePause {
-			s.typed = ""
-		}
-		if r, ok := typedRune(mods, key); ok && (r != ' ' || s.typed != "") {
-			s.typed += string(r)
-			s.typedAt = now
-			s.markTyping()
-			rt.requestFrame()
-			return false
+		if r, ok := typedRune(mods, key); ok {
+			if rt.ime.state.Active && rt.softKeysFocused() == s {
+				// It takes the text the key types, which comes next.
+				return false
+			}
+			if rt.typeSelect(s, r) {
+				return false
+			}
 		}
 	}
 	if !rt.claimedBy(k, false) && rt.groupKey(mods, key) {
@@ -1345,6 +1342,35 @@ func (rt *engine) spaceReleased() {
 // one starts anew.
 const typePause = time.Second
 
+// typeSelect types r into s, a type-select element (flagTypeSelect): the
+// first letters of a row of a list add up while typed quickly enough,
+// with spaces once the first came. It reports whether s took r.
+func (rt *engine) typeSelect(s *state, r rune) bool {
+	now := rt.now()
+	if now.Sub(s.typedAt) >= typePause {
+		s.typed = ""
+	}
+	if r == ' ' && s.typed == "" {
+		return false
+	}
+	s.typed += string(r)
+	s.typedAt = now
+	s.markTyping()
+	rt.requestFrame()
+	return true
+}
+
+// softKeysFocused returns the focused element if it takes an on-screen
+// keyboard's text as typed keys (softKeys) now, a finger having focused
+// it, or nil.
+func (rt *engine) softKeysFocused() *state {
+	s := rt.states[rt.focused]
+	if s == nil || !s.softKeys || s.flags&flagTypeSelect == 0 || s.flags&flagDisabled != 0 || !rt.lastPointerTouch || !rt.windowFocus() {
+		return nil
+	}
+	return s
+}
+
 // typedRune returns the letter, digit or space a key types without
 // modifiers but Shift, in lowercase, for choosing a row by its text.
 func typedRune(mods Modifiers, key Key) (rune, bool) {
@@ -1357,6 +1383,26 @@ func typedRune(mods Modifiers, key Key) (rune, bool) {
 		return '0' + rune(key-Key0), true
 	case key == KeySpace:
 		return ' ', true
+	}
+	return 0, false
+}
+
+// textRune returns the rune an on-screen keyboard's r types as a key
+// would (typedRune): a letter in lower case, a digit of any script as an
+// ASCII one, as ٣ for 3, or a space.
+func textRune(r rune) (rune, bool) {
+	switch {
+	case r == ' ':
+		return r, true
+	case unicode.IsLetter(r):
+		return unicode.ToLower(r), true
+	case unicode.IsDigit(r):
+		// Unicode's decimal digits come in runs of ten, from zero up.
+		zero := r
+		for unicode.IsDigit(zero - 1) {
+			zero--
+		}
+		return '0' + (r-zero)%10, true
 	}
 	return 0, false
 }
@@ -1593,6 +1639,16 @@ func (rt *engine) editEvent(ev editEvent) bool {
 			return true
 		}
 	}
+	if s := rt.softKeysFocused(); s != nil && ev.kind == editInsert {
+		// An on-screen keyboard's text types as its keys would.
+		took := false
+		for _, r := range ev.text {
+			if r, ok := textRune(r); ok {
+				took = rt.typeSelect(s, r) || took
+			}
+		}
+		return took
+	}
 	h := rt.focusHandler()
 	if h == nil && ev.kind == editInsert {
 		if s := rt.states[rt.focused]; s != nil && s.editor == nil && s.input != nil && s.takesText && s.flags&flagDisabled == 0 {
@@ -1726,6 +1782,11 @@ func (rt *engine) updateTextInput() {
 		// An element taking text itself: no text around the caret.
 		t.Active, t.NoInputMethod = true, s.noIME
 		r := transformRect(s.world, Rect{s.x + s.caret.X, s.y + s.caret.Y, s.caret.W, s.caret.H})
+		t.Caret = rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)})
+	} else if s := rt.softKeysFocused(); s != nil {
+		// Keys typed on an on-screen keyboard, nothing composed.
+		t.Active, t.NoInputMethod = true, true
+		r := transformRect(s.world, Rect{s.x, s.y, s.w, s.h})
 		t.Caret = rt.toWindow(platform.RectF{X: float64(r.X), Y: float64(r.Y), W: float64(r.W), H: float64(r.H)})
 	}
 	if t.Active {

@@ -18,7 +18,10 @@ import (
 // date picker: Up and Down step the one with the focus round the clock,
 // digits typed set it, going on to the minutes once the hours are typed,
 // the first letter of a half of the day chooses it, and Left and Right
-// move between them. Changed reports a new time, which keeps the date and
+// move between them. On a touch screen, a tap on the hours or the minutes
+// shows the on-screen keyboard's digits to type them with, and a tap on
+// the half of the day switches it, as UIKit's compact date picker has
+// it. Changed reports a new time, which keeps the date and
 // the location of *tm. Assistive technology sees spin buttons, named
 // after the field's Label and "hours", "minutes" and "AM/PM". It reads
 // left to right in an interface laid out right to left too, as times are
@@ -69,6 +72,11 @@ func coreTimeInput(c *context, tm *time.Time) *node {
 			}
 			seg := coreBox(c).Padding(0, t.Space(0.5)).Radius(t.Space(1)).Focusable().FocusRing(false).Role(RoleStepper)
 			seg.flags |= flagTypeSelect
+			if k != 2 {
+				// Phones type the digits on their keyboard's.
+				seg.softKeys = true
+				seg.Keyboard(KeyboardNumber)
+			}
 			seg.nameFrom, seg.nameJoin = refTo(f), true
 			var text string
 			switch k {
@@ -125,6 +133,11 @@ func coreTimeInput(c *context, tm *time.Time) *node {
 				want := pmNow
 				if step != 0 {
 					want = !pmNow
+				}
+				if s := seg.st; s.clicks%2 == 1 && s.pressPointer == PointerTouch && !seg.disabled() {
+					// A finger's tap switches it: a touch screen has
+					// no keys to.
+					want = !want
 				}
 				if s := seg.st; s.typing && s.typed != "" {
 					r, _ := utf8.DecodeLastRuneInString(s.typed)
