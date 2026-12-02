@@ -148,11 +148,17 @@ type WindowOptions struct {
 	// ui.Context.TitleBar are then zero.
 	HideWindowButtons bool
 
-	DisableResize     bool
-	DisableMove       bool
-	DisableMinimize   bool
-	DisableMaximize   bool
-	DisableClose      bool
+	DisableResize   bool
+	DisableMove     bool
+	DisableMinimize bool
+	DisableMaximize bool
+	DisableClose    bool
+	// DisableFocus keeps the window from taking focus or activating the
+	// application when shown or clicked: pointer input still reaches the
+	// window, Focus is a no-op, and IsFocused stays false. Because it never
+	// takes keyboard focus, it cannot receive text input. Desktop only;
+	// flyouts follow FlyoutOptions.Focusable instead.
+	DisableFocus      bool
 	DisableFullScreen bool
 	DisableShadow     bool
 	AlwaysOnTop       bool
@@ -801,7 +807,7 @@ func (w *Window) platformOptions(o *WindowOptions) *platform.WindowOptions {
 		Minimizable:       !o.DisableMinimize,
 		Maximizable:       !o.DisableMaximize,
 		Closable:          !o.DisableClose,
-		Focusable:         true,
+		Focusable:         !o.DisableFocus,
 		Fullscreenable:    !o.DisableFullScreen,
 		AlwaysOnTop:       o.AlwaysOnTop,
 		FullScreen:        o.FullScreen,

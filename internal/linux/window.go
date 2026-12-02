@@ -229,6 +229,9 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	if o.SkipTaskbar {
 		gtkWindowSetSkipTaskbarHint(w.win, true)
 	}
+	if !o.Focusable && o.Flyout == nil {
+		gtkWindowSetAcceptFocus(w.win, false)
+	}
 	if o.Opacity > 0 && o.Opacity < 1 {
 		gtkWidgetSetOpacity(w.win, o.Opacity)
 	}
@@ -731,6 +734,10 @@ func (w *window) Show() {
 		w.showFlyout(w.flyout.Focusable)
 		return
 	}
+	if !w.opts.Focusable {
+		w.ShowInactive()
+		return
+	}
 	if w.layer {
 		w.layerKeyboard(true)
 	}
@@ -809,6 +816,9 @@ func (w *window) Focus() {
 		w.showFlyout(w.flyout.Focusable)
 		return
 	}
+	if !w.opts.Focusable {
+		return
+	}
 	w.enterFlyout()
 	w.b.dismissFlyouts(w)
 	if w.layer {
@@ -818,8 +828,13 @@ func (w *window) Focus() {
 	gtkWindowPresent(w.win)
 }
 
-func (w *window) Blur()           {}
-func (w *window) IsFocused() bool { return gtkWindowIsActive(w.win) }
+func (w *window) Blur() {}
+func (w *window) IsFocused() bool {
+	if !w.opts.Focusable {
+		return false
+	}
+	return gtkWindowIsActive(w.win)
+}
 
 // CornerRadius is 0: the window manager draws the corners, and GTK does
 // not tell their radius.

@@ -796,10 +796,19 @@ func (w *Window) SetClosable(bool)                 {}
 func (w *Window) IsClosable() bool                 { return w.Opts.Closable }
 func (w *Window) SetAlwaysOnTop(v bool)            { w.mu.Lock(); w.alwaysOnTop = v; w.mu.Unlock() }
 func (w *Window) IsAlwaysOnTop() bool              { w.mu.Lock(); defer w.mu.Unlock(); return w.alwaysOnTop }
+func (w *Window) focusable() bool {
+	if w.Opts == nil {
+		return true
+	}
+	if w.Opts.Flyout != nil {
+		return w.Opts.Flyout.Focusable
+	}
+	return w.Opts.Focusable
+}
 func (w *Window) Show() {
 	w.mu.Lock()
 	w.visible = true
-	w.focused = w.focused || w.Opts.Flyout == nil || w.Opts.Flyout.Focusable
+	w.focused = w.focused || w.focusable()
 	w.mu.Unlock()
 	w.framesOnShow()
 }
@@ -815,6 +824,9 @@ func (w *Window) framesOnShow() {
 func (w *Window) Hide()           { w.mu.Lock(); w.visible = false; w.mu.Unlock() }
 func (w *Window) IsVisible() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.visible }
 func (w *Window) Focus() {
+	if !w.focusable() {
+		return
+	}
 	w.mu.Lock()
 	w.focused = true
 	w.mu.Unlock()
@@ -826,7 +838,14 @@ func (w *Window) Blur() {
 	w.mu.Unlock()
 	w.H.Blurred()
 }
-func (w *Window) IsFocused() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.focused }
+func (w *Window) IsFocused() bool {
+	if !w.focusable() {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.focused
+}
 
 // CornerRadius is the frameless window's WindowOptions.CornerRadius, as
 // macOS rounds it, or SetCornerRadius's.
