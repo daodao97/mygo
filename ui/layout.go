@@ -958,6 +958,11 @@ func flexLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
 	ms, me := mainMargins[r][0], mainMargins[r][1]
 	cs, ce := crossMargins[r][0], crossMargins[r][1]
 	taken, sameCh := false, false
+	// autoMain tells that an item of the container has a margin along the
+	// main axis that is automatic: the placement counts them to give them
+	// the room they take, and the walk that counts them is skipped when
+	// no item of the container has one.
+	autoMain := false
 	if commit && e.hold != 0 && !noHold { // nothing to take for most: one compare
 		var bl bool
 		if items, lines, bl, sameCh, taken = e.takeHold(cw, ch, row); taken {
@@ -996,10 +1001,12 @@ func flexLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
 			cStart, cEnd := c.margin[cs], c.margin[ce]
 			if isAuto(mStart) {
 				it.auto |= autoMainStart
+				autoMain = true
 				mStart = 0
 			}
 			if isAuto(mEnd) {
 				it.auto |= autoMainEnd
+				autoMain = true
 				mEnd = 0
 			}
 			if isAuto(cStart) {
@@ -1288,30 +1295,6 @@ func flexLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
 			}
 		}
 	}
-	for li := range lines {
-		ln := &lines[li]
-		for i := ln.start; i < ln.end; i++ {
-			it := &items[i]
-			if !it.has(flagStretch) {
-				continue
-			}
-			if it.has(flagCrossBound) {
-				// Its size across the line is bounded: the bounds are of
-				// the element, which is read again for them.
-				if row {
-					it.cross = it.e.clampH(ln.cross-it.marginCr, ch)
-				} else {
-					it.cross = it.e.clampW(ln.cross-it.marginCr, cw)
-				}
-			} else if v := ln.cross - it.marginCr; v > it.cross {
-				// Unbounded, it fills the line: the line is at least as
-				// large as what the item already has, so it grows to it
-				// and never shrinks, as the clamp would not either.
-				it.cross = v
-			}
-		}
-	}
-
 	// The size the lines take.
 	var usedMain float32
 	for _, ln := range lines {
@@ -1358,9 +1341,15 @@ func flexLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
 		free := max(contentMain-ln.main, 0)
 		// Automatic margins take the free space first.
 		autos := 0
-		for i := range its {
-			it := &its[i]
-			autos += b2i(it.auto&autoMainStart != 0) + b2i(it.auto&autoMainEnd != 0)
+		if taken || autoMain {
+			// The items of the line are walked to count the automatic
+			// margins they have: no item of the container has one when
+			// the first walk found none, and the walk has nothing to do
+			// then.
+			for i := range its {
+				it := &its[i]
+				autos += b2i(it.auto&autoMainStart != 0) + b2i(it.auto&autoMainEnd != 0)
+			}
 		}
 		pos, between := justifyOffsets(e.justify, free, len(its))
 		auto := float32(0)
@@ -1370,6 +1359,25 @@ func flexLayout(e *node, cw, ch float32, commit bool) (usedW, usedH float32) {
 		for i := range its {
 			it := &its[i]
 			c := it.e
+			if it.has(flagStretch) {
+				// Its size across the line is the line's, which is known
+				// by now: the item is stretched as it is placed, and the
+				// walk that stretched the items of the line is one fewer.
+				if it.has(flagCrossBound) {
+					// Its size across the line is bounded: the bounds are
+					// of the element, which is read again for them.
+					if row {
+						it.cross = c.clampH(ln.cross-it.marginCr, ch)
+					} else {
+						it.cross = c.clampW(ln.cross-it.marginCr, cw)
+					}
+				} else if v := ln.cross - it.marginCr; v > it.cross {
+					// Unbounded, it fills the line: the line is at least as
+					// large as what the item already has, so it grows to it
+					// and never shrinks, as the clamp would not either.
+					it.cross = v
+				}
+			}
 			// The margins at the start and the end of the main axis, as
 			// the axis may be flipped: the item carries them, and the
 			// element is not read again here.
