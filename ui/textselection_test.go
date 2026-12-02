@@ -856,3 +856,54 @@ func TestSelectableSelecting(t *testing.T) {
 		}
 	}
 }
+
+// A selection stays drawn while the context menu drawn in the window, opened
+// on it, holds the focus, as a native menu leaves it; Escape gives it back.
+func TestSelectionShowsUnderItsPopoverMenu(t *testing.T) {
+	highlight := RGB(255, 200, 0)
+	tt := coreNewTester(func(c *context) {
+		coreColumn(c).Padding(20).Children(func() {
+			col := coreColumn(c).Selectable().SelectionColor(highlight).Children(func() { coreText(c, "Selected words") })
+			col.PopoverMenu(func(m *Menu) {
+				m.Item("Quote")
+				m.EditItems()
+			})
+		})
+	}, 300, 300)
+	// The left of the selected words, which the menu opened right of them never covers.
+	painted := func() bool {
+		r, _ := tt.Find("Selected words")
+		img := tt.Image()
+		for y := int(r.Y); y < int(r.Y+r.H/2-1); y++ {
+			for x := int(r.X); x < int(r.X+r.W*0.25); x++ {
+				if p := img.RGBAAt(x, y); p.R == highlight.R && p.G == highlight.G && p.B == highlight.B {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	selectBetween(t, tt, "Selected words", 0, "Selected words", 14)
+	if !painted() {
+		t.Fatal("the selection is not drawn")
+	}
+	r, _ := tt.Find("Selected words")
+	tt.RightClickAt(r.X+r.W*0.3, r.Y+r.H/2)
+	tt.Frame()
+	if len(tt.Menu()) == 0 {
+		t.Fatal("no menu")
+	}
+	if !painted() {
+		t.Error("the selection is not drawn under its menu")
+	}
+	tt.Key(0, KeyDown) // the menu keeps the keys
+	tt.Key(0, KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if len(tt.Menu()) != 0 {
+		t.Errorf("Escape left the menu open: %q", tt.Menu())
+	}
+	if !painted() {
+		t.Error("the selection is not drawn after the menu")
+	}
+}

@@ -150,11 +150,32 @@ func (rt *engine) textSelectionVisible(s *state) bool {
 	if !rt.windowFocus() || s.flags&flagDisabled != 0 {
 		return false
 	}
-	if s.textScope == 0 {
-		return rt.focused == s.id
+	// The focused element shows its selection; so does the one an overlay
+	// holding the focus opened from (a context menu on the selection, a
+	// popover), as a native menu leaves the selection drawn under it.
+	for f, n := rt.focused, 0; f != 0 && n < 8; f, n = rt.focusOpener(f), n+1 {
+		if s.textScope == 0 {
+			if f == s.id {
+				return true
+			}
+			continue
+		}
+		if fs := rt.states[f]; s.textScope == rt.selection.scope && fs != nil && fs.textScope == s.textScope && fs.flags&flagDisabled == 0 {
+			return true
+		}
 	}
-	f := rt.states[rt.focused]
-	return s.textScope == rt.selection.scope && f != nil && f.textScope == s.textScope && f.flags&flagDisabled == 0
+	return false
+}
+
+// focusOpener is the element that had the focus as the open overlay holding
+// f opened, or 0 when f is in none.
+func (rt *engine) focusOpener(f uint64) uint64 {
+	for back, opener := range rt.openers {
+		if opener != f && rt.states[back] != nil && rt.within(f, back) {
+			return opener
+		}
+	}
+	return 0
 }
 
 func (rt *engine) syncTextSelection() {
