@@ -23,40 +23,41 @@ const (
 type options struct {
 	// diffSide is the side of a diff viewer the editor shows, which
 	// names it.
-	diffSide      int8
-	readOnly      bool
-	font          ui.Font
-	lineHeight    float32
-	tabSize       int
-	indent        IndentStyle
-	wrap          bool
-	wrapColumn    int
-	lineNumbers   LineNumbers
-	whitespace    Whitespace
-	wrapGuides    []int
-	indentGuides  bool
-	scrollPastEnd bool
-	scrollMargin  int
-	autoClose     bool
-	folding       bool
-	activeLine    bool
-	cursorShape   CursorShape
-	fitContent    bool
-	placeholder   string
-	label         string
-	theme         *Theme
-	bindings      []Binding
-	gutterMarks   []GutterMark
-	backgrounds   []LineBackground
-	textBgs       []TextBackground
-	diffBase      *Buffer
-	onCompletion  func(CompletionRequest)
-	onHover       func(HoverRequest)
-	onDefinition  func(int)
-	onGutterClick func(int)
-	contextMenu   func(m *ui.Menu)
-	onInput       func(ui.InputEvent) bool
-	noInputMethod bool
+	diffSide            int8
+	readOnly            bool
+	font                ui.Font
+	lineHeight          float32
+	tabSize             int
+	indent              IndentStyle
+	wrap                bool
+	wrapColumn          int
+	lineNumbers         LineNumbers
+	whitespace          Whitespace
+	wrapGuides          []int
+	indentGuides        bool
+	scrollPastEnd       bool
+	scrollMargin        int
+	autoClose           bool
+	folding             bool
+	activeLine          bool
+	cursorShape         CursorShape
+	fitContent          bool
+	placeholder         string
+	label               string
+	theme               *Theme
+	bindings            []Binding
+	multiCursorModifier ui.Modifiers
+	gutterMarks         []GutterMark
+	backgrounds         []LineBackground
+	textBgs             []TextBackground
+	diffBase            *Buffer
+	onCompletion        func(CompletionRequest)
+	onHover             func(HoverRequest)
+	onDefinition        func(int)
+	onGutterClick       func(int)
+	contextMenu         func(m *ui.Menu)
+	onInput             func(ui.InputEvent) bool
+	noInputMethod       bool
 	// The parts' render functions, nil for the editor's own.
 	renderFindBar     func(*ui.Context, ui.Element, *FindBar)
 	renderGoToLine    func(*ui.Context, ui.Element, *GoToLineBar)
@@ -181,8 +182,9 @@ type editor struct {
 	markedActive  bool
 	autoclosed    []autoclose
 
-	scrollY float64
-	scrollX float32
+	scrollY    float64
+	scrollX    float32
+	unclampedX float32
 	// paintedW is how wide the content was as the last frame painted it
 	// (contentWidth).
 	paintedW   float32
@@ -190,8 +192,9 @@ type editor struct {
 	anchorOff  float64
 	// anchorRows keeps visible text fixed when a partly visible app block
 	// above it changes height. Otherwise the anchor is the line's top.
-	anchorRows bool
-	reveal     reveal
+	anchorRows  bool
+	reveal      reveal
+	keepScrollX bool
 	// revealAt is the offset of the text to bring into view, -1 for none:
 	// a find bar's match or a go to line, in a viewer as high as its
 	// lines, which has no scroll of its own. revealed is the offset asked
@@ -535,8 +538,8 @@ func (ed *editor) resetForBuffer() {
 	ed.gesture.active = false
 	ed.brackets = bracketCache{}
 	ed.indentKnown = false
-	ed.scrollY, ed.scrollX, ed.anchorLine, ed.anchorOff = 0, 0, 0, 0
-	ed.anchorRows = false
+	ed.scrollY, ed.scrollX, ed.unclampedX, ed.anchorLine, ed.anchorOff = 0, 0, 0, 0, 0
+	ed.anchorRows, ed.keepScrollX = false, false
 	ed.paintedW = 0
 }
 
@@ -556,6 +559,7 @@ func (ed *editor) setSels(sels []sel, reveal reveal) {
 	ed.sels = mergeSels(sels)
 	if reveal != revealNone {
 		ed.reveal = max(ed.reveal, reveal)
+		ed.keepScrollX = false
 	}
 	ed.blinkAgain = true
 	ed.autoclosed = ed.autoclosed[:0]
@@ -796,7 +800,7 @@ func (ed *editor) scrollMax() float64 {
 func (ed *editor) setScroll(y float64) {
 	y = max(0, min(y, ed.scrollMax()))
 	if y != ed.scrollY {
-		ed.reveal = revealNone
+		ed.reveal, ed.keepScrollX = revealNone, false
 	}
 	ed.scrollY = y
 	h := &ed.view.heights
@@ -835,13 +839,41 @@ func (ed *editor) restoreScroll() {
 	ed.scrollY = max(0, min(top+ed.anchorOff, ed.scrollMax()))
 }
 
+// clampScrollX brings an explicit scrollX into range before build places
+// elements over the text, measuring the visible lines only when scrollX
+// exceeds the width already known. When clamping reduces scrollX, it saves
+// the requested offset in unclampedX so paint can re-clamp against the new
+// box width if the editor shrinks in the same frame.
+func (ed *editor) clampScrollX() {
+	ed.unclampedX = 0
+	if ed.r.W <= 0 || ed.scrollX <= ed.maxScrollX() {
+		return
+	}
+	y0, y1 := ed.scrollY, ed.scrollY+float64(ed.viewH)
+	if ed.o.fitContent {
+		y0, y1 = ed.shownY[0], ed.shownY[1]
+	}
+	first, last := ed.visibleLines(y0, y1)
+	for line := first; line <= last; line++ {
+		if !ed.view.heights.isHidden(line) {
+			ed.view.line(line)
+		}
+	}
+	ed.paintedW = ed.view.measured.widest()
+	if clamped := min(ed.scrollX, ed.maxScrollX()); clamped < ed.scrollX {
+		ed.unclampedX = ed.scrollX
+		ed.scrollX = clamped
+	}
+}
+
 // doReveal scrolls the newest caret into view.
 func (ed *editor) doReveal() {
 	if ed.reveal == revealNone || ed.viewH <= 0 {
 		return
 	}
 	mode := ed.reveal
-	ed.reveal = revealNone
+	keepX := ed.keepScrollX
+	ed.reveal, ed.keepScrollX = revealNone, false
 	s := ed.primary()
 	v := &ed.view
 	line := v.text.LineOf(s.head)
@@ -879,7 +911,7 @@ func (ed *editor) doReveal() {
 	// the one on the caret's counts.
 	w := ed.r.W - ed.textX - 8
 	// A stand-in caret stays fixed horizontally with its block.
-	if !v.wrap && w > 0 && !v.heights.isHidden(line) {
+	if !keepX && !v.wrap && w > 0 && !v.heights.isHidden(line) {
 		start, end := cr.X, cr.X
 		if p := ed.primary(); !p.empty() {
 			if r, ok := ed.caretRect(p.start()); ok && r.Y == cr.Y {

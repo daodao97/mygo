@@ -2,9 +2,9 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-02）
+## 快照（2026-12-03）
 
-- fork `main` 已合并 `upstream/main` 到 `6297be98`，含 v0.11.1（`a6b14439`）与 #940（`6e712c6e`）。
+- fork `main` 已合并 `upstream/main` 到 `6c848a1d`，含 v0.11.1（`a6b14439`）与 #940（`6e712c6e`）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
 - fork 独有 200 个非合并提交，与上游的增删差异约 36,700 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
@@ -149,6 +149,21 @@
   | macOS | 10,277,938 → 10,278,674（+736） | 9,954,370 → 9,954,914（+544） |
   | Linux | 9,765,127 → 9,765,127（不变） | 9,502,983 → 9,502,983（不变） |
   | Windows | 10,345,472 → 10,346,496（+1,024） | 9,829,888 → 9,830,400（+512） |
+- 2026-12-03 同步上游 19 个提交（`6297be98..6c848a1d`），全部自动合并，无文本冲突。`go generate ./internal/mobile/wire` 与 `go generate ./ui` 均无差异：wire 协议仅给 `CreateWindow` / `SetStack` 增加隐藏底部标签栏字段（#2686、#2711），fork 的 `SetAppBadge` 仍排在最后（编号 90）。
+
+  对照这批新增检查了 fork 代码：#2732 优化的是上游 #940 原有的 `DecodeBitmapScaled`（PNG 按行流式解码、不保留源字节），fork 的 `DecodeBitmapSize` 接收 `(maxW, maxH)` 且保留 `remake` 供 `ReleasePixels` 重建，继续保留；#2686（`WindowOptions.HideTabsWhenPushed`）、#2711（`Route.HideTabs`，与 fork 的 `Router` JSON 持久化重建路径不冲突）、#1777（`richtext` 独立段落附件元件，与 fork 的 `OnInput`/`OnPaste`/`OnCopy` 不重叠）、#2672（后台与空闲功耗优化）、#2693（退出过渡保留子元素）、#2688/#2695（Windows 创建 GPU 设备前先显示窗口，与 fork 的 `FrameSubmitted` 共存）、#2701（D3D11 默认主显示器 GPU）、#2535（跨平台非 PNG 拖放与文件 URL 校验，与 fork `surface_drag.go` 的 `draggedFiles` 共存）、#2700/#2702/#2704/#2696（编辑器横向滚动/查找查询/多光标修饰键/选区外圆角）、#2706（右键菜单下保留选区绘制）、#2707/#2712（flex 布局遍历优化）、#2710（缩放文本关闭 hinting）、#2527（对话框关闭后通知 surface 接受返回），在 fork 中都没有同功能实现。#1525、#1571 经 `gh pr list` 确认仍待合并。
+
+  验证：macOS、Linux、Windows 的 `CGO_ENABLED=0 go build ./...`、`go vet ./...` 与 `mygo_noinspector` vet、js/wasm vet、iOS（Xcode iphoneos SDK）与 Android（NDK）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet 均通过；`go test -count=1` 覆盖根包、`ui`、`ui/editor`、`ui/richtext`、`ui/markdown/...`、`transfer/...`、`internal/text`、`internal/raster`、`internal/mobile/...`、`internal/darwin`、`internal/gpu/metal`、`internal/platform`、`plugins/terminal`、`plugins/terminal/internal/vt`、`examples/timeline` 全部通过（`plugins/terminal/internal/pty` 的 `TestClose` 仍为已知的 `the process outlived its terminal`）；`go test -race` 通过根包、`transfer/...`、`internal/text`、`ui/editor`、`ui/richtext`、`internal/mobile/...` 及 `ui` 合并相关测试；`../Miya` 用临时 `go.work` 指向本地 fork，`go build ./...` 通过。
+
+  发布体积（arm64，`-trimpath -tags mygo_noinspector -ldflags '-s -w -X github.com/egoist/mygo.production=1'`，Windows 另加 `-H=windowsgui`，同步前后都用 `-buildvcs=false`）：
+
+  | 平台 | counter-native 同步前 → 后（字节） | hello 同步前 → 后（字节） |
+  |---|---:|---:|
+  | macOS | 10,278,130 → 10,295,058（+16,928） | 9,954,370 → 9,971,042（+16,672） |
+  | Linux | 9,765,127 → 9,765,127（不变） | 9,502,983 → 9,502,983（不变） |
+  | Windows | 10,346,496 → 10,496,512（+150,016） | 9,830,400 → 9,837,568（+7,168） |
+
+  增量均来自上游通用改动：macOS 来自 #2672 托盘延迟构建/输入区监听管理与 #2535 拖放读取；Windows `counter-native` 较大增量来自 #2688/#2695（`ui.init` 链入 `d3d11.Prepare` 预建设备）与 #2701（DXGI 主显示器适配器选择）。两款应用均未新增反射方法查找挂点。
 
 ## 规则
 
@@ -355,8 +370,8 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 进行中的上游 PR：
 
-- #1525（2026-11-09 开为草稿，2026-12-02 确认仍待合并）：`plugins/desktopcontrol` 作为纯 Go 官方插件，附 `examples/desktopcontrol` 和 `docs/plugins/desktopcontrol.md`。不含 `RunPrivacy`（gamma 遮屏），它留在 fork，之后单独提交。分支 `pr/desktopcontrol-plugin`，worktree `~/.cache/mygo-pr/desktopcontrol`。合并后按规则 1 改用上游版本，fork 只保留 `privacy*`。
-- #1571（2026-11-09 开为草稿，2026-12-02 确认仍待合并）：loading 插件默认 30 fps（`Options.FPS`、`DefaultFPS`），`Painter.AnimationFrameRate` 在窗口没有键盘焦点时请求一半的帧，`ui.Tester.SetRefreshRate`。fork 的提交是 `2035305e`。上游版本的 `AnimationFrameRate` 保留上游的 `p.rt.repainting = true`，fork 用的是 frame-why 诊断的 `repaintFrames(false)`，其余相同。分支 `pr/loading-fps`，worktree `~/.cache/mygo-pr/loading-fps`。合并后同步时 `ui/paint.go` 以上游为准，同时保留 fork 的 `repaintFrames`。
+- #1525（2026-11-09 开为草稿，2026-12-03 确认仍待合并）：`plugins/desktopcontrol` 作为纯 Go 官方插件，附 `examples/desktopcontrol` 和 `docs/plugins/desktopcontrol.md`。不含 `RunPrivacy`（gamma 遮屏），它留在 fork，之后单独提交。分支 `pr/desktopcontrol-plugin`，worktree `~/.cache/mygo-pr/desktopcontrol`。合并后按规则 1 改用上游版本，fork 只保留 `privacy*`。
+- #1571（2026-11-09 开为草稿，2026-12-03 确认仍待合并）：loading 插件默认 30 fps（`Options.FPS`、`DefaultFPS`），`Painter.AnimationFrameRate` 在窗口没有键盘焦点时请求一半的帧，`ui.Tester.SetRefreshRate`。fork 的提交是 `2035305e`。上游版本的 `AnimationFrameRate` 保留上游的 `p.rt.repainting = true`，fork 用的是 frame-why 诊断的 `repaintFrames(false)`，其余相同。分支 `pr/loading-fps`，worktree `~/.cache/mygo-pr/loading-fps`。合并后同步时 `ui/paint.go` 以上游为准，同时保留 fork 的 `repaintFrames`。
 
 已被上游合并的 fork 改动：#928（macOS 空闲唤醒）、#1057（CJK 强调）、#1058（链接实线下划线）、#1077（zsh shell integration，上游在其基础上做了修改）、#1305（同步更新在 1 秒后放行，2026-11-06 同步时 `view.go` 取上游，两边的测试都保留）、#1530（macOS 原生 popover 跟随应用外观，2026-11-09 合并；同步时自动合并在 `showPopover` 里留下了 fork 和上游各一份 `setAppearance`，删掉 fork 那份，`popover.go` 与上游一致）、#1302（终端链接识别：Unicode 路径、带引号的路径、`(行,列)` 和 `#L行C列`，2026-11-07 同步时改用上游，见下表）。
 

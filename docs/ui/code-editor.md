@@ -171,13 +171,15 @@ if ui.Button(c, "Format").Clicked() {
 `Selections`, `SetSelections`, `Select`, `Cursor` and `CursorPos` read
 and set the carets and selections, `Insert` types at each of them, `GoTo`
 moves the caret to a position and `ScrollTo` shows a line. `Find` opens
-the find bar on a query and `FindMatches` counts its matches; `Fold`,
+the find bar on a query and `FindMatches` counts its matches, while
+`FindQuery` and `SetFindQuery` read and set the find query and options
+without opening the bar or moving the selection; `Fold`,
 `Unfold` and `Folded` fold lines, and `FoldImports` the first run of
 imports, as an editor can on opening a file; `Focused` reports whether the editor has
 the keyboard focus, and `VisibleLines` the first and last lines the last
-frame showed, as a half page of Vim's moves by. `ScrollY` and
-`SetScrollY` read and set how far the lines are scrolled, in DIPs,
-`ViewportHeight` how high the part of them in view is, and `LineTop`
+frame showed, as a half page of Vim's moves by. `ScrollY`, `SetScrollY`,
+`ScrollX` and `SetScrollX` read and set how far the lines are scrolled
+up and sideways, in DIPs, `ViewportHeight` how high the part of them in view is, and `LineTop`
 where a line starts, below the first, `LineTop` of the count of lines
 being the height of them all: editors side by side scroll together with
 them, an app draws what joins their lines, as the bands between the
@@ -450,11 +452,16 @@ app.code.SetDiagnostics(buf.Version(), app.lsp.Diagnostics())
 - `SetInlays` shows inlay hints, text in the lines that is not theirs, as
   the types of variables; `SetSuggestion` shows text after the caret as a
   suggestion, which Tab accepts, as an AI's.
-- `OnDefinition` is called for Cmd+click and F12 on a word. With Cmd
-  held, the word under the pointer shows as a link.
-  `NoDefinitionClick` leaves Cmd+click to the editor's other clicks, link
-  and all, and F12 and the context menu still go to the definition;
-  `NoDefinitionLink` keeps Cmd+click but shows no link.
+- `OnDefinition` is called for Cmd+click (by default; Alt+click when
+  `MultiCursorModifier` is `ui.Cmd`) and F12 on a word. Holding the
+  definition modifier shows the word under the pointer as a link.
+  `NoDefinitionClick` disables the definition click and link (leaving
+  clicks to the editor's other gestures), while F12 and the context menu
+  still go to the definition; `NoDefinitionLink` keeps the definition
+  click without showing a link. `MultiCursorModifier` switches which
+  modifier adds or removes carets (and with Shift drags columns) between
+  `ui.Alt` (the default) and `ui.Cmd`, moving `OnDefinition`'s click and
+  link to `ui.Alt`.
 - `ShowPopup` shows a panel the app builds below the caret at an offset,
   as the usages or implementations a go to finds, to choose one from. It
   takes the keyboard as it opens, for the app's own keys
@@ -468,7 +475,9 @@ app.code.SetDiagnostics(buf.Version(), app.lsp.Diagnostics())
   frame around it, in an element's `DrawOver`. `TextX` is where the text
   starts, right of the gutter; unlike a `Rect`, it stays as the text
   scrolls sideways, for what belongs beside a line rather than in it, as a
-  mark by its number.
+  mark by its number. `OffsetAt` is `Rect`'s inverse: given a point in the
+  same coordinates (as `OnInput`'s pointer events give), it returns the
+  byte offset there and whether the point is over the text.
 
 ## Replacing ranges
 

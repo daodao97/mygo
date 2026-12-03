@@ -191,6 +191,12 @@ if inside && ui.Button(c, "Revert this change").Clicked() {
 }
 ```
 
+`FindQuery` reads the active side's find query and options, and
+`SetFindQuery` sets them on both sides, so that switching sides keeps
+them, without opening a find bar or moving a selection: an app that
+shares one query between its tabs, as Cmd+G does in any of them, sets it
+on each tab's diff or editor.
+
 `ScrollY` is how far the diff is scrolled, in DIPs, and `ViewportHeight`
 how high the part of it in view is, as the last frame laid them out,
 whether the wheel, the keys, the scroll bar or `GoToHunk` scrolled it;

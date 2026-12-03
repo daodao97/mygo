@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -105,6 +106,11 @@ type State struct {
 	// Bindings add key bindings, or replace the default ones for their
 	// keys (DefaultBindings).
 	Bindings []Binding
+	// MultiCursorModifier is the modifier whose click adds or takes away a
+	// caret and, with Shift, whose drag selects columns: ui.Alt (the
+	// default, when zero) or ui.Cmd (Ctrl off macOS), which moves
+	// OnDefinition's click to Alt, as VS Code's and Zed's setting does.
+	MultiCursorModifier ui.Modifiers
 	// DiffBase, when set, is the text the buffer's changes are shown
 	// against in the gutter, as the version of a file in Git: bars mark
 	// lines added and changed, and a mark where lines were deleted.
@@ -124,15 +130,16 @@ type State struct {
 	// diagnostic's, as VS Code's editor.hover.enabled off: ShowHover, as
 	// Cmd+K Cmd+I, still asks for one at the caret.
 	NoPointerHover bool
-	// OnDefinition is called for Cmd+click (Ctrl+click elsewhere) and F12
-	// on a word, as to go to its definition.
+	// OnDefinition is called for Cmd+click (Ctrl+click elsewhere; Alt+click
+	// when MultiCursorModifier is ui.Cmd) and F12 on a word, as to go to
+	// its definition.
 	OnDefinition func(offset int)
-	// NoDefinitionClick leaves Cmd+click to the editor's other clicks,
-	// with no link under it: F12 and the context menu still go to the
-	// definition.
+	// NoDefinitionClick leaves the definition click to the editor's other
+	// clicks, with no link under it: F12 and the context menu still go to
+	// the definition.
 	NoDefinitionClick bool
-	// NoDefinitionLink shows no link under the pointer with Cmd held,
-	// though Cmd+click still goes to the definition.
+	// NoDefinitionLink shows no link under the pointer when the definition
+	// modifier is held, though clicking still goes to the definition.
 	NoDefinitionLink bool
 	// OnGutterClick is called for a click on a line's number, as to set a
 	// breakpoint.
@@ -279,7 +286,7 @@ func (st *State) options() options {
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
-		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, gutterMarks: st.GutterMarks,
+		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, multiCursorModifier: st.MultiCursorModifier, gutterMarks: st.GutterMarks,
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
@@ -369,7 +376,7 @@ func (st *State) GoTo(p Pos) {
 // it drops a pending reveal of the selections.
 func (st *State) ScrollTo(line int) {
 	st.ensure()
-	st.ed.reveal = revealNone
+	st.ed.reveal, st.ed.keepScrollX = revealNone, false
 	st.ed.setScroll(st.ed.view.heights.top(line))
 }
 
@@ -380,8 +387,34 @@ func (st *State) ScrollY() float64 { return st.ed.scrollY }
 
 func (st *State) SetScrollY(y float64) {
 	st.ensure()
-	st.ed.reveal = revealNone
+	st.ed.reveal, st.ed.keepScrollX = revealNone, false
 	st.ed.setScroll(y)
+}
+
+// ScrollX returns how far the editor's lines are scrolled sideways, in
+// DIPs, 0 when SoftWrap is on; SetScrollX scrolls them, clamped to how
+// far they scroll once the visible lines are laid out. It overrides a
+// pending horizontal reveal of the selections without cancelling vertical
+// scrolling.
+func (st *State) ScrollX() float32 { return st.ed.scrollX }
+
+func (st *State) SetScrollX(x float32) {
+	if math.IsNaN(float64(x)) {
+		return
+	}
+	st.ensure()
+	st.ed.unclampedX = 0
+	if st.SoftWrap != st.ed.toggledWrap {
+		st.ed.scrollX = 0
+		return
+	}
+	if x < 0 {
+		x = 0
+	}
+	st.ed.scrollX = x
+	if st.ed.reveal != revealNone {
+		st.ed.keepScrollX = true
+	}
 }
 
 // ViewportHeight returns the height of the part of the text the editor
@@ -428,6 +461,97 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 	return r, true
 }
 
+// OffsetAt returns the offset of the text at p, in the coordinates of
+// Rect and of OnInput's events, and whether p is over the text: Rect's
+// inverse, for gestures of the app's own in OnInput.
+func (st *State) OffsetAt(p ui.Point) (int, bool) {
+	st.ensure()
+	ed := &st.ed
+	if !(ui.Rect{W: ed.r.W, H: ed.r.H}).Contains(p.X, p.Y) || ed.regionAt(p.X, p.Y) != regionText {
+		return 0, false
+	}
+	v := &ed.view
+	n := v.text.LineCount()
+	if n == 0 {
+		return 0, false
+	}
+	cx, cy := ed.toContent(p.X, p.Y)
+	scrollY := float32(ed.scrollY)
+	standInHit := func(line int) (int, bool) {
+		rep, ok := ed.standIn(line)
+		if !ok {
+			return 0, false
+		}
+		cr := ed.standInCaretRect(rep)
+		r := ui.Rect{X: cr.X + ed.textX - ed.scrollX, Y: cr.Y - scrollY, W: cr.W, H: cr.H}
+		if r.Contains(p.X, p.Y) {
+			return rep.Start, true
+		}
+		return 0, false
+	}
+	line := v.heights.lineAt(cy)
+	g := v.heights.geometry(line)
+	// Align line selection with Rect's float32 y-float32(scrollY) boundaries.
+	if g.hidden || p.Y >= float32(g.below)-scrollY-1 {
+		for next := line + 1; next < n; next++ {
+			ng := v.heights.geometry(next)
+			if ng.hidden {
+				if off, ok := standInHit(next); ok {
+					return off, true
+				}
+				continue
+			}
+			if p.Y >= float32(ng.rows)-scrollY {
+				line, g = next, ng
+			}
+			break
+		}
+	}
+	if !g.hidden && p.Y < float32(g.rows)-scrollY {
+		for prev := line - 1; prev >= 0; prev-- {
+			pg := v.heights.geometry(prev)
+			if pg.hidden {
+				if off, ok := standInHit(prev); ok {
+					return off, true
+				}
+				continue
+			}
+			if p.Y < float32(pg.below)-scrollY {
+				line, g = prev, pg
+			}
+			break
+		}
+	}
+	if g.hidden {
+		return standInHit(line)
+	}
+	l := v.line(line)
+	lh := l.rowHeight
+	rowTop := func(i int) float32 { return float32(g.rows+float64(i)*float64(lh)) - scrollY }
+	ri := max(0, min(int((cy-g.rows)/float64(lh)), len(l.rows)-1))
+	if ri+1 < len(l.rows) && p.Y >= rowTop(ri+1) {
+		ri++
+	} else if ri > 0 && p.Y < rowTop(ri) {
+		ri--
+	}
+	rowY := rowTop(ri)
+	if p.Y < rowY || p.Y >= rowY+lh {
+		return 0, false
+	}
+	row := &l.rows[ri]
+	if cx > row.indent+row.width+v.charWidth/2 {
+		return 0, false
+	}
+	d := v.dispAt(l, row, cx)
+	off := l.start + l.fromDisp(d)
+	if ri == len(l.rows)-1 && off == v.text.LineEnd(line) {
+		if cr, ok := ed.caretRect(off); ok && cx > cr.X+v.charWidth/2 {
+			return 0, false
+		}
+	}
+	return off, true
+}
+
 // Find opens the find bar with query, and selects its first match after
 // the caret.
 func (st *State) Find(query string) {
@@ -436,6 +560,13 @@ func (st *State) Find(query string) {
 	f.open, f.query, f.stale = true, query, true
 	f.step(&st.ed, 1)
 }
+
+// FindQuery returns the editor's current find query and options.
+func (st *State) FindQuery() FindQuery { return st.ed.find.queryState() }
+
+// SetFindQuery sets what FindNext and FindPrevious search for, without
+// opening the find bar or moving the selection.
+func (st *State) SetFindQuery(q FindQuery) { st.ed.find.setQuery(q) }
 
 // FindMatches returns how many matches the find bar has, and which is
 // chosen, from 0.

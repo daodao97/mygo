@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -44,5 +45,33 @@ func TestTimelineIntro(t *testing.T) {
 	}
 	if s.run != 1 {
 		t.Fatalf("Restart played the intro %d times, want 1", s.run)
+	}
+}
+
+// Scrubbing a playing timeline keeps the pointer's value instead of replacing
+// it with the playhead progress on the next frame.
+func TestTimelineScrubbingWhilePlaying(t *testing.T) {
+	s := &app{}
+	tt := ui.NewTester(s.view, windowW, windowH)
+	tt.Advance(100 * time.Millisecond)
+
+	slider, ok := tt.AccessByRole(ui.RoleSlider, "")
+	if !ok {
+		t.Fatal("timeline scrubber is not exposed as a slider")
+	}
+	y := slider.Bounds.Y + slider.Bounds.H/2
+	start := slider.Bounds.X + slider.Bounds.W*0.2
+	target := slider.Bounds.X + slider.Bounds.W*0.75
+	tt.Press(start, y)
+	tt.Move(target, y)
+	// Frames keep coming while the pointer holds still: the playhead must
+	// not take the scrubber back.
+	tt.Advance(100 * time.Millisecond)
+
+	if !s.held {
+		t.Fatal("scrubbing the timeline did not mark the slider held")
+	}
+	if s.scrub < 0.6 {
+		t.Fatalf("scrubbing the timeline reset the value to %.3f", s.scrub)
 	}
 }

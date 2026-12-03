@@ -137,7 +137,7 @@ func (ed *editor) run(cmd Command) bool {
 			ed.selRedo = append(ed.selRedo, slices.Clone(ed.sels))
 			ed.sels = mergeSels(ed.clampSels(ed.selUndo[n-1]))
 			ed.selUndo = ed.selUndo[:n-1]
-			ed.reveal = revealFit
+			ed.reveal, ed.keepScrollX = revealFit, false
 			return true
 		}
 		return false
@@ -146,7 +146,7 @@ func (ed *editor) run(cmd Command) bool {
 			ed.selUndo = append(ed.selUndo, slices.Clone(ed.sels))
 			ed.sels = mergeSels(ed.clampSels(ed.selRedo[n-1]))
 			ed.selRedo = ed.selRedo[:n-1]
-			ed.reveal = revealFit
+			ed.reveal, ed.keepScrollX = revealFit, false
 			return true
 		}
 		return false

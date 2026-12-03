@@ -145,6 +145,21 @@ var holdTrees = []func() (*Tester, *node){
 		}, 300, 400)
 		return tt, root
 	},
+	func() (*Tester, *node) {
+		var root *node
+		tt := coreNewTester(func(c *context) {
+			root = coreColumn(c).Size(300, 400).Children(func() {
+				coreRow(c).Width(280).Children(func() {
+					// A child with automatic margins along the row: they
+					// take the room left, which the commit pass counts in
+					// the items it took and did not build.
+					coreBox(c).Size(40, 20).Shrink(0)
+					coreBox(c).Size(60, 30).Shrink(0).Margin(0, Auto)
+				})
+			})
+		}, 300, 400)
+		return tt, root
+	},
 }
 
 // boxesOf returns the box of every element under root, in the order the

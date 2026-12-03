@@ -31,6 +31,7 @@ type frame struct {
 	activeGuide struct{ level, from, to int }
 	colors      runColors
 	rects       []ui.Rect
+	selRects    []ui.Rect
 }
 
 // layout sets the view's geometry for a frame of size w by h, before
@@ -52,7 +53,7 @@ func (ed *editor) layout(w, h, scale float32) {
 	v.setWrap(wrap, ed.textWidth())
 	if wrap {
 		// Wrapped lines fit: nothing is sideways.
-		ed.scrollX = 0
+		ed.scrollX, ed.unclampedX = 0, 0
 	}
 	v.refreshLineHeights()
 	v.heights.setLines(v.text.LineCount())
@@ -158,7 +159,14 @@ func (ed *editor) paint(p *ui.Painter, r ui.Rect) {
 		}
 	}
 	ed.paintedW = v.measured.widest()
+	prevX := ed.scrollX
+	if ed.unclampedX > 0 {
+		ed.scrollX, ed.unclampedX = ed.unclampedX, 0
+	}
 	ed.scrollX = min(ed.scrollX, ed.maxScrollX())
+	if ed.scrollX != prevX && (ed.popup.shown || ed.completing() || ed.hover.shown) {
+		ed.services.Invalidate()
+	}
 	if ct.Background.A > 0 {
 		p.Fill(r, ct.Background, 0)
 	}
@@ -478,7 +486,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 				}
 			}
 		}
-		// The selections.
+		// The selections, with the convex corners of each rounded.
 		selColor := ct.Selection
 		if !ed.focused {
 			selColor = ct.InactiveSelection
@@ -487,13 +495,38 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			if s.empty() || s.end() < l.start || s.start() > l.start+len(l.text) {
 				continue
 			}
-			a, b := max(s.start()-l.start, 0), min(s.end()-l.start, len(l.text))
-			da, db := l.toDisp(a, false), l.toDisp(b, true)
-			ed.fillRange(p, f, l, row, ox, y, da, db, selColor, 0)
-			// Past the end of the line, the newline.
-			if s.end() > l.start+len(l.text) && ri == len(l.rows)-1 {
-				x := ox + row.indent + row.width
-				p.Fill(ui.Rect{X: x, Y: y, W: v.charWidth * 0.6, H: lh}, selColor, 0)
+			// The newline past the end of the line is part of its last
+			// row's shape, so the run and the tick round as one.
+			rects := ed.selectionRects(l, ri, s, f.rects[:0])
+			f.rects = rects
+			if len(rects) == 0 {
+				continue
+			}
+			left, right := rectBounds(rects)
+			radius := min(float32(3), lh/2)
+			aboveL, aboveR, hasAbove := ed.selectionNeighbor(line, ri, s, f, false)
+			belowL, belowR, hasBelow := ed.selectionNeighbor(line, ri, s, f, true)
+			for i, rc := range rects {
+				// Only the row's outer edges round: in a bidi row, the
+				// rectangles between them stay square.
+				var radii [4]float32
+				if i == 0 {
+					if !hasAbove || !coversLeft(aboveL, aboveR, left) {
+						radii[0] = radius
+					}
+					if !hasBelow || !coversLeft(belowL, belowR, left) {
+						radii[3] = radius
+					}
+				}
+				if i == len(rects)-1 {
+					if !hasAbove || !coversRight(aboveL, aboveR, right) {
+						radii[1] = radius
+					}
+					if !hasBelow || !coversRight(belowL, belowR, right) {
+						radii[2] = radius
+					}
+				}
+				p.FillRadii(ui.Rect{X: ox + rc.X, Y: y, W: rc.W, H: lh}, radii, selColor)
 			}
 		}
 		// Brackets around the caret.
@@ -643,6 +676,123 @@ func (ed *editor) fillRange(p *ui.Painter, f *frame, l *lineLayout, row *rowLayo
 	for _, rc := range f.rects {
 		p.Fill(ui.Rect{X: ox + rc.X, Y: y, W: rc.W, H: l.rowHeight}, c, radius)
 	}
+}
+
+// selectionRects returns the rectangles a selection covers in row ri of l,
+// the newline's tick past the end of the line included, left to right.
+func (ed *editor) selectionRects(l *lineLayout, ri int, s sel, scratch []ui.Rect) []ui.Rect {
+	if s.empty() || s.end() < l.start || s.start() > l.start+len(l.text) {
+		return scratch[:0]
+	}
+	row := &l.rows[ri]
+	a, b := max(s.start()-l.start, 0), min(s.end()-l.start, len(l.text))
+	da, db := l.toDisp(a, false), l.toDisp(b, true)
+	out := ed.view.rangeRects(l, row, da, db, scratch[:0])
+	// Past the end of the line, the newline, on its last row.
+	if s.end() > l.start+len(l.text) && ri == len(l.rows)-1 {
+		out = append(out, ui.Rect{X: row.indent + row.width, W: ed.view.charWidth * 0.6, H: l.rowHeight})
+	}
+	return mergeRects(out)
+}
+
+// selectionRowBounds returns the left and right edges of a selection's row.
+func (ed *editor) selectionRowBounds(line, ri int, s sel, f *frame) (float32, float32, bool) {
+	l := ed.view.line(line)
+	if ri < 0 || ri >= len(l.rows) {
+		return 0, 0, false
+	}
+	rects := ed.selectionRects(l, ri, s, f.selRects[:0])
+	f.selRects = rects
+	if len(rects) == 0 {
+		return 0, 0, false
+	}
+	left, right := rectBounds(rects)
+	return left, right, true
+}
+
+// selectionNeighbor returns the bounds of the selected row next to line's
+// row ri, when the rows touch.
+func (ed *editor) selectionNeighbor(line, ri int, s sel, f *frame, down bool) (float32, float32, bool) {
+	v, h := &ed.view, &ed.view.heights
+	if !down {
+		if ri > 0 {
+			return ed.selectionRowBounds(line, ri-1, s, f)
+		}
+		for prev := line - 1; prev >= 0; prev-- {
+			if h.isHidden(prev) {
+				prev = h.hiddenSpan(prev).from
+				continue
+			}
+			l := v.line(prev)
+			if len(l.rows) == 0 {
+				continue
+			}
+			last := len(l.rows) - 1
+			if !ed.visualRowsTouch(prev, last, line, ri) {
+				return 0, 0, false
+			}
+			return ed.selectionRowBounds(prev, last, s, f)
+		}
+		return 0, 0, false
+	}
+	l := v.line(line)
+	if ri+1 < len(l.rows) {
+		return ed.selectionRowBounds(line, ri+1, s, f)
+	}
+	for next := line + 1; next < h.n; next++ {
+		if h.isHidden(next) {
+			next = h.hiddenSpan(next).to
+			continue
+		}
+		nl := v.line(next)
+		if len(nl.rows) == 0 {
+			continue
+		}
+		if !ed.visualRowsTouch(line, ri, next, 0) {
+			return 0, 0, false
+		}
+		return ed.selectionRowBounds(next, 0, s, f)
+	}
+	return 0, 0, false
+}
+
+// visualRowSpan returns where a visual row of a line starts and ends in
+// the content's height.
+func (ed *editor) visualRowSpan(line, ri int) (top, bottom float64) {
+	l := ed.view.line(line)
+	g := ed.view.heights.geometry(line)
+	top = g.rows + float64(ri)*float64(l.rowHeight)
+	return top, top + float64(l.rowHeight)
+}
+
+// visualRowsTouch reports whether two visual rows meet without a block or
+// hidden lines between them.
+func (ed *editor) visualRowsTouch(aLine, aRi, bLine, bRi int) bool {
+	_, aBottom := ed.visualRowSpan(aLine, aRi)
+	bTop, _ := ed.visualRowSpan(bLine, bRi)
+	return math.Abs(aBottom-bTop) < 0.01
+}
+
+func rectBounds(rs []ui.Rect) (left, right float32) {
+	left, right = rs[0].X, rs[0].X+rs[0].W
+	for _, r := range rs[1:] {
+		left = min(left, r.X)
+		right = max(right, r.X+r.W)
+	}
+	return left, right
+}
+
+// coversLeft reports whether a neighboring row spanning left to right
+// covers a corner at x on a row's left edge: it reaches x and goes on to
+// its right, with half a pixel of tolerance for fractional glyph edges.
+// Rows meeting only at a point leave both corners there convex.
+func coversLeft(left, right, x float32) bool {
+	return left <= x+0.5 && right > x+0.5
+}
+
+// coversRight is coversLeft for a corner at x on a row's right edge.
+func coversRight(left, right, x float32) bool {
+	return left < x-0.5 && right >= x-0.5
 }
 
 // paintMarked rules a line under what an input method composes in a row, as

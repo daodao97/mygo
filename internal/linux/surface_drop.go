@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"slices"
+	"strings"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -33,6 +34,7 @@ var (
 	gdkDragContextSuggested                                                       func(ptr) int32
 	gdkDragContextSelected                                                        func(ptr) int32
 	gtkSelectionDataSet                                                           func(ptr, ptr, int32, *byte, int32)
+	gtkSelectionDataGetPixbuf                                                     func(ptr) ptr
 	gtkSelectionDataTarget                                                        func(ptr) ptr
 	cbSurfaceDragMotion, cbSurfaceDragLeave, cbSurfaceDragDrop, cbSurfaceDragData ptr
 	cbSurfaceDragGet, cbSurfaceDragEnd, cbSurfaceDragFailed, cbSurfaceDragDelete  ptr
@@ -74,6 +76,7 @@ func loadDrops() {
 	mustBind(libGDK, &gdkDragContextSuggested, "gdk_drag_context_get_suggested_action")
 	mustBind(libGDK, &gdkDragContextSelected, "gdk_drag_context_get_selected_action")
 	mustBind(libGTK, &gtkSelectionDataSet, "gtk_selection_data_set")
+	mustBind(libGTK, &gtkSelectionDataGetPixbuf, "gtk_selection_data_get_pixbuf")
 	mustBind(libGTK, &gtkSelectionDataTarget, "gtk_selection_data_get_target")
 	b := func() *Backend { return theBackend }
 	cbSurfaceDragMotion = purego.NewCallback(func(widget, context ptr, x, y int32, time uint32, data ptr) bool {
@@ -145,13 +148,27 @@ func loadDrops() {
 				buf = bytes.Clone(unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), n))
 			}
 			for _, f := range formats {
-				if f == transfer.FileList {
-					files, _ := transfer.New(transfer.NewItem(transfer.Bytes(transfer.URIList, buf))).Files()
-					if len(files) == 0 {
+				data := buf
+				if f == transfer.FileList && takeStr(gdkAtomName(atom)) == string(transfer.URIList) {
+					data = gtkURIFileList(buf)
+					if len(data) == 0 {
 						continue
 					}
 				}
-				drop.reps = append(drop.reps, transfer.Bytes(f, buf))
+				if f == transfer.PNG && takeStr(gdkAtomName(atom)) != string(transfer.PNG) {
+					pix := gtkSelectionDataGetPixbuf(sel)
+					if pix != 0 {
+						data = pngFromPixbuf(pix)
+						gObjectUnref(pix)
+					} else {
+						data = nil
+					}
+					if len(data) == 0 {
+						drop.failed = true
+						continue
+					}
+				}
+				drop.reps = append(drop.reps, transfer.Bytes(f, data))
 			}
 		}
 		if len(drop.pending) != 0 {
@@ -272,7 +289,12 @@ func gtkOffer(context ptr) (*platform.DataDragEvent, map[transfer.Format]ptr) {
 	targets := map[transfer.Format]ptr{}
 	for l := gdkDragContextTargets(context); l != 0; l = field[ptr](l, 8) {
 		atom := field[ptr](l, 0)
-		f := gtkFormat(takeStr(gdkAtomName(atom)))
+		name := takeStr(gdkAtomName(atom))
+		f := gtkFormat(name)
+		if strings.HasPrefix(name, "image/") && name != string(transfer.PNG) && targets[transfer.PNG] == 0 {
+			d.Offer.Formats = append(d.Offer.Formats, transfer.PNG)
+			targets[transfer.PNG] = atom
+		}
 		if f == platform.DragSessionFormat {
 			continue
 		}

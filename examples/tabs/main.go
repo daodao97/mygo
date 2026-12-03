@@ -2,6 +2,7 @@
 // bottom of the screen (UIKit's tab bar, Material's bottom navigation), a
 // window of native UI or a web page in each, and a stack of windows pushed
 // over a tab's, under the system's navigation bar with its back button.
+// The settings tab shows its pages with a router in the system's stack.
 // On desktops, the tabs' windows are windows.
 //
 //	go run ./cmd/mygo dev -platform ios examples/tabs
@@ -22,6 +23,10 @@ type app struct {
 	home     *mygo.Window
 	liked    map[int]bool
 	settings struct{ notify, dark, wifi bool }
+	// router shows the settings tab's pages, as the system's stack on phones.
+	router *ui.Router
+	// fullAbout has the about page hide the bar of tabs.
+	fullAbout bool
 }
 
 var fruits = []string{"Apple", "Banana", "Cherry", "Dragon fruit", "Elderberry", "Fig", "Grape", "Honeydew",
@@ -53,7 +58,8 @@ func (a *app) homeView(c *ui.Context) {
 
 // open pushes the window of fruit i over the home tab's.
 func (a *app) open(i int) {
-	detail := mygo.NewWindow(mygo.WindowOptions{
+	var detail *mygo.Window
+	detail = mygo.NewWindow(mygo.WindowOptions{
 		Title:  fruits[i],
 		Hidden: true,
 		Content: ui.View(func(c *ui.Context) {
@@ -71,10 +77,33 @@ func (a *app) open(i int) {
 					a.home.Update(func() {}) // the list shows the heart
 					a.updateBadge()
 				}
+				if ui.Button(c, "Full screen").Clicked() {
+					a.fullScreen(detail, fruits[i], 1)
+				}
 			})
 		}),
 	})
 	a.home.Push(detail)
+}
+
+// fullScreen pushes a page of the whole screen over w: the bar of tabs
+// hides until it is popped, through the pages pushed over it too.
+func (a *app) fullScreen(w *mygo.Window, name string, depth int) {
+	var page *mygo.Window
+	page = mygo.NewWindow(mygo.WindowOptions{
+		Title:              fmt.Sprintf("%s, level %d", name, depth),
+		Hidden:             true,
+		HideTabsWhenPushed: depth == 1,
+		Content: ui.View(func(c *ui.Context) {
+			ui.Column(c).Fill().Padding(24).Gap(16).Children(func() {
+				ui.Text(c, "No bar of tabs here: this page has the whole height.").TextColor(c.Theme().TextMuted)
+				if ui.Button(c, "Deeper").Clicked() {
+					a.fullScreen(page, name, depth+1)
+				}
+			})
+		}),
+	})
+	w.Push(page)
 }
 
 // updateBadge counts the fruits liked on the home tab.
@@ -92,7 +121,37 @@ func (a *app) updateBadge() {
 	a.tabs.SetBadge(0, badge)
 }
 
+// settingsView shows the settings tab's pages with a router: on phones the
+// system's stack shows them, under its navigation bar with its back button.
+// The about page can have the whole height: it hides the bar of tabs
+// (Route.HideTabs), until the router goes back past it.
 func (a *app) settingsView(c *ui.Context) {
+	if !a.router.InSystemStack(c) && a.router.CanGoBack() {
+		if ui.Button(c, "‹ Back").Clicked() {
+			a.router.Back()
+		}
+	}
+	a.router.View(c, func(r *ui.Route) {
+		switch {
+		case r.Match("/"):
+			r.Title("Settings")
+			a.settingsList(c)
+		case r.Match("/about"):
+			r.Title("About")
+			if a.fullAbout {
+				r.HideTabs()
+			}
+			a.aboutView(c)
+		case r.Match("/about/licenses"):
+			r.Title("Licenses")
+			ui.Column(c).Fill().Padding(24).Children(func() {
+				ui.Text(c, "The pages pushed over the about page keep the bar of tabs as it left it.").TextColor(c.Theme().TextMuted)
+			})
+		}
+	})
+}
+
+func (a *app) settingsList(c *ui.Context) {
 	t := c.Theme()
 	setting := func(key, label string, on *bool) {
 		ui.Row(c.Key(key)).Padding(12, 16).AlignItems(ui.Center).Background(t.Surface).Radius(12).Children(func() {
@@ -105,12 +164,36 @@ func (a *app) settingsView(c *ui.Context) {
 			setting("notify", "Notifications", &a.settings.notify)
 			setting("wifi", "Wi-Fi", &a.settings.wifi)
 			setting("dark", "Dark appearance", &a.settings.dark)
+			setting("full", "Full-screen about page", &a.fullAbout)
 			if a.settings.dark {
 				mygo.Theme.SetSource(mygo.ThemeDark)
 			} else {
 				mygo.Theme.SetSource(mygo.ThemeSystem)
 			}
+			about := ui.Row(c.Key("about")).Padding(14, 16).Gap(12).AlignItems(ui.Center).
+				Background(t.Surface).Radius(12).Label("About")
+			about.Children(func() {
+				ui.Text(c, "About").Grow(1)
+				ui.Text(c, "›").TextColor(t.TextMuted).FontSize(20)
+			})
+			if about.Clicked() {
+				a.router.Push("/about")
+			}
 		})
+	})
+}
+
+// aboutView has the whole height when the settings asked for it.
+func (a *app) aboutView(c *ui.Context) {
+	ui.Column(c).Fill().Padding(24).Gap(16).Children(func() {
+		text := "The bar of tabs shows here: turn on \"Full-screen about page\" in the settings to hide it."
+		if a.fullAbout {
+			text = "No bar of tabs here: this page has the whole height."
+		}
+		ui.Text(c, text).TextColor(c.Theme().TextMuted)
+		if ui.Button(c, "Licenses").Clicked() {
+			a.router.Push("/about/licenses")
+		}
 	})
 }
 
@@ -138,7 +221,8 @@ const page = `<!doctype html>
 </html>`
 
 func main() {
-	a := &app{liked: map[int]bool{}}
+	a := &app{liked: map[int]bool{}, router: ui.NewRouter("/"), fullAbout: true}
+	a.router.SystemStack = true
 	mygo.Bind(Greeter{})
 	mygo.App.WhenReady(func() {
 		a.home = mygo.NewWindow(mygo.WindowOptions{Title: "Fruits", Hidden: true, Content: ui.View(a.homeView)})

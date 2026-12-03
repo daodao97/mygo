@@ -208,7 +208,7 @@ func TestGlyphRaster(t *testing.T) {
 	l := s.Layout(Params{Text: "Ag", Style: Style{Size: 32}})
 	n := 0
 	for _, g := range l.Lines[0].Glyphs {
-		img := s.Glyph(g.Font, g.ID, 1, 0, 0, false)
+		img := s.Glyph(g.Font, g.ID, 1, 0, 0, false, true)
 		if !img.OK || img.W == 0 || img.H == 0 || img.Top >= 0 {
 			t.Fatalf("glyph %v: %+v", g.ID, img)
 		}
@@ -259,7 +259,7 @@ func TestGlyphShades(t *testing.T) {
 	}
 	var ink [Shades]int
 	for shade := range Shade(Shades) {
-		img := s.Glyph(g.Font, g.ID, 2, 0, shade, false)
+		img := s.Glyph(g.Font, g.ID, 2, 0, shade, false, true)
 		for y := range int(img.H) {
 			for x := range int(img.W) {
 				ink[shade] += int(s.MaskAtlas.Pix[(int(img.Y)+y)*s.MaskAtlas.W+int(img.X)+x])
@@ -289,7 +289,7 @@ func TestThick(t *testing.T) {
 	l := s.Layout(Params{Text: "O", Style: Style{Size: 13}})
 	g := l.Lines[0].Glyphs[0]
 	ink := func(f *Font, shade Shade) (n int) {
-		img := s.Glyph(f, g.ID, 2, 0, shade, false)
+		img := s.Glyph(f, g.ID, 2, 0, shade, false, true)
 		for y := range int(img.H) {
 			for x := range int(img.W) {
 				n += int(s.MaskAtlas.Pix[(int(img.Y)+y)*s.MaskAtlas.W+int(img.X)+x])
@@ -322,7 +322,7 @@ func TestFlat(t *testing.T) {
 	l := s.Layout(Params{Text: "O", Style: Style{Size: 13}})
 	g := l.Lines[0].Glyphs[0]
 	ink := func(f *Font, shade Shade) (n int) {
-		img := s.Glyph(f, g.ID, 2, 0, shade, false)
+		img := s.Glyph(f, g.ID, 2, 0, shade, false, true)
 		for y := range int(img.H) {
 			for x := range int(img.W) {
 				n += int(s.MaskAtlas.Pix[(int(img.Y)+y)*s.MaskAtlas.W+int(img.X)+x])
@@ -533,18 +533,18 @@ func TestLeftOutCountsOnce(t *testing.T) {
 	s.BeginFrame()
 	s.MaskAtlas = scene.NewAtlas(1, 4, 4)
 	s.MaskAtlas.Put(0, 0, 1, 1, []byte{1}, 1)
-	if s.Glyph(g.Font, g.ID, 1, 0, 0, false).OK || !s.Full() {
+	if s.Glyph(g.Font, g.ID, 1, 0, 0, false, true).OK || !s.Full() {
 		t.Skip("the glyph takes no room in the mask atlas")
 	}
 	want := s.want[0]
 	for range 50 {
-		s.Glyph(g.Font, g.ID, 1, 0, 0, false)
+		s.Glyph(g.Font, g.ID, 1, 0, 0, false, true)
 	}
 	if s.want[0] != want {
 		t.Fatalf("a glyph left out grew the room wanted from %d to %d", want, s.want[0])
 	}
 	s.MakeRoom()
-	if !s.Glyph(g.Font, g.ID, 1, 0, 0, false).OK {
+	if !s.Glyph(g.Font, g.ID, 1, 0, 0, false, true).OK {
 		t.Fatal("the glyph does not fit after making room")
 	}
 	s.EndFrame()
@@ -1388,7 +1388,7 @@ func TestColorEmoji(t *testing.T) {
 	s := Shared()
 	l := s.Layout(Params{Text: "🎉", Style: Style{Size: 32}})
 	g := l.Lines[0].Glyphs[0]
-	if img := s.Glyph(g.Font, g.ID, 1, 0, 0, false); !img.OK || !img.Colored || img.W < 16 {
+	if img := s.Glyph(g.Font, g.ID, 1, 0, 0, false, true); !img.OK || !img.Colored || img.W < 16 {
 		t.Errorf("%+v", img)
 	}
 }
@@ -1412,7 +1412,7 @@ func TestTextPresentation(t *testing.T) {
 		if g.Font.color != tc.color {
 			t.Errorf("%+q: color %v, want %v", tc.text, g.Font.color, tc.color)
 		}
-		if img := s.Glyph(g.Font, g.ID, 1, 0, 0, false); !img.OK || img.Colored != tc.color || img.W < 8 {
+		if img := s.Glyph(g.Font, g.ID, 1, 0, 0, false, true); !img.OK || img.Colored != tc.color || img.W < 8 {
 			t.Errorf("%+q: %+v", tc.text, img)
 		}
 	}
@@ -2139,10 +2139,10 @@ func TestFontsOfManySizes(t *testing.T) {
 	for i := range 2 * maxFonts {
 		l := s.Layout(Params{Text: "Hi", Style: Style{Size: 10 + float32(i)/10}})
 		g := l.Lines[0].Glyphs[0]
-		img := s.Glyph(g.Font, g.ID, 1, 0, 0, false)
+		img := s.Glyph(g.Font, g.ID, 1, 0, 0, false, true)
 		if !img.OK && s.Full() {
 			s.MakeRoom() // as frames do once the atlas fills
-			img = s.Glyph(g.Font, g.ID, 1, 0, 0, false)
+			img = s.Glyph(g.Font, g.ID, 1, 0, 0, false, true)
 		}
 		if !img.OK {
 			t.Fatalf("no glyph at size %v", g.Size)
@@ -2185,10 +2185,10 @@ func layoutInk(t *testing.T, s *System, l *Layout) int {
 	t.Helper()
 	ink := 0
 	for _, g := range l.Lines[0].Glyphs {
-		img := s.Glyph(g.Font, g.ID, 2, 0, 0, false)
+		img := s.Glyph(g.Font, g.ID, 2, 0, 0, false, true)
 		if !img.OK && s.Full() {
 			s.MakeRoom()
-			img = s.Glyph(g.Font, g.ID, 2, 0, 0, false)
+			img = s.Glyph(g.Font, g.ID, 2, 0, 0, false, true)
 		}
 		if !img.OK || img.inColor() {
 			t.Fatalf("glyph %v: %+v", g.ID, img)
@@ -2382,7 +2382,7 @@ func TestNewSystemsUnreachable(t *testing.T) {
 		s := New()
 		l := s.Layout(Params{Text: "Hello, world", Style: Style{Size: 13}})
 		g := l.Lines[0].Glyphs[0]
-		s.Glyph(g.Font, g.ID, 2, 0, 0, false)
+		s.Glyph(g.Font, g.ID, 2, 0, 0, false, true)
 		systems = append(systems, weak.Make(s))
 		kept = append(kept, l)
 	}
@@ -2405,7 +2405,7 @@ func TestPlacement(t *testing.T) {
 	s := newSystem()
 	l := s.Layout(Params{Text: "l", Style: Style{Size: 13}})
 	g := l.Lines[0].Glyphs[0]
-	at := func(x float32) GlyphImage { return s.Glyph(g.Font, g.ID, 2, x, 0, false) }
+	at := func(x float32) GlyphImage { return s.Glyph(g.Font, g.ID, 2, x, 0, false, true) }
 	same := func(a, b GlyphImage) bool { return a.X == b.X && a.Y == b.Y && a.Left == b.Left }
 	switch runtime.GOOS {
 	case "darwin":

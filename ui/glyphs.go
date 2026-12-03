@@ -129,7 +129,7 @@ func (p *Painter) Glyphs(glyphs []Glyph, x, y float32, c Color) {
 	left, right := p.clip.X*s, (p.clip.X+p.clip.W)*s
 	var run *glyphRun
 	if sys.JoinsGlyphs() {
-		run = &glyphRun{scale: s}
+		run = &glyphRun{scale: s, hint: gs.hint()}
 	}
 	for _, g := range glyphs {
 		if g.font == nil {
@@ -146,7 +146,7 @@ func (p *Painter) Glyphs(glyphs []Glyph, x, y float32, c Color) {
 		} else if g.flat {
 			shade = text.Flat
 		}
-		gi := sys.Glyph(g.font, g.id, s, pen, shade, p.opaque)
+		gi := sys.Glyph(g.font, g.id, s, pen, shade, p.opaque, gs.hint())
 		if !gi.OK {
 			continue
 		}
@@ -195,7 +195,7 @@ func (p *Painter) TextLine(l *text.Layout, x, y float32, color func(cluster int)
 	if sys.JoinsGlyphs() {
 		run = &p.rt.glyphRun
 		run.ids, run.pens, run.glyphs = run.ids[:0], run.pens[:0], run.glyphs[:0]
-		run.scale = s
+		run.scale, run.hint = s, gs.hint()
 	}
 	line := &l.Lines[0]
 	for _, g := range line.Glyphs {
@@ -206,7 +206,7 @@ func (p *Painter) TextLine(l *text.Layout, x, y float32, color func(cluster int)
 		}
 		c := color(g.Cluster)
 		shade := text.ShadeOf(c.R, c.G, c.B)
-		gi := sys.Glyph(g.Font, g.ID, s, pen, shade, p.opaque)
+		gi := sys.Glyph(g.Font, g.ID, s, pen, shade, p.opaque, gs.hint())
 		if !gi.OK {
 			continue
 		}

@@ -107,6 +107,7 @@ func (ed *editor) build(c *ui.Context, buf *Buffer, o options) ui.Element {
 		}
 		e.Height(float32(ed.view.heights.total()))
 		ed.scrollY = 0
+		ed.clampScrollX()
 	} else if ed.r.W > 0 {
 		// Scroll to what moved before building what depends on it.
 		ed.layout(ed.r.W, ed.r.H, max(1, ed.view.scale))
@@ -114,6 +115,7 @@ func (ed *editor) build(c *ui.Context, buf *Buffer, o options) ui.Element {
 			ed.restoreScroll()
 			ed.doReveal()
 		}
+		ed.clampScrollX()
 	}
 	// Hovering: ask what the text under the resting pointer is. The
 	// editor hears no move once the pointer has left it, so its hover

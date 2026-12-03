@@ -378,11 +378,11 @@ func (p *Painter) morph(e *node, r *contentRec, x, y float32, ts textStyle, span
 	defer decor(func(l *text.Layout, x, y float32, color Color, sp *spanPaint) { p.textLines(l, x, y, color, ts, sp) })
 	sys := p.rt.text
 	s := p.scale
-	var shadowGlyph func(s *text.System, f *text.Font, id uint32, scale, x float32, shade text.Shade, opaque bool, sigma float32) text.GlyphImage
+	var shadowGlyph func(s *text.System, f *text.Font, id uint32, scale, x float32, shade text.Shade, opaque, hint bool, sigma float32) text.GlyphImage
 	if links := textShadowFuncs.Load(); links != nil {
 		shadowGlyph = links.glyph
 	}
-	var strokeGlyph func(s *text.System, f *text.Font, id uint32, scale, x float32, shade text.Shade, opaque bool, width float32) text.GlyphImage
+	var strokeGlyph func(s *text.System, f *text.Font, id uint32, scale, x float32, shade text.Shade, opaque, hint bool, width float32) text.GlyphImage
 	if links := textStrokeFuncs.Load(); links != nil {
 		strokeGlyph = links.glyph
 	}
@@ -419,11 +419,11 @@ func (p *Painter) morph(e *node, r *contentRec, x, y float32, ts textStyle, span
 		var gi text.GlyphImage
 		switch {
 		case shadow:
-			gi, c = shadowGlyph(sys, g.Font, g.ID, s*q, at, shade, false, ts.shadow.blur/2*s*q), ts.shadow.color
+			gi, c = shadowGlyph(sys, g.Font, g.ID, s*q, at, shade, false, q == 1, ts.shadow.blur/2*s*q), ts.shadow.color
 		case stroke > 0:
-			gi, c = strokeGlyph(sys, g.Font, g.ID, s*q, at, shade, p.opaque && q == 1, stroke*s*q), ts.strokeColor
+			gi, c = strokeGlyph(sys, g.Font, g.ID, s*q, at, shade, p.opaque && q == 1, q == 1, stroke*s*q), ts.strokeColor
 		default:
-			gi = sys.Glyph(g.Font, g.ID, s*q, at, shade, p.opaque && q == 1)
+			gi = sys.Glyph(g.Font, g.ID, s*q, at, shade, p.opaque && q == 1, q == 1)
 		}
 		if !gi.OK {
 			return
