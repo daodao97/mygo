@@ -2,9 +2,9 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-03）
+## 快照（2026-12-04）
 
-- fork `main` 已合并 `upstream/main` 到 `6c848a1d`，含 v0.11.1（`a6b14439`）与 #940（`6e712c6e`）。
+- fork `main` 已合并 `upstream/main` 到 `e577a4d7`，含 v0.11.1（`a6b14439`）与 #940（`6e712c6e`）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
 - fork 独有 200 个非合并提交，与上游的增删差异约 36,700 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
@@ -164,6 +164,7 @@
   | Windows | 10,346,496 → 10,496,512（+150,016） | 9,830,400 → 9,837,568（+7,168） |
 
   增量均来自上游通用改动：macOS 来自 #2672 托盘延迟构建/输入区监听管理与 #2535 拖放读取；Windows `counter-native` 较大增量来自 #2688/#2695（`ui.init` 链入 `d3d11.Prepare` 预建设备）与 #2701（DXGI 主显示器适配器选择）。两款应用均未新增反射方法查找挂点。
+- 2026-12-04 同步上游 2 个提交（`6c848a1d..e577a4d7`），无冲突：#2718（`audio/flac` 打开时跳过 STREAMINFO 之后的元数据体）与 `website/wrangler.jsonc` 开启 `preview_urls`。两处均无 fork 改动，不涉及核心包、UI、后端或依赖，未复测发布体积。验证：macOS/Linux/Windows `CGO_ENABLED=0 go build ./...`、`go vet . ./ui ./audio/...`、`go test -count=1 ./audio/...`、`go test -race -count=1 ./audio/flac` 及 `../Miya`（临时 `go.work`）的 `go build ./...` 全部通过。
 
 ## 规则
 
