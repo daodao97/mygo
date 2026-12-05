@@ -20,6 +20,13 @@ const pluginID = "microphone"
 // SampleRate is the rate of the audio Start delivers.
 const SampleRate = 16000
 
+// Options configures an individual capture. The zero value uses system routing.
+type Options struct {
+	// IOSBuiltInMic records from the built-in microphone on iOS and excludes
+	// Bluetooth hands-free inputs for this capture. Android ignores it.
+	IOSBuiltInMic bool
+}
+
 // Chunk is a piece of captured audio. The last chunk has End set; Err tells
 // why capture ended early, and is nil after Stop.
 type Chunk struct {
@@ -67,6 +74,12 @@ var (
 // emit runs on the main thread, one call at a time, in order. It must not
 // block, and must not call Stop or Cancel. Only one capture runs at a time.
 func Start(ctx context.Context, emit func(Chunk)) (*Capture, error) {
+	return StartWithOptions(ctx, Options{}, emit)
+}
+
+// StartWithOptions starts a capture with the given options. The context and
+// callback follow the same rules as Start.
+func StartWithOptions(ctx context.Context, opts Options, emit func(Chunk)) (*Capture, error) {
 	if ctx == nil || emit == nil {
 		return nil, errors.New("microphone: Start needs a context and a callback")
 	}
@@ -76,7 +89,7 @@ func Start(ctx context.Context, emit func(Chunk)) (*Capture, error) {
 	}
 	listen.Do(func() { p.On("audio", onAudio) })
 	c := track(emit)
-	if err := p.Call(ctx, "start", map[string]any{"token": c.token}, nil); err != nil {
+	if err := p.Call(ctx, "start", map[string]any{"token": c.token, "iosBuiltInMic": opts.IOSBuiltInMic}, nil); err != nil {
 		forget(c)
 		stopNative(c.token, true) // as ctx may have ended once it started
 		return nil, classify(err)

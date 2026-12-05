@@ -10,6 +10,7 @@ final class MicrophonePlugin: MyGoPlugin {
         let token = (args["token"] as? NSNumber)?.int64Value ?? 0
         switch method {
         case "start":
+            let builtInMic = args["iosBuiltInMic"] as? Bool ?? false
             if capture != nil {
                 reply(.failure(PluginFailure("Busy", "a capture runs")))
                 return
@@ -25,7 +26,7 @@ final class MicrophonePlugin: MyGoPlugin {
                         return
                     }
                     let c = MicrophoneCapture(token: token, owner: self)
-                    if let failure = c.start() {
+                    if let failure = c.start(builtInMic: builtInMic) {
                         reply(.failure(PluginFailure("Failed", failure)))
                         return
                     }
@@ -50,6 +51,7 @@ fileprivate final class MicrophoneCapture {
     let engine = AVAudioEngine()
     var tapped = false
     var active = false
+    var preferredBuiltInMic = false
     var done = false
     var interruption: NSObjectProtocol?
 
@@ -59,15 +61,27 @@ fileprivate final class MicrophoneCapture {
     }
 
     /// Starts capture, or says why it could not, having released all it took.
-    func start() -> String? {
+    func start(builtInMic: Bool) -> String? {
         let audio = AVAudioSession.sharedInstance()
         do {
-            try audio.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
+            try audio.setCategory(.record, mode: .measurement, options: builtInMic ? [] : [.allowBluetoothHFP])
             // Audio input mutes system haptics by default, including the
             // feedback an app gives that recording started.
             try? audio.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try audio.setActive(true)
             active = true
+            if builtInMic && !audio.currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) {
+                guard let input = audio.availableInputs?.first(where: { $0.portType == .builtInMic }) else {
+                    release()
+                    return "Built-in microphone unavailable"
+                }
+                try audio.setPreferredInput(input)
+                preferredBuiltInMic = true
+                guard audio.currentRoute.inputs.contains(where: { $0.portType == .builtInMic }) else {
+                    release()
+                    return "Built-in microphone unavailable"
+                }
+            }
         } catch {
             release()
             return error.localizedDescription
@@ -140,7 +154,12 @@ fileprivate final class MicrophoneCapture {
             tapped = false
         }
         if active {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            let audio = AVAudioSession.sharedInstance()
+            if preferredBuiltInMic {
+                try? audio.setPreferredInput(nil)
+                preferredBuiltInMic = false
+            }
+            try? audio.setActive(false, options: .notifyOthersOnDeactivation)
             active = false
         }
         if let interruption { NotificationCenter.default.removeObserver(interruption) }
