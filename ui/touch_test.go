@@ -707,6 +707,61 @@ func TestTouchTapShowsKeyboard(t *testing.T) {
 	}
 }
 
+func TestTouchScrollDoesNotHoverRows(t *testing.T) {
+	var scroll ScrollState
+	hovered, clicks := -1, 0
+	tt := coreNewTester(func(c *context) {
+		hovered = -1
+		coreScroll(c).Fill().TrackScroll(&scroll).Children(func() {
+			for i := range 20 {
+				row := coreBox(c).FillWidth().Height(40).Shrink(0)
+				if row.Hovered() {
+					hovered = i
+				}
+				if row.Clicked() {
+					clicks++
+				}
+			}
+		})
+	}, 200, 200)
+
+	checkNoHover := func(stage string) {
+		t.Helper()
+		tt.Frame()
+		if hovered != -1 {
+			t.Errorf("%s: row %d is hovered", stage, hovered)
+		}
+	}
+	tt.Move(100, 150)
+	tt.Frame()
+	if hovered != 3 {
+		t.Fatalf("mouse hovering row %d, want 3", hovered)
+	}
+	tt.FingerDown(100, 150)
+	checkNoHover("finger down")
+	tt.FingerMove(100, 130)
+	tt.Advance(16 * time.Millisecond)
+	tt.FingerMove(100, 40)
+	checkNoHover("dragging across rows")
+	if scroll.Y < 80 || clicks != 0 {
+		t.Errorf("drag scrolled to %v with %d clicks", scroll.Y, clicks)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.FingerUp(100, 40)
+	checkNoHover("finger lifted")
+	tt.FingerDown(100, 150)
+	tt.FingerUp(100, 150)
+	checkNoHover("tap")
+	if clicks != 1 {
+		t.Errorf("tap produced %d clicks, want 1", clicks)
+	}
+	tt.Move(100, 150)
+	tt.Frame()
+	if want := int((scroll.Y + 150) / 40); hovered != want {
+		t.Errorf("mouse hovering row %d after touch, want %d", hovered, want)
+	}
+}
+
 // A finger leaves no hover behind: what scrolls does not keep its bars.
 func TestTouchLeavesNoHover(t *testing.T) {
 	tt := coreNewTester(func(c *context) {

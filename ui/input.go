@@ -68,11 +68,16 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 	}
 	held := rt.buttons
 	switch ev.Kind {
+	case platform.PointerMove, platform.PointerDown, platform.PointerUp, platform.PointerScroll, platform.PointerZoom:
+		rt.lastPointerTouch = ev.Touch || ev.Pointer == platform.PointerTouch
+		if rt.lastPointerTouch && len(rt.hover) != 0 {
+			rt.setHover(nil)
+		}
+	}
+	switch ev.Kind {
 	case platform.PointerMove, platform.PointerUp:
-		rt.lastPointerTouch = ev.Touch
 		rt.pointerDevice(ev)
 	case platform.PointerDown:
-		rt.lastPointerTouch = ev.Touch
 		// It presses once it came where it presses (pointerDevice).
 		rt.pointerType = PointerType(ev.Pointer)
 	case platform.SurfaceBlur, platform.PointerCancel:
@@ -259,6 +264,10 @@ func (rt *engine) appendHitChain(chain []uint64, x, y float32) []uint64 {
 // setHover makes chain the elements under the pointer, and reports
 // whether it took chain, which then must not change.
 func (rt *engine) setHover(chain []uint64) bool {
+	// A finger's synthetic pointer can press and drag, but cannot hover.
+	if rt.lastPointerTouch {
+		chain = nil
+	}
 	changed := len(chain) != len(rt.hover)
 	if !changed {
 		for i := range chain {
@@ -338,7 +347,7 @@ func (rt *engine) rehover(painted bool) {
 		return
 	}
 	chain := rt.chain[:0]
-	if rt.pointerIn {
+	if rt.pointerIn && !rt.lastPointerTouch {
 		chain = rt.appendHitChain(chain, rt.pointerX, rt.pointerY)
 	}
 	old := rt.hover
@@ -497,10 +506,12 @@ func (rt *engine) pointerMove(x, y float32) {
 	if rt.selection.dragging && rt.pressed != nil {
 		rt.moveTextSelection(x, y)
 	}
+	chain := rt.hover
 	if rt.pressed == nil {
 		// The chain goes in a buffer, which the hover's last chain
 		// becomes when the hover takes it.
-		old, chain := rt.hover, rt.appendHitChain(rt.chain[:0], x, y)
+		old := rt.hover
+		chain = rt.appendHitChain(rt.chain[:0], x, y)
 		if rt.setHover(chain) {
 			rt.chain = old[:0]
 		} else {
@@ -515,13 +526,13 @@ func (rt *engine) pointerMove(x, y float32) {
 		if p := rt.pressed; p != nil && p.input != nil {
 			rt.deliver(p, InputEvent{Kind: InputPointerMove, Button: rt.pressButton, Mods: rt.mods})
 		} else if p == nil {
-			if h := rt.handler(rt.hover); h != nil {
+			if h := rt.handler(chain); h != nil {
 				rt.deliver(h, InputEvent{Kind: InputPointerMove, Button: -1, Mods: rt.mods})
 			}
 		}
 	}
 	if moved {
-		for _, id := range rt.hover {
+		for _, id := range chain {
 			if s := rt.states[id]; s != nil && s.flags&flagTrackPointer != 0 {
 				rt.requestFrame()
 				break
