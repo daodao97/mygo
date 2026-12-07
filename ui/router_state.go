@@ -57,9 +57,20 @@ func (r *Router) UnmarshalJSON(data []byte) error {
 	if len(s.Entries) == 0 || len(s.Entries) > maxHistory || s.Index < 0 || s.Index >= len(s.Entries) {
 		return fmt.Errorf("ui: invalid router history length %d or index %d", len(s.Entries), s.Index)
 	}
-	next := Router{pages: r.pages, rt: r.rt, view: r.view}
-	if len(r.entries) > 0 || r.rt != nil {
-		next.Transition, next.SystemStack = r.Transition, r.SystemStack
+	next := Router{
+		Transition:         r.Transition,
+		Animation:          r.Animation,
+		SystemStack:        r.SystemStack,
+		DisableBackGesture: r.DisableBackGesture,
+		pages:              r.pages,
+		rev:                r.rev,
+		made:               r.made,
+		live:               r.live,
+		layouts:            r.layouts,
+		views:              r.views,
+		stacked:            r.stacked,
+		stackMoves:         r.stackMoves,
+		keyed:              r.keyed,
 	}
 	for _, location := range s.Entries {
 		u, err := url.Parse(location)
@@ -72,12 +83,12 @@ func (r *Router) UnmarshalJSON(data []byte) error {
 		}
 		e := &routeEntry{loc: loc, restoring: true}
 		if len(next.entries) > 0 {
-			e.pages, e.layouts = shared(next.entries[len(next.entries)-1], p)
+			e.pages = next.shared(next.entries[len(next.entries)-1], p)
 		}
 		next.pageAt(e, 0)
 		next.entries = append(next.entries, e)
 	}
-	next.at = s.Index
+	next.at, next.prevAt = s.Index, s.Index
 	*r = next
 	r.changed()
 	return nil
@@ -95,6 +106,12 @@ func (r *Router) restoreSharing(e *routeEntry, level, layout int) {
 	}
 	path := escapedPathOf(e.loc)
 	parts := pathParts(path)
+	if layout >= 0 && len(e.pages) > level {
+		if r.layouts == nil {
+			r.layouts = map[uint64]int{}
+		}
+		r.layouts[e.pages[level]] = layout
+	}
 	for _, step := range []int{-1, 1} {
 		for i := at + step; i >= 0 && i < len(r.entries); i += step {
 			n := r.entries[i]
@@ -124,16 +141,9 @@ func (r *Router) restoreSharing(e *routeEntry, level, layout int) {
 			}
 			if len(n.pages) > level && n.pages[level] != e.pages[level] {
 				n.pages = n.pages[:level]
-				n.layouts = n.layouts[:min(level, len(n.layouts))]
 			}
 			if len(n.pages) == level {
 				n.pages = append(n.pages, e.pages[level])
-			}
-			if layout >= 0 {
-				for len(n.layouts) <= level {
-					n.layouts = append(n.layouts, -1)
-				}
-				n.layouts[level] = layout
 			}
 		}
 	}

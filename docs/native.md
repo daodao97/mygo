@@ -371,8 +371,8 @@ p.HighContrast       // the desktop asks for more contrast
 p.TextScale          // how many times larger text should be; 1 is the usual size
 ```
 
-The accent is 8-bit sRGB with straight alpha; `ui.RGB(p.Accent.R, p.Accent.G, p.Accent.B)`
-makes it a `ui.Color` for drawing of your own.
+The accent is 8-bit sRGB with straight alpha; `style.RGB(p.Accent.R, p.Accent.G, p.Accent.B)`
+makes it a `style.Color` for drawing of your own.
 
 `ReduceMotion` is macOS's Reduce Motion, Windows's animation effects and
 GNOME's animations turned off, and KDE's Instant animation speed (the

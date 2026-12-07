@@ -148,6 +148,42 @@ export default defineConfig({
 
 见 [Linux](distribution.md#linux)。
 
+## ios
+
+| 字段 | 默认值 | |
+|---|---|---|
+| `minimumSystemVersion` | `"17.0"` | 应用支持的最旧 iOS 版本 |
+| `team` | | 为设备签署应用的 Apple 开发者团队的 ID |
+| `provisioningProfile` | 已安装的描述文件中最合适的一个 | 签名所用的描述文件：它的名称、UUID 或 `.mobileprovision` 文件的路径 |
+| `distribution` | `"app-store"` | 构建的用途：`app-store`（以及 TestFlight）、`ad-hoc`、`development` 或 `enterprise` |
+| `buildNumber` | `version` | `CFBundleVersion`，同一版本每次上传都必须增大 |
+| `orientations` | 两者 | 应用在 iPhone 上会转到的方向，`portrait` 和 `landscape`；iPad 支持所有方向 |
+| `multipleWindows` | `false` | 让 `WindowOptions.OwnScene` 在 iPad 上打开系统自己的窗口 |
+| `associatedDomains` | | 通用链接的主机，如 `example.com`，这些链接会传给 `App.OnOpenURL`；描述文件需要有 Associated Domains 功能 |
+| `launchScreen` | | 应用启动时显示的内容：`background`，一种颜色，以及 `image`，一个文件 |
+| `backgroundModes` | | 应用的 `UIBackgroundModes`，如 `audio`，再加上它的插件要求的那些 |
+| `extensions` | | 预先构建的应用扩展，如 Network Extension，每个有 `path`，即它的 `.appex`，以及 `provisioningProfile`：复制进 `PlugIns/`，用它们各自的描述文件签名（见[应用扩展](mobile/building.md#应用扩展)） |
+| `infoPlist` | | Info.plist 的额外键，会替换 MyGo 自己的，如用途说明 |
+
+## android
+
+| 字段 | 默认值 | |
+|---|---|---|
+| `identifier` | `identifier` | Android 应用的包名，用于此前已确定包名的应用，例如迁移到 MyGo、要更新所替代应用的应用：Android 构建、它们的开发版应用和 Google Play 的上传使用它，其他平台使用 `identifier` |
+| `minSdk` | `26` | 应用支持的最旧 Android API 级别 |
+| `versionCode` | 由 `version` 得出 | Google Play 为上传排序所用的整数版本：主版本 × 10000 + 次版本 × 100 + 修订号 |
+| `permissions` | | 清单在 INTERNET 和通知之外声明的权限，如 `CAMERA` |
+| `keystore` | 调试密钥 | 存放为发布构建签名的上传密钥的密钥库，密码来自 `MYGO_ANDROID_KEYSTORE_PASSWORD` 和 `MYGO_ANDROID_KEY_PASSWORD` |
+| `keyAlias` | | 上传密钥在密钥库中的别名 |
+| `appLinks` | | 应用打开其链接的域名，如 `example.com` |
+| `adaptiveIcon` | | 启动器的分层图标：`foreground`，一个正方形 PNG，以及 `background`，一种颜色 |
+| `splash` | 主题的颜色 | 应用启动时显示的颜色，如 `#102030` |
+| `extractNativeLibs` | `false` | 安装时解压原生库，让应用可以执行它以 `lib<name>.so` 形式附带的可执行文件（见[可执行文件](mobile/building.md#可执行文件)） |
+| `abis` | 全部三种 | 应用构建的目标 ABI，如 `arm64`、`arm` 或 `amd64`：用于只为部分 ABI 提供预构建库的原生模块，例如可执行文件（见[可执行文件](mobile/building.md#可执行文件)） |
+| `v1Signing` | `false` | 同时用 JAR 签名（v1）为 APK 签名，有些手机的安装程序仍要求这种签名 |
+
+见[为手机构建和发布](mobile/building.md)。
+
 ## 计算出的配置
 
 配置本身就是代码，可以计算字段值，例如从 package.json 读取版本，或从 CI 环境中读取签名身份。默认导出也可以是同步或异步函数，参数为当前运行的命令（`"dev"`、`"build"`、`"generate"` 或 `"init"`）：

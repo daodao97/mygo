@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +19,7 @@ func TestPrimaryScreenDragSelectsListMarkerWithMouseTracking(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer term.Close()
-			tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 640, 200)
+			tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 640, 200)
 			term.Feed([]byte(fmt.Sprintf("\x1b[?%dh\x1b[?1006h", mode)))
 			term.Feed([]byte("\x1b[2m4.\x1b[0m 命令起始位置显示结果"))
 			tt.Frame()
@@ -55,7 +56,7 @@ func TestApplicationSelectionOnlyOwnsTrackedAlternateScreenDrags(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer term.Close()
-				tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 500, 300)
+				tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 500, 300)
 				if alt {
 					term.Feed([]byte("\x1b[?1049h"))
 				}
@@ -87,9 +88,9 @@ func TestApplicationSelectionOnlyOwnsTrackedAlternateScreenDrags(t *testing.T) {
 						t.Fatal("application selection copy did not reach clipboard")
 					}
 					v := term.v
-					v.input(ui.InputEvent{Kind: ui.InputPointerDown, X: x0, Y: y, Mods: ui.Shift})
-					v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: x1, Y: y, Mods: ui.Shift})
-					v.input(ui.InputEvent{Kind: ui.InputPointerUp, X: x1, Y: y, Mods: ui.Shift})
+					v.input(ptrEvent{kind: ui.PointerPress, x: x0, y: y, mods: ui.Shift})
+					v.input(ptrEvent{kind: ui.PointerMove, x: x1, y: y, mods: ui.Shift})
+					v.input(ptrEvent{kind: ui.PointerRelease, x: x1, y: y, mods: ui.Shift})
 					tt.Frame()
 					if text, ok := term.SelectedText(); !ok || !strings.Contains(text, "4.") {
 						t.Fatal("Shift did not retain local selection override")
@@ -113,7 +114,7 @@ func TestPrimaryScreenSelectionKeepsClicksWheelAndOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 400, 200)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 400, 200)
 	term.Feed([]byte("\x1b[?1002h\x1b[?1006h4. example"))
 	tt.Frame()
 	x, y := cellCenter(term, 2, 3)

@@ -5,64 +5,102 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/plugins/terminal/internal/vt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
 // View shows the terminal in a window of native UI, and takes its keyboard
 // input once it has the focus, which a click gives it. Size it like any
-// element, as with Fill or Grow; its size sets the terminal's, in cells of
-// the font. A terminal shows in one view at a time.
+// element, with its Style (s.Width(s.Fill), or s.Grow); its size sets the
+// terminal's, in cells of the font. A terminal shows in one view at a
+// time.
 //
-// A key goes, in order, to a shortcut of the window or an element around
-// the view (and on macOS to the menus' key equivalents), to
-// Options.OnKey, to the terminal's keybinds (Options.Keybinds, over
-// DefaultKeybinds: Command+C and Command+V copy and paste on macOS, as do
-// Control+Shift+C and Control+Shift+V elsewhere), and to the program.
-// Other Command keys on macOS never reach the program, and go to the
-// app's shortcuts. The Edit menu's roles copy, paste and select all too.
-// The wheel scrolls the scrollback unless the program takes the mouse,
-// and zooms with Control held (Command on macOS; Options.OnZoom). A
-// sideways wheel goes to a program that takes the mouse, and otherwise
-// on to the handlers and scroll containers around the view, as the
-// terminal has nothing to scroll sideways. Hold
-// Shift to select while a program takes the mouse, and Command (Control
-// elsewhere) to underline a link and open it on click: a hyperlink (OSC 8),
-// a URL printed as text, or a file path with Options.OpenLink. Alt+click
+// The view is retained: the program's output, the keys and the pointer
+// change the terminal, and the view paints again only the rows that
+// changed, the cursor's and those of the selection, the search and the
+// link under the pointer. Each row of the grid is an element of its own.
+//
+// A key goes, in order, to Options.OnKey, to the terminal's keybinds
+// (Options.Keybinds, over DefaultKeybinds: Command+C and Command+V copy
+// and paste on macOS, as do Control+Shift+C and Control+Shift+V
+// elsewhere), and to the program; the keys it leaves go on to the
+// window's shortcuts. Other Command keys on macOS never reach the program,
+// and go to the app's shortcuts. The Edit menu's roles copy, paste and
+// select all too. The wheel scrolls the scrollback unless the program
+// takes the mouse, and zooms with Control held (Command on macOS;
+// Options.OnZoom). A sideways wheel goes to a program that takes the
+// mouse, and otherwise on to the handlers and scroll containers around
+// the view, as the terminal has nothing to scroll sideways. Hold Shift to
+// select while a program takes the mouse, and Command (Control elsewhere)
+// to underline a link and open it on click: a hyperlink (OSC 8), a URL
+// printed as text, or a file path with Options.OpenLink. Alt+click
 // (Option+click on macOS) on the input of a shell's prompt moves the
 // shell's cursor there, when the shell marks its prompt (OSC 133).
-func View(c *ui.Context, t *Terminal) ui.Element {
+func View(t *Terminal) ui.Element {
+	c := ui.Current()
 	v := t.viewOf(c)
-	v.linkMods = c.Modifiers()
-	// A terminal's grid is left to right in a right-to-left interface too.
-	e := ui.Box(c).Direction(ui.LeftToRight).Focusable().FocusRing(false).Cursor(ui.CursorText).Clip().Role(ui.RoleTextField).Label("Terminal")
-	v.build(c, e)
-	e.Cursor(v.pointerAt)
-	x, y, over := e.PointerPosition()
-	v.hover = linkMatch{}
-	if over && !v.selecting && !v.reporting && (c.Modifiers()&ui.Cmd != 0 || t.opts.OpenLinksOnTap) && v.cellW != 0 {
-		t.mu.Lock()
-		v.hover = v.linkAt(x, y)
-		t.mu.Unlock()
-		if v.hover.valid() {
-			e.Cursor(ui.CursorPointer)
-			label := v.hover.URL
-			if label == "" {
-				label = v.hover.Path
-			}
-			e.Tooltip("Open " + label)
+	// A terminal's grid is left to right in a right-to-left interface too:
+	// the view places its cells itself.
+	root := ui.Box().BaseStyle(style.Overflow(style.Clip)).Label("Terminal")
+	v.root = root
+	root.Draw(v.paintRoot)
+	root.TextClient(v)
+	root.OnKey(v.keyDown)
+	root.OnFocus(v.focus)
+	root.OnPointer(func(ev ui.PointerEvent) {
+		v.input(ptrEvent{kind: ev.Kind, x: ev.X, y: ev.Y, button: ev.Button, mods: ev.Mods})
+	})
+	root.OnLongPress(func() {
+		v.longPressAt(v.pointer[0], v.pointer[1])
+	})
+	root.OnPointerMove(func(x, y float32) {
+		v.input(ptrEvent{kind: ui.PointerMove, x: x, y: y, button: -1, mods: c.Modifiers()})
+	})
+	root.OnHover(v.hovered)
+	root.OnScroll(v.scroll)
+	root.ContextMenu(v.menu)
+	root.OnFileDrop(func(files []string) {
+		if on := t.opts.OnDrop; on == nil || !on(files) {
+			t.dropFiles(files)
 		}
-	}
-	e.HandleInput(v.input).TouchSelection()
-	e.TextCaret(v.caret())
-	e.Draw(v.paint)
-	e.ContextMenu(v.menu)
-	return e
+	})
+	root.Children(func() {
+		ui.For(v.rowList, func(y int) int { return y }, func(y int) {
+			el := ui.Box().BaseStyle(cover).Draw(func(p *ui.Painter, r ui.Rect) { v.drawRow(p, y, r) })
+			v.setRow(y, el)
+			ui.OnCleanup(func() { v.setRow(y, ui.Element{}) })
+		})
+		v.overlay = ui.Box().BaseStyle(cover).Draw(v.drawOverlay)
+		ui.Dynamic(v.prompt)
+	})
+	ui.OnCleanup(func() {
+		if t.v == v {
+			t.draw.Store(nil)
+		}
+		v.stopTimers()
+	})
+	v.invalidate()
+	return root
+}
+
+// cover is the style of the rows and the overlay: each covers the view,
+// and paints only its part.
+var cover = style.Of(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(style.Fill), style.Height(style.Fill))
+
+// ptrEvent is the pointer pressing, moving or releasing over the view:
+// button -1 for a move with none pressed.
+type ptrEvent struct {
+	kind   ui.PointerEventKind
+	x, y   float32
+	button int
+	mods   ui.Modifiers
 }
 
 // pointerShape is the pointer over the grid, as Ghostty shows it: the
@@ -70,7 +108,7 @@ func View(c *ui.Context, t *Terminal) ui.Element {
 // arrow once it takes the mouse, and the I-beam again once it leaves it,
 // until it asks for another; and the I-beam while Shift is held over a
 // program that takes the mouse, as Shift selects then.
-func (v *view) pointerShape(term *vt.Terminal, mods ui.Modifiers) ui.Cursor {
+func (v *view) pointerShape(term *vt.Terminal, mods ui.Modifiers) style.CursorShape {
 	asked := term.MouseShape()
 	if tracking := term.MouseTracking(); tracking != v.tracking {
 		v.tracking, v.modeOSC, v.modeShape = tracking, asked, shapeText
@@ -79,7 +117,7 @@ func (v *view) pointerShape(term *vt.Terminal, mods ui.Modifiers) ui.Cursor {
 		}
 	}
 	if v.tracking && mods&ui.Shift != 0 {
-		return ui.CursorText
+		return style.CursorText
 	}
 	shape := asked
 	if asked == v.modeOSC {
@@ -96,111 +134,160 @@ const (
 
 // cursorOf returns the pointer for a Ghostty pointer shape: the nearest
 // one the platform has, or the arrow.
-func cursorOf(shape int) ui.Cursor {
-	shapes := [...]ui.Cursor{
-		ui.CursorDefault,      // default
-		ui.CursorContextMenu,  // context-menu
-		ui.CursorHelp,         // help
-		ui.CursorPointer,      // pointer
-		ui.CursorProgress,     // progress
-		ui.CursorWait,         // wait
-		ui.CursorCell,         // cell
-		ui.CursorCrosshair,    // crosshair
-		ui.CursorText,         // text
-		ui.CursorVerticalText, // vertical-text
-		ui.CursorAlias,        // alias
-		ui.CursorCopy,         // copy
-		ui.CursorMove,         // move
-		ui.CursorNoDrop,       // no-drop
-		ui.CursorNotAllowed,   // not-allowed
-		ui.CursorGrab,         // grab
-		ui.CursorGrabbing,     // grabbing
-		ui.CursorAllScroll,    // all-scroll
-		ui.CursorResizeColumn, // col-resize
-		ui.CursorResizeRow,    // row-resize
-		ui.CursorResizeN,      // n-resize
-		ui.CursorResizeE,      // e-resize
-		ui.CursorResizeS,      // s-resize
-		ui.CursorResizeW,      // w-resize
-		ui.CursorResizeNESW,   // ne-resize
-		ui.CursorResizeNWSE,   // nw-resize
-		ui.CursorResizeNWSE,   // se-resize
-		ui.CursorResizeNESW,   // sw-resize
-		ui.CursorResizeEW,     // ew-resize
-		ui.CursorResizeNS,     // ns-resize
-		ui.CursorResizeNESW,   // nesw-resize
-		ui.CursorResizeNWSE,   // nwse-resize
-		ui.CursorZoomIn,       // zoom-in
-		ui.CursorZoomOut,      // zoom-out
+func cursorOf(shape int) style.CursorShape {
+	shapes := [...]style.CursorShape{
+		style.CursorDefault,      // default
+		style.CursorContextMenu,  // context-menu
+		style.CursorHelp,         // help
+		style.CursorPointer,      // pointer
+		style.CursorProgress,     // progress
+		style.CursorWait,         // wait
+		style.CursorCell,         // cell
+		style.CursorCrosshair,    // crosshair
+		style.CursorText,         // text
+		style.CursorVerticalText, // vertical-text
+		style.CursorAlias,        // alias
+		style.CursorCopy,         // copy
+		style.CursorMove,         // move
+		style.CursorNoDrop,       // no-drop
+		style.CursorNotAllowed,   // not-allowed
+		style.CursorGrab,         // grab
+		style.CursorGrabbing,     // grabbing
+		style.CursorAllScroll,    // all-scroll
+		style.CursorResizeColumn, // col-resize
+		style.CursorResizeRow,    // row-resize
+		style.CursorResizeN,      // n-resize
+		style.CursorResizeE,      // e-resize
+		style.CursorResizeS,      // s-resize
+		style.CursorResizeW,      // w-resize
+		style.CursorResizeNESW,   // ne-resize
+		style.CursorResizeNWSE,   // nw-resize
+		style.CursorResizeNWSE,   // se-resize
+		style.CursorResizeNESW,   // sw-resize
+		style.CursorResizeEW,     // ew-resize
+		style.CursorResizeNS,     // ns-resize
+		style.CursorResizeNESW,   // nesw-resize
+		style.CursorResizeNWSE,   // nwse-resize
+		style.CursorZoomIn,       // zoom-in
+		style.CursorZoomOut,      // zoom-out
 	}
 	if shape < 0 || shape >= len(shapes) {
-		return ui.CursorDefault
+		return style.CursorDefault
 	}
 	return shapes[shape]
 }
 
-// viewOf returns the terminal's view state, made on the first frame
-// showing it.
+// viewOf returns the terminal's view state for a view made in c: the
+// last view's, its rows' caches kept, or a new one.
 func (t *Terminal) viewOf(c *ui.Context) *view {
-	if t.v == nil {
-		t.v = &view{t: t, blinkStart: time.Now()}
-		t.v.shaped.init(4096)
-	}
 	v := t.v
-	if v.services != c.Services() {
-		v.services = c.Services()
-		draw := v.services.Invalidate
-		t.draw.Store(&draw)
+	if v == nil {
+		v = &view{t: t}
+		v.shaped.init(4096)
+		t.v = v
 	}
+	v.stopTimers()
+	v.c = c
+	v.rows0 = ui.NewSignal(0)
+	v.rowEls = v.rowEls[:0]
+	v.prompting = ui.NewSignal[*clipboardRequest](nil)
+	v.blinkStart = c.Now()
+	v.box, v.pscale = ui.Rect{}, 0
+	v.lines = v.lines[:0]
+	draw := v.invalidate
+	t.draw.Store(&draw)
 	return v
 }
 
-// view is what a frame of the terminal needs from frame to frame. Main
-// thread only.
+// rowList is the rows of the grid, by their index, for the For that
+// makes their elements.
+func (v *view) rowList() []int {
+	n := v.rows0.Get()
+	for len(v.indices) < n {
+		v.indices = append(v.indices, len(v.indices))
+	}
+	return v.indices[:n]
+}
+
+// setRow keeps the element of row y, or forgets it.
+func (v *view) setRow(y int, el ui.Element) {
+	for len(v.rowEls) <= y {
+		v.rowEls = append(v.rowEls, ui.Element{})
+	}
+	v.rowEls[y] = el
+}
+
+// view is what the view of a terminal keeps: its elements, and what its
+// rows paint. Main thread only.
 type view struct {
-	t        *Terminal
-	services ui.Services
+	t *Terminal
+	c *ui.Context
+	// root is the view's element, rowEls the elements of its rows, which
+	// rows0 counts, and overlay the element painting over them.
+	root, overlay ui.Element
+	rowEls        []ui.Element
+	rows0         *ui.Signal[int]
+	indices       []int
+	// queued tells that a refresh is posted (invalidate), from any
+	// goroutine.
+	queued atomic.Bool
+	// box and pscale are the view's box and the display's scale as last
+	// painted, dark whether the window's theme was dark then.
+	box    ui.Rect
+	pscale float32
+	dark   bool
 	// lang is the window's language, for the menu's items.
 	lang string
 
-	theme              *Theme
-	applied            *Theme // the theme the emulator has
-	adaptiveColors     bool
-	oppositeBackground ui.Color
+	theme   *Theme
+	applied *Theme // the theme the emulator has
 
 	// The grid, in device pixels: the cells, the baseline in a cell, and
 	// the origin of the grid relative to the element; scale is device
 	// pixels per DIP, and size the element's in DIPs. fitW is the width of
 	// a cell at the font's own advance, which glyphs too wide for their
 	// cells shrink to, whatever Font.CellWidth makes the cells.
-	font                             fontKey
-	fonts                            [4]ui.Font
-	fitKey                           fitFontKey
-	fittedFont                       fontKey
-	scale                            float32
-	cellW, cellH, baseline           int
-	fitW                             int
-	ox, oy                           int
-	painted                          ui.Rect // the element's box when last painted
-	cols, rows                       int
-	fixedGrid, followCursor          bool
-	panX, panY, viewportW, viewportH int
-	alt                              bool // the alternate screen shows, as of the last paint
-	size                             [2]float32
+	size                   [2]float32
+	font                   fontKey
+	fonts                  [4]ui.Font
+	scale                  float32
+	cellW, cellH, baseline int
+	fitW                   int
+	ox, oy                 int
+	cols, rows             int
 
-	colors        vt.Colors
-	contrast      float32 // Options.MinimumContrast, as of the last paint
-	cursor        vt.Cursor
-	scrollbar     vt.Scrollbar
-	lines         []rowCache
-	shaped        lru
-	contrastCache map[contrastPair]ui.Color
-	// spare holds the rows of the frame before, whose slices the next
-	// frame's rows take (updateRows); taken marks the rows of the last
-	// frame the next has taken, and key, keyStyles and graphemes hold a
-	// row's key as it is written (rowKey).
+	colors    vt.Colors
+	contrast  float32 // Options.MinimumContrast, as of the last refresh
+	cursor    vt.Cursor
+	scrollbar vt.Scrollbar
+	// Fork extensions (FORK.md): adaptive contrast, fixed grid, tap links,
+	// SelectOnDrag click-forwarding, and touch selection.
+	adaptiveColors     bool
+	contrastCache      map[contrastPair]style.Color
+	oppositeBackground style.Color
+	fixedGrid          bool
+	followCursor       bool
+	panX, panY         int
+	viewportW          int
+	viewportH          int
+	fitKey             fitFontKey
+	fittedFont         fontKey
+	linkTap            *linkTap
+	mousePress         *ptrEvent
+	touchSelecting     bool
+	// barStyle is how the scroll bar looks, the theme's as of the last
+	// paint.
+	barStyle ui.ScrollbarStyle
+	lines    []rowCache
+	shaped   lru
+	// spare holds the rows of the refresh before, whose slices the next
+	// refresh's rows take (updateRows); taken marks the rows of the last
+	// refresh the next has taken, and key, keyStyles and graphemes hold a
+	// row's key as it is written (rowKey). moved marks the rows the last
+	// refresh made or moved, which paint again.
 	spare     []rowCache
 	taken     []bool
+	moved     []bool
 	key       []byte
 	keyStyles []uint16
 	graphemes []rune
@@ -214,6 +301,16 @@ type view struct {
 	// placeholder cells show.
 	virtual map[uint32][]virtualImage
 
+	// What the rows and the overlay last painted of what is not in the
+	// rows' caches, to paint again what changed: the cursor, the search's
+	// matches, the hovered link, the images, and the overlay's state.
+	shownCursor  cursorLook
+	shownMatches []matchSpan
+	shownHover   linkSpan
+	shownImages  []shownImage
+	shownVirtual int
+	shownOverlay overlayLook
+
 	keys    *vt.KeyEncoder
 	mouse   *vt.MouseEncoder
 	gesture *vt.Gesture
@@ -226,65 +323,513 @@ type view struct {
 
 	focused    bool
 	blinkStart time.Time
-	caretCell  [2]int // the cursor's cell, for input methods
+	// blinkOff tells that the blinking cursor is in its hidden half, as
+	// of the last refresh.
+	blinkOff  bool
+	caretCell [2]int // the cursor's cell, for input methods
+	// heldAt is when the view saw a synchronized update start, which
+	// shows after a second if it does not end.
+	heldAt time.Time
+	// The timers the view waits on: the cursor's blink, a synchronized
+	// update's second, the autoscroll's tick and the search's next step.
+	blinkTimer, holdTimer, tickTimer, searchTimer func()
 	// selecting tells that the primary button selects; reporting that a
 	// press went to the program, which gets the release too.
 	selecting, reporting bool
-	touchSelecting       bool
-	// A tracked primary click is deferred until release so that a drag
-	// can stay local instead of starting the program's own text selection.
-	mousePress  *ui.InputEvent
-	pointer     [2]float32
-	scrolled    float32 // vertical scrolling not yet a whole row
-	scrolledX   float32 // horizontal, while a program takes the mouse
-	zoomed      float32 // wheel with the zoom modifier not yet a notch
-	scrollZoom  bool    // a touchpad scroll gesture zooms, from how it began
-	ticking     bool    // an autoscroll tick is due
-	linkMods    ui.Modifiers
-	linkPressed bool
-	linkTap     *linkTap
-	hover       linkMatch
-	// The program's requested pointer shape and mouse-tracking transitions.
-	pointerAt          ui.Cursor
-	tracking           bool
-	modeShape, modeOSC int
 	// extending keeps a Shift-click drag anchored to the existing selection.
 	extending bool
+	pointer   [2]float32
 	// barHeld tells that the primary button drags the scroll bar, held
 	// barGrab DIPs below the thumb's top; overBar that the pointer is over
-	// the bar, as of its last move, and barHover as of the last build;
-	// inView that the pointer was over the terminal, which shows the bar.
+	// the bar, as of its last move, and barHover as of the last refresh;
+	// inView that the pointer is over the terminal, which shows the bar.
 	barHeld, overBar, barHover, inView bool
-	// barStyle is how the scroll bar looks, the theme's as of the last
-	// paint.
-	barStyle ui.ScrollbarStyle
-	barGrab  float32
-	// rightClick is what a secondary click does, done once t.mu is released.
+	barGrab                            float32
+	// hover is the link Command is held over, which a click opens and
+	// which shows underlined, hoverLink what it opens and hoverPath
+	// whether that is a file path (HoveredLink); linkPress: the primary
+	// button pressed one, and the press is the link's until the release.
+	hover     linkSpan
+	hoverLink string
+	hoverPath bool
+	linkPress bool
+	// pointerAt is the pointer over the grid (pointerShape); tracking whether
+	// the program took the mouse as of the last refresh, and modeShape the
+	// shape that taking or leaving it showed, while the program's shape
+	// (OSC 22) is still modeOSC, the one it had then.
+	pointerAt style.CursorShape
+	tracking  bool
+	modeShape int
+	modeOSC   int
+	// opening is the link a click asked to open, opened once t.mu is
+	// released; openingPath tells it is a file path, which the system
+	// does not open.
+	opening     string
+	openingPath bool
+	// copying is the selection a release ended with Options.CopyOnSelect,
+	// and rightClick what a secondary click does, done once t.mu is
+	// released, as opening is.
+	copying    string
 	rightClick RightClickAction
+	scrolled   float32 // vertical scrolling not yet a whole row
+	scrolledX  float32 // horizontal, while a program takes the mouse
+	zoomed     float32 // wheel with the zoom modifier not yet a notch
+	scrollZoom bool    // a touchpad scroll gesture zooms, from how it began
+	ticking    bool    // an autoscroll tick is due
 
 	// reads are the program's reads of the clipboard waiting to be
-	// answered; clipPrompt is the one the terminal's own prompt asks
-	// about while clipOpen, one at a time.
-	reads      []*clipboardRequest
-	clipPrompt *clipboardRequest
-	clipOpen   bool
+	// answered; prompting is the one the terminal's own prompt asks
+	// about, one at a time.
+	reads     []*clipboardRequest
+	prompting *ui.Signal[*clipboardRequest]
 
 	// searched is the search's status OnSearch was last told; matches are
-	// the cells of the matches the viewport shows, as of the last paint,
+	// the cells of the matches the viewport shows, as of the last refresh,
 	// found in matchBuf.
 	searched SearchStatus
 	matches  []matchSpan
 	matchBuf []vt.Selection
+
+	// built and painted count the rows made from the screen's cells and
+	// the rows painted, for the tests' budgets.
+	built, painted int
 }
 
-type linkTap struct {
-	link      linkMatch
-	x, y      float32
-	cancelled bool
+// now is the window's time.
+func (v *view) now() time.Time {
+	if v.c == nil {
+		return time.Now()
+	}
+	return v.c.Now()
 }
 
-func (tap *linkTap) moved(x, y float32) bool {
-	return math.Abs(float64(x-tap.x)) > 8 || math.Abs(float64(y-tap.y)) > 8
+// invalidate has the view refresh before its next frame, from any
+// goroutine: what the program wrote, a key or the pointer changed the
+// terminal.
+func (v *view) invalidate() {
+	if v.c == nil || !v.queued.CompareAndSwap(false, true) {
+		return
+	}
+	v.c.Post(v.refresh)
+}
+
+// stopTimers stops what the view waits on.
+func (v *view) stopTimers() {
+	for _, stop := range []*func(){&v.blinkTimer, &v.holdTimer, &v.tickTimer, &v.searchTimer} {
+		if *stop != nil {
+			(*stop)()
+			*stop = nil
+		}
+	}
+}
+
+// after has the view refresh after d, once: in the timer *slot, which a
+// later call replaces.
+func (v *view) after(slot *func(), d time.Duration) {
+	if *slot != nil {
+		(*slot)()
+	}
+	*slot = v.c.After(d, func() {
+		*slot = nil
+		v.refresh()
+	})
+}
+
+// cancel stops the timer in slot.
+func (v *view) cancel(slot *func()) {
+	if *slot != nil {
+		(*slot)()
+		*slot = nil
+	}
+}
+
+// focus follows the keyboard focus.
+func (v *view) focus(in bool) {
+	v.focused = in
+	v.blinkStart = v.now()
+	if !in {
+		// Input methods drop their composition with the focus; the
+		// primary button stops selecting.
+		v.preedit, v.pending = "", nil
+	}
+	t := v.t
+	t.mu.Lock()
+	if t.term != nil && t.term.Mode(vt.ModeFocusEvent) {
+		t.in.push(vt.EncodeFocus(in))
+	}
+	t.mu.Unlock()
+	v.invalidate()
+}
+
+// hovered follows the pointer in and out of the view, which shows the
+// scroll bar.
+func (v *view) hovered(in bool) {
+	v.inView = in
+	if !in {
+		v.overBar = false
+	}
+	v.invalidate()
+}
+
+// paintRoot paints the background and the padding, and notices a new
+// size, scale or theme, which the grid follows in a refresh.
+func (v *view) paintRoot(p *ui.Painter, r ui.Rect) {
+	if r != v.box || p.Scale() != v.pscale || p.Theme().Dark != v.dark {
+		v.box, v.pscale, v.dark = r, p.Scale(), p.Theme().Dark
+		v.invalidate()
+	}
+	t := v.t
+	if v.theme == nil || v.scale == 0 {
+		return
+	}
+	// A transparent terminal still draws a background a program set (OSC
+	// 11), as Ghostty shows it.
+	if !t.opts.Transparent || v.colors.Background != rgb(v.theme.Background) {
+		p.Fill(r, color(v.colors.Background), 0)
+	}
+	if t.opts.PaddingColor != PaddingBackground {
+		ox, oy, cw, ch, _ := v.grid(r)
+		v.extendPadding(p, r, ox, oy, cw, ch)
+	}
+}
+
+// grid returns where the grid starts in the window, the size of a cell
+// and the baseline in a cell, in DIPs, for the view's box r.
+func (v *view) grid(r ui.Rect) (ox, oy, cw, ch, base float32) {
+	s := v.scale
+	cw, ch = float32(v.cellW)/s, float32(v.cellH)/s
+	// The grid starts at a whole pixel of the display.
+	ox = (float32(math.Round(float64(r.X*s))) + float32(v.ox)) / s
+	oy = (float32(math.Round(float64(r.Y*s))) + float32(v.oy)) / s
+	return ox, oy, cw, ch, float32(v.baseline) / s
+}
+
+// refresh brings the view up to date with the terminal: what the program
+// wrote, the size of the view, the theme, the cursor, the clipboard's
+// traffic; it reads the rows that changed and has their elements paint
+// again.
+func (v *view) refresh() {
+	v.queued.Store(false)
+	t := v.t
+	if v.c == nil || !v.root.Valid() {
+		return
+	}
+	c := v.c
+	v.lang = c.Locale()
+	now := c.Now()
+	t.mu.Lock()
+	theme := t.opts.Theme
+	if v.dark && t.opts.DarkTheme != nil {
+		theme = t.opts.DarkTheme
+	} else if theme == nil {
+		theme = defaultTheme(v.dark)
+	}
+	themeChanged := v.theme != theme
+	if themeChanged && v.theme != nil {
+		prev := v.theme.Background
+		if prev != (style.Color{}) {
+			v.oppositeBackground = prev
+		} else {
+			v.oppositeBackground = color(v.colors.Background)
+		}
+	}
+	if v.oppositeBackground == (style.Color{}) {
+		if v.dark {
+			v.oppositeBackground = style.RGB(255, 255, 255)
+		} else {
+			v.oppositeBackground = style.RGB(30, 30, 30)
+		}
+	}
+	if adaptive := t.opts.AdaptiveColors; adaptive != v.adaptiveColors {
+		v.adaptiveColors = adaptive
+		clear(v.contrastCache)
+		themeChanged = true
+	}
+	v.theme = theme
+	if t.term == nil {
+		v.release()
+		v.reads = nil
+		v.prompting.Set(nil)
+	} else {
+		if v.applied != theme {
+			theme.apply(t.term)
+			v.applied = theme
+			t.themeConn(theme)
+		}
+		t.schemeChanged(t.curTheme, theme)
+		t.curTheme = theme
+		// The hand over a link follows Command as it is pressed and let
+		// go of, with the pointer still.
+		v.hover, v.hoverLink, v.hoverPath = linkSpan{}, "", false
+		if v.inView && v.cellW > 0 {
+			v.hoverLink, v.hoverPath, v.hover = v.linkUnder(c.Modifiers(), v.pointer[0], v.pointer[1])
+		}
+		v.pointerAt = v.pointerShape(t.term, c.Modifiers())
+		v.barHover = v.inView && v.cellW > 0 && v.overScrollbar(v.pointer[0], v.pointer[1])
+		if v.barHover || v.barHeld {
+			v.pointerAt = style.CursorDefault // the bar's, not the text's
+		}
+	}
+	copied := t.clipOut
+	t.clipOut = nil
+	reads := t.clipReads
+	t.clipReads = nil
+	term := t.term
+	searching := term != nil && t.find.drive(term)
+	searched := t.find.status
+	t.mu.Unlock()
+	if searched != v.searched {
+		v.searched = searched
+		if t.opts.OnSearch != nil {
+			t.opts.OnSearch(searched)
+		}
+	}
+	if searching {
+		// The rest of the scrollback, in the frames to come.
+		v.after(&v.searchTimer, time.Millisecond)
+	}
+	for _, s := range copied {
+		c.Clipboard().SetText(s)
+		v.copied(s, CopyProgram)
+	}
+	if term != nil {
+		v.reads = append(v.reads, reads...)
+		v.answerReads(term)
+	}
+	if v.pscale > 0 {
+		v.update(now, themeChanged)
+	}
+	if v.ticking {
+		v.after(&v.tickTimer, 40*time.Millisecond)
+	} else {
+		v.cancel(&v.tickTimer)
+	}
+}
+
+// cursorLook is what the cursor looks like, as the rows last painted it.
+type cursorLook struct {
+	cursor       vt.Cursor
+	focused, off bool
+	preedit      bool
+	wide         bool
+
+	theme         *Theme
+	colors        vt.Colors
+	scale, cw, ch int
+}
+
+// overlayLook is what the overlay last painted.
+type overlayLook struct {
+	preedit                 string
+	caret                   int
+	cursor                  [2]int
+	bar                     vt.Scrollbar
+	show, hovered, dragging bool
+	fg, bg                  vt.RGB
+	cellW, cellH            int
+}
+
+// update lays the grid out in the view's box, reads what changed of the
+// screen and paints again the rows that show it. now is the window's
+// time; all paints every row, as after a change of the theme.
+func (v *view) update(now time.Time, all bool) {
+	t := v.t
+	oldFont, oldScale, oldCols, oldRows := v.font, v.scale, v.cols, v.rows
+	v.layout(v.box, v.pscale)
+	if v.font != oldFont || v.scale != oldScale || v.cols != oldCols || v.rows != oldRows {
+		all = true
+	}
+	t.mu.Lock()
+	if t.term == nil {
+		t.mu.Unlock()
+		v.lines = v.lines[:0]
+		v.root.Repaint()
+		v.rows0.Set(0)
+		return
+	}
+	t.viewResize(gridSize{v.cols, v.rows, v.cellW, v.cellH})
+	if v.ticking && v.gesture != nil {
+		v.autoscroll()
+	}
+	// Input methods compose where the cursor is now.
+	v.caretCell = [2]int{v.cursor.X, v.cursor.Y}
+	if t.term.AtBottom() {
+		x, y := t.term.Cursor()
+		v.caretCell = [2]int{x, y}
+	}
+	var syncTimeoutEvent *RenderEvent
+	t.rmu.Lock()
+	// A synchronized update shows when it ends, or a second after the
+	// view saw it start.
+	if !t.held {
+		v.heldAt = time.Time{}
+		v.cancel(&v.holdTimer)
+	} else if v.heldAt.IsZero() {
+		v.heldAt = now
+		v.after(&v.holdTimer, time.Second)
+	} else if now.Sub(v.heldAt) >= time.Second {
+		t.term.SetMode(vt.ModeSyncOutput, false)
+		t.held = false
+		elapsed := now.Sub(v.heldAt)
+		v.heldAt = time.Time{}
+		syncTimeoutEvent = &RenderEvent{Kind: "sync_timeout", Duration: elapsed}
+	}
+	held := t.held
+	if !held {
+		t.rs.BeginUpdate(t.term)
+	}
+	v.scrollbar = t.term.Scrollbar()
+	contrast := t.opts.MinimumContrast
+	tc, tr := t.term.Size()
+	oldMatches := append(v.shownMatches[:0], v.matches...)
+	v.matches, v.matchBuf = t.viewportMatches(v.matches, v.matchBuf, tc, tr)
+	if !held {
+		v.readImages(t.term)
+	}
+	t.mu.Unlock()
+	rs := t.rs
+	if !held {
+		rs.EndUpdate()
+	}
+	colors := rs.Colors()
+	cols, rows := rs.Size()
+	// No row of the last refresh is taken when the colors or the number
+	// of rows changed: every row is made again.
+	prev := v.lines
+	if colors != v.colors || contrast != v.contrast || len(prev) != rows || all {
+		prev = nil
+	}
+	every := prev == nil || rs.Dirty() == vt.Full
+	v.colors, v.contrast, v.cursor = colors, contrast, rs.Cursor()
+	if v.fixedGrid && v.followCursor && !t.opts.FitToView && v.cellW > 0 && v.cellH > 0 {
+		v.followCursor = false
+		cx, cy := v.cursor.X*v.cellW, v.cursor.Y*v.cellH
+		maxX, maxY := max(v.cols*v.cellW-v.viewportW, 0), max(v.rows*v.cellH-v.viewportH, 0)
+		oldX, oldY := v.panX, v.panY
+		if cx < v.panX {
+			v.panX = cx
+		} else if cx+v.cellW > v.panX+v.viewportW {
+			v.panX = cx + v.cellW - v.viewportW
+		}
+		if cy < v.panY {
+			v.panY = cy
+		} else if cy+v.cellH > v.panY+v.viewportH {
+			v.panY = cy + v.cellH - v.viewportH
+		}
+		v.panX = min(max(v.panX, 0), maxX)
+		v.panY = min(max(v.panY, 0), maxY)
+		v.ox += oldX - v.panX
+		v.oy += oldY - v.panY
+	}
+	v.updateRows(rs, prev, every, cols, rows)
+	rs.Clean()
+	t.rmu.Unlock()
+	if syncTimeoutEvent != nil && t.opts.OnRenderEvent != nil {
+		t.opts.OnRenderEvent(*syncTimeoutEvent)
+	}
+
+	// The rows' elements: as many as the rows, which paint again where
+	// they changed.
+	v.rows0.Set(len(v.lines))
+	repaint := func(y int) {
+		if y >= 0 && y < len(v.rowEls) {
+			v.rowEls[y].Repaint()
+		}
+	}
+	anyMoved := false
+	if prev == nil {
+		for y := range v.lines {
+			repaint(y)
+		}
+	} else {
+		for y, m := range v.moved {
+			if m {
+				anyMoved = true
+				repaint(y)
+			}
+		}
+	}
+	// The cursor's rows, the old and the new, when it looks otherwise.
+	v.blinkOff = false
+	if (v.focused || t.opts.ActiveCursor) && v.cursor.Blinking && v.cursor.Visible && !t.opts.NoBlink {
+		since := now.Sub(v.blinkStart)
+		v.blinkOff = since%(2*blinkPeriod) >= blinkPeriod
+		v.after(&v.blinkTimer, blinkPeriod-since%blinkPeriod)
+	} else {
+		v.cancel(&v.blinkTimer)
+	}
+	look := v.cursorLook()
+	if look != v.shownCursor {
+		repaint(v.shownCursor.cursor.Y)
+		repaint(look.cursor.Y)
+		v.shownCursor = look
+	}
+	// The search's matches, the hovered link and the images.
+	if !slices.Equal(oldMatches, v.matches) {
+		for _, m := range oldMatches {
+			repaint(m.y)
+		}
+		for _, m := range v.matches {
+			repaint(m.y)
+		}
+	}
+	v.shownMatches = oldMatches[:0]
+	if v.hover != v.shownHover {
+		if on := t.opts.OnHoverLink; on != nil {
+			link, path, at := t.HoveredLink()
+			on(link, path, at)
+		}
+		for _, h := range [2]linkSpan{v.shownHover, v.hover} {
+			if h.on() {
+				for y := h.row; y <= h.last; y++ {
+					repaint(y)
+				}
+			}
+		}
+		v.shownHover = v.hover
+	}
+	if nv := len(v.virtual); !slices.Equal(v.shownImages, v.images) || nv > 0 || v.shownVirtual > 0 {
+		if !slices.Equal(v.shownImages, v.images) || nv != v.shownVirtual || nv > 0 && v.moved != nil {
+			for y := range v.lines {
+				repaint(y)
+			}
+		}
+		v.shownImages = append(v.shownImages[:0], v.images...)
+		v.shownVirtual = nv
+	}
+	ol := overlayLook{
+		preedit: v.preedit, caret: v.preeditCaret, cursor: [2]int{v.cursor.X, v.cursor.Y}, bar: v.scrollbar,
+		show: v.inView || v.barHeld, hovered: v.barHover, dragging: v.barHeld,
+		fg: v.colors.Foreground, bg: v.colors.Background, cellW: v.cellW, cellH: v.cellH,
+	}
+	if !v.focused {
+		ol.preedit = ""
+	}
+	if ol != v.shownOverlay || all {
+		v.shownOverlay = ol
+		v.overlay.Repaint()
+	}
+	if all || prev == nil || (t.opts.PaddingColor != PaddingBackground && anyMoved) {
+		v.root.Repaint()
+	}
+}
+
+// cursorLook returns what the cursor looks like now.
+func (v *view) cursorLook() cursorLook {
+	cu := v.cursor
+	if !cu.Visible || !cu.InView {
+		// A hidden cursor looks the same wherever it is: its row paints
+		// once, as it hides.
+		return cursorLook{cursor: vt.Cursor{Y: -1}}
+	}
+	l := cursorLook{cursor: cu, focused: v.focused || v.t.opts.ActiveCursor, off: v.blinkOff, preedit: v.preedit != "", theme: v.theme, colors: v.colors,
+		scale: int(v.scale * 64), cw: v.cellW, ch: v.cellH}
+	x := cu.X
+	if cu.WideTail && x > 0 {
+		x--
+	}
+	l.wide = v.wideAt(cu.Y, x)
+	return l
 }
 
 type pendingKey struct {
@@ -301,129 +846,6 @@ type pendingKey struct {
 	sent bool
 }
 
-// build updates the view as a frame builds.
-func (v *view) build(c *ui.Context, e ui.Element) {
-	t := v.t
-	if files := e.DroppedFiles(); len(files) > 0 {
-		if on := t.opts.OnDrop; on == nil || !on(files) {
-			t.dropFiles(files)
-		}
-	}
-	v.lang = c.Locale()
-	dark := c.Theme().Dark
-	focused := e.Focused()
-	t.mu.Lock()
-	theme := t.opts.Theme
-	if dark && t.opts.DarkTheme != nil {
-		theme = t.opts.DarkTheme
-	} else if theme == nil {
-		theme = defaultTheme(dark)
-	}
-	v.theme = theme
-	if adaptive := t.opts.AdaptiveColors; adaptive != v.adaptiveColors {
-		v.adaptiveColors = adaptive
-		clear(v.contrastCache)
-		v.lines = nil
-	}
-	opposite := t.opts.DarkTheme
-	if theme.dark() {
-		opposite = t.opts.Theme
-	}
-	if opposite == nil || opposite.dark() == theme.dark() {
-		opposite = defaultTheme(!theme.dark())
-	}
-	v.oppositeBackground = opposite.Background
-	if t.term == nil {
-		v.release()
-		v.reads, v.clipPrompt, v.clipOpen = nil, nil, false
-	} else {
-		if v.applied != theme {
-
-			theme.apply(t.term)
-			v.applied = theme
-			clear(v.contrastCache)
-			v.lines = nil
-			t.themeConn(theme)
-		}
-		t.schemeChanged(t.curTheme, theme)
-		t.curTheme = theme
-		if focused != v.focused && t.term.Mode(vt.ModeFocusEvent) {
-			t.in.push(vt.EncodeFocus(focused))
-		}
-		v.pointerAt = v.pointerShape(t.term, c.Modifiers())
-		v.inView = e.Hovered()
-		v.barHover = v.inView && v.overScrollbar(v.pointer[0], v.pointer[1])
-		if v.barHover || v.barHeld {
-			v.pointerAt = ui.CursorDefault // the bar's, not the text's
-		}
-		// Input methods compose where the cursor is now, which the last
-		// frame may not show yet.
-		v.caretCell = [2]int{v.cursor.X, v.cursor.Y}
-		if v.screen().AtBottom() {
-			x, y := v.screen().Cursor()
-			v.caretCell = [2]int{x, y}
-		}
-	}
-	copied := t.clipOut
-	t.clipOut = nil
-	reads := t.clipReads
-	t.clipReads = nil
-	term := t.term
-	searching := term != nil && t.find.drive(term)
-	searched := t.find.status
-	// A synchronized update that does not end shows a second after it
-	// started (paint). Nothing else may ask for that frame: a program that
-	// writes nothing more, its cursor hidden or not blinking, asks for none.
-	var holdDue time.Time
-	if term != nil && t.held {
-		holdDue = t.heldSince.Add(time.Second)
-	}
-	t.mu.Unlock()
-	if !holdDue.IsZero() {
-		c.After(max(time.Until(holdDue), 0) + time.Millisecond)
-	}
-	if searched != v.searched {
-		v.searched = searched
-		if t.opts.OnSearch != nil {
-			t.opts.OnSearch(searched)
-		}
-	}
-	if searching {
-		// The rest of the scrollback, in the frames to come.
-		c.After(time.Millisecond)
-	}
-	for _, s := range copied {
-		c.WriteClipboard(s)
-		v.copied(s, CopyProgram)
-	}
-	if term != nil {
-		v.reads = append(v.reads, reads...)
-		v.answerReads(c, term)
-	}
-	if focused != v.focused {
-		v.focused = focused
-		v.blinkStart = c.Now()
-		if !focused {
-			// Input methods drop their composition with the focus.
-			v.preedit, v.pending = "", nil
-			v.linkMods, v.linkPressed = 0, false
-			v.linkTap = nil
-			if v.mousePress != nil {
-				v.mousePress = nil
-				v.selecting, v.ticking = false, false
-			}
-		}
-	}
-	// The cursor blinks, every 600 ms, while the terminal has the focus.
-	if (v.focused || t.opts.ActiveCursor) && v.cursor.Blinking && v.cursor.Visible {
-		since := c.Now().Sub(v.blinkStart)
-		c.After(blinkPeriod - since%blinkPeriod)
-	}
-	if v.ticking {
-		c.After(40 * time.Millisecond)
-	}
-}
-
 const blinkPeriod = 600 * time.Millisecond
 
 // answerReads answers the program's reads of the clipboard as the frame
@@ -432,17 +854,17 @@ const blinkPeriod = 600 * time.Millisecond
 // main thread reads; a read the app is asked about, through
 // Options.OnClipboardRequest or the terminal's own prompt, holds back
 // those after it.
-func (v *view) answerReads(c *ui.Context, term *vt.Terminal) {
-	for len(v.reads) > 0 && v.answerRead(c, term, v.reads[0]) {
-		if v.clipPrompt == v.reads[0] {
-			v.clipPrompt, v.clipOpen = nil, false
+func (v *view) answerReads(term *vt.Terminal) {
+	for len(v.reads) > 0 && v.answerRead(term, v.reads[0]) {
+		if v.prompting.Peek() == v.reads[0] {
+			v.prompting.Set(nil)
 		}
 		v.reads = slices.Delete(v.reads, 0, 1)
 	}
 }
 
 // answerRead answers r if it can this frame, and reports whether it did.
-func (v *view) answerRead(c *ui.Context, term *vt.Terminal, r *clipboardRequest) bool {
+func (v *view) answerRead(term *vt.Terminal, r *clipboardRequest) bool {
 	t := v.t
 	if a := v.readAnswer(r); a != 0 {
 		v.finishRead(term, r, a == 1)
@@ -454,7 +876,7 @@ func (v *view) answerRead(c *ui.Context, term *vt.Terminal, r *clipboardRequest)
 	}
 	if on := t.opts.OnClipboardRequest; on != nil {
 		if !r.asked {
-			r.text, r.asked = v.services.ReadClipboard(), true
+			r.text, r.asked = v.c.Clipboard().Text(), true
 			on(ClipboardRequest{
 				Mimes:   slices.Clone(r.mimes),
 				List:    r.list,
@@ -469,22 +891,49 @@ func (v *view) answerRead(c *ui.Context, term *vt.Terminal, r *clipboardRequest)
 		}
 		return false
 	}
-	// The terminal's own prompt, modal across the frames until it is
-	// answered.
-	if v.clipPrompt != r {
-		r.text = v.services.ReadClipboard()
-		v.clipPrompt, v.clipOpen = r, true
+	// The terminal's own prompt, which asks until it is answered
+	// (finishPrompt).
+	if v.prompting.Peek() != r {
+		r.text = v.c.Clipboard().Text()
+		v.prompting.Set(r)
 	}
-	tx := l10n.In(v.lang)
-	switch ui.AlertDialog(c, &v.clipOpen, tx.ClipboardRead(), v.readMessage(r), tx.ClipboardReadDeny(), tx.ClipboardReadAllow()) {
-	case -1:
-		return false
-	case 0, ui.AlertDismissed:
-		v.finishRead(term, r, false)
-	default:
-		v.finishRead(term, r, true)
+	return false
+}
+
+// prompt shows the terminal's own prompt about a read of the clipboard,
+// while one asks: Escape denies it.
+func (v *view) prompt() {
+	r := v.prompting.Get()
+	if r == nil {
+		return
 	}
-	return true
+	tx := l10n.In(v.c.Locale())
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(o, _ bool) {
+		if !o {
+			v.finishPrompt(r, false)
+		}
+	})
+	ui.AlertDialog(open, tx.ClipboardRead(), v.readMessage(r),
+		ui.AlertButton{Label: tx.ClipboardReadDeny(), OnClick: func() { v.finishPrompt(r, false) }},
+		ui.AlertButton{Label: tx.ClipboardReadAllow(), OnClick: func() { v.finishPrompt(r, true) }})
+}
+
+// finishPrompt answers the read the prompt asks about, as its user did.
+func (v *view) finishPrompt(r *clipboardRequest, allow bool) {
+	if v.prompting.Peek() != r {
+		return
+	}
+	v.t.mu.Lock()
+	if r.answer == 0 {
+		r.answer = 2
+		if allow {
+			r.answer = 1
+		}
+	}
+	v.t.mu.Unlock()
+	v.prompting.Set(nil)
+	v.invalidate()
 }
 
 // readAnswer returns 1 when the app allowed the read, 2 when it denied
@@ -512,7 +961,7 @@ func (v *view) finishRead(term *vt.Terminal, r *clipboardRequest, allow bool) {
 			formats = append(formats, f)
 		}
 	}
-	d := v.services.ReadClipboardData(formats...)
+	d := v.c.Clipboard().Data(formats...)
 	contents := make(map[string][]byte, len(r.mimes)+1)
 	for _, mime := range r.mimes {
 		if b := readFormat(d, mime); len(b) > 0 {
@@ -527,7 +976,7 @@ func (v *view) finishRead(term *vt.Terminal, r *clipboardRequest, allow bool) {
 		}
 	}
 	var available []string
-	for _, f := range v.services.ClipboardFormats() {
+	for _, f := range v.c.Clipboard().Formats() {
 		if m := offerMIME(f); m != "" && !slices.Contains(available, m) {
 			available = append(available, m)
 		}
@@ -604,32 +1053,56 @@ func (v *view) caret() ui.Rect {
 	return ui.Rect{X: x, Y: y, W: cw, H: ch}
 }
 
-// menu is the terminal's context menu.
+// menu is the terminal's context menu: none while a secondary click
+// does something else (Options.RightClick), or goes to a program that
+// takes the mouse.
 func (v *view) menu(m *ui.Menu) {
 	t := v.t
 	t.mu.Lock()
 	text, selected, alt := "", false, false
+	tracking := false
 	if t.term != nil {
-		text, selected = v.selectionText()
+		text, selected = t.selectionTextLocked()
 		alt = t.term.AltScreen()
+		tracking = t.term.MouseTracking() && v.c.Modifiers()&ui.Shift == 0 && !(t.opts.SelectOnDrag && v.c.Modifiers()&ui.Alt == 0)
 	}
 	t.mu.Unlock()
-	tx := l10n.In(v.lang)
-	if v.menuItem(m, tx.Copy(), ActionCopy).Disabled(!selected || text == "").Chosen() {
-		v.services.WriteClipboard(text)
+	if tracking {
+		// The press and its release are the program's.
+		x, y := v.pointer[0], v.pointer[1]
+		v.input(ptrEvent{kind: ui.PointerPress, x: x, y: y, button: 1, mods: v.c.Modifiers()})
+		v.input(ptrEvent{kind: ui.PointerRelease, x: x, y: y, button: 1, mods: v.c.Modifiers()})
+		return
+	}
+	if a := t.opts.RightClick; a != RightClickContextMenu {
+		v.rightClicked(a)
+		return
+	}
+	tx := l10n.In(v.c.Locale())
+	v.menuItem(m, tx.Copy(), ActionCopy).Disabled(!selected || text == "").OnClick(func() {
+		v.c.Clipboard().SetText(text)
 		v.copied(text, CopyUser)
-	}
-	if v.menuItem(m, tx.Paste(), ActionPaste).Chosen() {
-		v.paste()
-	}
-	if v.menuItem(m, tx.SelectAll(), ActionSelectAll).Chosen() {
-		v.selectAll()
-	}
+	})
+	v.menuItem(m, tx.Paste(), ActionPaste).OnClick(func() { v.paste() })
+	v.menuItem(m, tx.SelectAll(), ActionSelectAll).OnClick(v.selectAll)
 	m.Separator()
 	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
 	// alone would change nothing on the screen.
-	if v.menuItem(m, tx.ClearTerminal(), ActionClearScreen).Disabled(alt).Chosen() {
-		v.clearScreen()
+	v.menuItem(m, tx.ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
+}
+
+// rightClicked does what a secondary click does other than the menu.
+func (v *view) rightClicked(a RightClickAction) {
+	switch a {
+	case RightClickCopy:
+		v.copy(true)
+	case RightClickCopyOrPaste:
+		if !v.copy(true) {
+			v.paste()
+		}
+	case RightClickPaste:
+		v.clearSelection()
+		v.paste()
 	}
 }
 
@@ -642,79 +1115,125 @@ func (v *view) menuItem(m *ui.Menu, label string, a Action) *ui.MenuItem {
 	return it
 }
 
-// input handles the input of the view as it comes.
-func (v *view) input(ev ui.InputEvent) bool {
-	v.t.in.mu.Lock()
-	paused := v.t.in.paused
-	v.t.in.mu.Unlock()
-	if paused && (ev.Kind == ui.InputKeyDown || ev.Kind == ui.InputKeyUp || ev.Kind == ui.InputText || ev.Kind == ui.InputCompose || ev.Kind == ui.InputCommand && ev.Text == "paste") {
-		v.pending, v.preedit = nil, ""
-		return true
-	}
+// InsertText sends text typed or committed by an input method
+// (ui.TextClient).
+func (v *view) InsertText(s string, replace bool, from, to int) {
+	v.typed(s)
+	v.invalidate()
+}
 
-	switch ev.Kind {
-	case ui.InputKeyDown:
-		return v.keyDown(ev)
-	case ui.InputKeyUp:
-		return v.keyUp(ev)
-	case ui.InputText:
-		if ev.Mods != 0 {
-			v.modifiedText(ev.Text, ev.Mods)
-		} else {
-			v.typed(ev.Text)
-		}
-		return true
-	case ui.InputCompose:
-		if p := v.pending; p != nil && p.sent {
-			// A dead key's, as ´ of Option-E: refused, so that macOS
-			// gives it up rather than compose the next key with it.
-			return false
-		}
-		v.preedit, v.preeditCaret, v.pending = ev.Text, ev.Caret, nil
-		return true
-	case ui.InputCommand:
-		switch ev.Text {
-		case "copy":
-			v.copy(false)
-		case "paste":
-			v.paste()
-		case "selectAll":
-			v.selectAll()
-		default:
-			return false
-		}
-		return true
-	case ui.InputPointerDown, ui.InputPointerUp, ui.InputPointerMove, ui.InputLongPress:
-		took := v.pointerEvent(ev)
-		if a := v.rightClick; a != RightClickContextMenu {
-			// Outside pointerEvent's lock, which copying and pasting take.
-			v.rightClick = RightClickContextMenu
-			switch a {
-			case RightClickCopy:
-				v.copy(true)
-			case RightClickCopyOrPaste:
-				if !v.copy(true) {
-					v.paste()
-				}
-			case RightClickPaste:
-				v.clearSelection()
-				v.paste()
-			}
-		}
-		return took
-	case ui.InputScroll:
-		if v.linkTap != nil {
-			v.linkTap.cancelled = true
-		}
-		return v.scroll(ev)
+// Compose shows what an input method composes over the cursor.
+func (v *view) Compose(s string, caret int, replace bool, from, to int) {
+	if p := v.pending; p != nil && p.sent {
+		// A dead key's, as ´ of Option-E, after a key sent as Alt.
+		return
 	}
-	return false
+	v.preedit, v.preeditCaret, v.pending = s, caret, nil
+	v.invalidate()
+}
+
+// RefusesComposition refuses a dead key's composition, as ´ of Option-E,
+// after a key sent as Alt, so that macOS gives it up rather than compose
+// the next key with it (ui.TextClient).
+func (v *view) RefusesComposition() bool {
+	p := v.pending
+	return p != nil && p.sent
+}
+
+// EndComposition drops what an input method composes.
+func (v *view) EndComposition() {
+	v.preedit = ""
+	v.invalidate()
+}
+
+// TextInputState tells input methods where the cursor is: they compose
+// there.
+func (v *view) TextInputState() ui.TextInputState {
+	r := v.caret()
+	b := v.root.Bounds()
+	r.X += b.X
+	r.Y += b.Y
+	return ui.TextInputState{Caret: r}
+}
+
+// PointerCursor is the pointer's shape over the view at (x, y): the hand
+// over a link Command is held over, the bar's over the scroll bar, else
+// the program's (pointerShape).
+func (v *view) PointerCursor(x, y float32) style.CursorShape {
+	v.pointer = [2]float32{x, y}
+	t := v.t
+	mods := v.c.Modifiers()
+	t.mu.Lock()
+	if t.term == nil || v.cellW == 0 {
+		t.mu.Unlock()
+		return 0
+	}
+	link, path, hover := v.linkUnder(mods, x, y)
+	v.pointerAt = v.pointerShape(t.term, mods)
+	over := v.overScrollbar(x, y)
+	t.mu.Unlock()
+	if hover != v.hover || over != v.barHover {
+		v.hover, v.hoverLink, v.hoverPath, v.barHover = hover, link, path, over
+		v.invalidate()
+	}
+	switch {
+	case hover.on():
+		return style.CursorPointer
+	case over || v.barHeld:
+		return style.CursorDefault
+	}
+	return v.pointerAt
+}
+
+// Command does what the Edit menu's copy, paste and select all ask
+// (ui.TextClient).
+func (v *view) Command(name string, run bool) bool {
+	switch name {
+	case "copy", "paste", "selectAll":
+	default:
+		return false
+	}
+	if !run {
+		return true
+	}
+	switch name {
+	case "copy":
+		v.copy(false)
+	case "paste":
+		v.paste()
+	case "selectAll":
+		v.selectAll()
+	}
+	return true
+}
+
+// input handles the pointer over the view.
+func (v *view) input(ev ptrEvent) {
+	v.pointerEvent(ev)
+	if link := v.opening; link != "" {
+		v.opening = ""
+		if open := v.t.opts.OpenLink; (open == nil || !open(link)) && !v.openingPath {
+			v.c.OpenURL(link)
+		}
+	}
+	if text := v.copying; text != "" {
+		// Outside pointerEvent's lock, which the clipboard may hold up
+		// while another program has it.
+		v.copying = ""
+		v.c.Clipboard().SetText(text)
+		v.copied(text, CopySelect)
+	}
+	v.invalidate()
 }
 
 // goos is the system whose keys keyDown reads; tests read macOS's.
 var goos = runtime.GOOS
 
-func (v *view) keyDown(ev ui.InputEvent) bool {
+// keyDown sends a key to the program, or does what it is bound to. A key
+// that types text waits for its text, which the input method sends; it
+// reports that it did not take the key, so that the system types it.
+func (v *view) keyDown(ev ui.KeyEvent) bool {
+	defer v.invalidate()
 	if ev.Key == ui.KeyUnknown {
 		return false // a modifier on its own, or a key of no name
 	}
@@ -734,11 +1253,7 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 			return true
 		}
 	}
-	switch {
-	case runtime.GOOS == "ios" && mods == ui.Ctrl && key == ui.KeyV && t.opts.OnPaste != nil:
-		v.paste()
-		return true
-	case mods&ui.Super != 0:
+	if mods&ui.Super != 0 {
 		return false // the app's shortcuts
 	}
 	k, unshifted := vtKey(key)
@@ -751,7 +1266,7 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 	if typesText(key) && (mods&(ui.Ctrl|ui.Alt) == 0 || mods&ui.Alt != 0 && !altMeta && mods&ui.Ctrl == 0 || altGr) {
 		// The text it types comes next.
 		v.pending = &pendingKey{key: k, unshifted: unshifted, mods: mods, repeat: ev.Repeat}
-		return true
+		return false
 	}
 	v.pending = nil
 	text := ""
@@ -771,8 +1286,11 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 	if ev.Repeat {
 		action = vt.KeyRepeat
 	}
-	t.contextKey(k, mods, text)
 	v.sendKey(vt.KeyEvent{Action: action, Key: k, Mods: vtMods(mods), Text: text, Unshifted: unshifted})
+	v.t.contextKey(k, mods, text)
+	if key == ui.KeyEnter && mods == 0 && !ev.Repeat && t.opts.OnSubmit != nil {
+		t.opts.OnSubmit(v.c)
+	}
 	return true
 }
 
@@ -821,10 +1339,10 @@ func (v *view) scrollBack(a Action) bool {
 	t := v.t
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if v.screen() == nil || v.screen().AltScreen() {
+	if t.term == nil || t.term.AltScreen() {
 		return false
 	}
-	_, rows := v.screen().Size()
+	_, rows := t.term.Size()
 	page := max(rows-1, 1)
 	switch a {
 	case ActionScrollPageUp:
@@ -836,7 +1354,7 @@ func (v *view) scrollBack(a Action) bool {
 	case ActionScrollToBottom:
 		t.term.ScrollToBottom()
 	}
-	v.services.Invalidate()
+	v.invalidate()
 	return true
 }
 
@@ -856,13 +1374,15 @@ func (v *view) clearScreen() bool {
 	t.term.ScrollToBottom()
 	t.mu.Unlock()
 	if on := t.opts.OnClear; on != nil && on(ClearScreen) {
-		v.services.Invalidate()
+		v.invalidate()
 		return true
 	}
 	return t.ClearScreen()
 }
 
-func (v *view) keyUp(ev ui.InputEvent) bool {
+// KeyReleased reports a key let go of to the program, or sends a key
+// that typed no text (ui.TextClient).
+func (v *view) KeyReleased(ev ui.KeyEvent) bool {
 	if ev.Key == ui.KeyUnknown {
 		return false
 	}
@@ -883,7 +1403,6 @@ func (v *view) keyUp(ev ui.InputEvent) bool {
 		v.pending = nil
 		// No text came, as for Control, Alt and a letter on Windows,
 		// where they may type one: the key alone.
-		v.pending = nil
 		action := vt.KeyPress
 		if p.repeat {
 			action = vt.KeyRepeat
@@ -897,27 +1416,17 @@ func (v *view) keyUp(ev ui.InputEvent) bool {
 		}
 		v.sendKey(vt.KeyEvent{Action: action, Key: p.key, Mods: vtMods(p.mods), Text: text, Unshifted: p.unshifted})
 	}
-	handled := v.encodeKey(vt.KeyEvent{Action: vt.KeyRelease, Key: k, Mods: vtMods(ev.Mods), Unshifted: unshifted}, false)
-	if ev.Key == ui.KeyEnter && ev.Mods == 0 && v.t.opts.OnSubmit != nil {
-		v.t.opts.OnSubmit(v.services)
-		return true
-	}
-	return handled
+	return v.encodeKey(vt.KeyEvent{Action: vt.KeyRelease, Key: k, Mods: vtMods(ev.Mods), Unshifted: unshifted}, false)
 }
 
 // typed sends text typed or committed by an input method.
 func (v *view) typed(text string) {
-	if text == "" {
-		v.preedit = ""
-		return
-	}
 	v.preedit = ""
 	p := v.pending
 	v.pending = nil
 	if p != nil && (p.taken || p.sent) {
 		return // the text of a key OnKey took, or sent as Alt
 	}
-	v.t.contextText(text)
 	if p == nil {
 		// Text without a key: of an input method, or every key typing
 		// text on Linux.
@@ -960,7 +1469,7 @@ func (v *view) typed(text string) {
 // as Ghostty does when it sends something.
 func (v *view) sendKey(k vt.KeyEvent) {
 	if v.encodeKey(k, true) {
-		v.blinkStart = time.Now()
+		v.blinkStart = v.now()
 	}
 }
 
@@ -987,8 +1496,8 @@ func (v *view) encodeKey(k vt.KeyEvent, press bool) bool {
 	}
 	t.in.push(append([]byte(nil), b...))
 	if press {
-		v.screen().ScrollToBottom()
-		v.screen().SetSelection(nil)
+		t.term.ScrollToBottom()
+		t.term.SetSelection(nil)
 	}
 	return true
 }
@@ -1017,12 +1526,12 @@ func (v *view) sendText(text string) {
 	t := v.t
 	t.mu.Lock()
 	if t.term != nil {
-		v.screen().ScrollToBottom()
-		v.screen().SetSelection(nil)
+		t.term.ScrollToBottom()
+		t.term.SetSelection(nil)
 	}
 	t.mu.Unlock()
 	t.Send([]byte(text))
-	v.blinkStart = time.Now()
+	v.blinkStart = v.now()
 }
 
 // copy copies the selection, letting go of it with clear, and reports
@@ -1032,7 +1541,7 @@ func (v *view) copy(clear bool) bool {
 	t.mu.Lock()
 	text, ok := "", false
 	if t.term != nil {
-		if text, ok = v.selectionText(); ok && text != "" && clear {
+		if text, ok = t.selectionTextLocked(); ok && text != "" && clear {
 			t.term.SetSelection(nil)
 		}
 	}
@@ -1040,10 +1549,10 @@ func (v *view) copy(clear bool) bool {
 	if !ok || text == "" {
 		return false
 	}
-	v.services.WriteClipboard(text)
+	v.c.Clipboard().SetText(text)
 	v.copied(text, CopyUser)
 	if clear {
-		v.services.Invalidate()
+		v.invalidate()
 	}
 	return true
 }
@@ -1065,14 +1574,14 @@ func (v *view) copied(text string, by CopySource) {
 // read: it reads what was read here.
 func (v *view) paste() bool {
 	t := v.t
-	held := v.services.ClipboardFormats()
+	held := v.c.Clipboard().Formats()
 	if len(held) == 0 {
 		return false
 	}
 	var d transfer.Data
 	switch {
 	case t.opts.OnPaste != nil:
-		d = v.services.ReadClipboardData()
+		d = v.c.Clipboard().Data()
 		if t.opts.OnPaste(d) {
 			return true
 		}
@@ -1083,9 +1592,9 @@ func (v *view) paste() bool {
 				formats = append(formats, f)
 			}
 		}
-		d = v.services.ReadClipboardData(formats...)
+		d = v.c.Clipboard().Data(formats...)
 	default:
-		d = v.services.ReadClipboardData(transfer.Text)
+		d = v.c.Clipboard().Data(transfer.Text)
 	}
 	t.pasteData(d, held)
 	return true
@@ -1099,16 +1608,7 @@ func (v *view) clearSelection() {
 		t.term.SetSelection(nil)
 	}
 	t.mu.Unlock()
-	v.services.Invalidate()
-}
-
-// selectionText is shared by automatic, keyboard and context-menu copying.
-// The caller holds the terminal lock.
-func (v *view) selectionText() (string, bool) {
-	if v.t.opts.CopyRawText {
-		return v.screen().SelectionText()
-	}
-	return v.screen().VisibleSelectionText()
+	v.invalidate()
 }
 
 func (v *view) selectAll() {
@@ -1119,7 +1619,7 @@ func (v *view) selectAll() {
 		if s, ok := t.term.SelectAll(); ok {
 			t.term.SetSelection(&s)
 			if t.opts.CopyOnSelect == CopyOnSelectClipboard {
-				text, _ = v.selectionText()
+				text, _ = t.selectionTextLocked()
 			}
 		}
 	}
@@ -1127,12 +1627,14 @@ func (v *view) selectAll() {
 	if text != "" {
 		// Outside the lock, which the clipboard may hold up while
 		// another program has it.
-		v.services.WriteClipboard(text)
+		v.c.Clipboard().SetText(text)
 		v.copied(text, CopySelect)
 	}
-	v.services.Invalidate()
+	v.invalidate()
 }
 
+// cellAt returns the cell under a point of the element, in DIPs, within
+// the grid.
 func (v *view) cellAt(x, y float32) (col, row int) {
 	if v.cellW == 0 {
 		return 0, 0
@@ -1144,99 +1646,70 @@ func (v *view) cellAt(x, y float32) (col, row int) {
 
 // pointerEvent reports the pointer to the program that takes the mouse, or
 // selects.
-func (v *view) pointerEvent(ev ui.InputEvent) bool {
+func (v *view) pointerEvent(ev ptrEvent) bool {
 	t := v.t
+	v.pointer = [2]float32{ev.x, ev.y}
 	t.mu.Lock()
-	v.pointer = [2]float32{ev.X, ev.Y}
-	var copied string
-	var opened linkMatch
-	defer func() {
-		t.selectionDragging = v.selecting
-		if v.cellW > 0 && v.scale > 0 {
-			t.selectionAnchor = ui.Rect{X: v.pointer[0], Y: v.pointer[1], W: 1, H: float32(v.cellH) / v.scale}
-		}
-
-		t.mu.Unlock()
-		if opened.URL != "" || opened.Path != "" {
-			link := opened.URL
-			if link == "" {
-				link = opened.raw
-			}
-			if open := t.opts.OpenLink; (open == nil || !open(link)) && opened.URL != "" {
-				v.services.OpenURL(opened.URL)
-			}
-		}
-		if copied != "" {
-			v.services.WriteClipboard(copied)
-			v.copied(copied, CopySelect)
-		}
-	}()
-	if v.screen() == nil || v.cellW == 0 {
+	defer t.mu.Unlock()
+	if t.term == nil || v.cellW == 0 {
 		return false
 	}
-	if ev.Kind == ui.InputPointerUp && ev.Canceled {
-		// The system or a touch gesture took the press: end it without
-		// committing it (upstream's Canceled).
-		if v.reporting {
-			v.report(ev)
-		}
-		v.selecting, v.ticking, v.linkPressed, v.barHeld = false, false, false, false
-		v.touchSelecting = false
-		v.linkTap = nil
-		v.mousePress = nil
-		if v.gesture != nil {
-			v.gesture.Reset(v.screen())
-		}
-		return true
-	}
-	if v.linkPressed {
-		if ev.Kind == ui.InputPointerUp && ev.Button == 0 {
-			v.linkPressed = false
-		}
-		return true
-	}
-	if !v.selecting && !v.reporting && v.linkTap == nil && v.mousePress == nil && v.scrollbarEvent(ev) {
+	if ev.kind == ui.PointerCancel {
+		// The system took the press: what it did ends.
+		v.selecting, v.extending, v.ticking, v.barHeld, v.linkPress = false, false, false, false, false
+		v.reporting, v.touchSelecting, v.mousePress, v.linkTap = false, false, nil, nil
+		t.selectionDragging = false
 		return true
 	}
 	if tap := v.linkTap; tap != nil {
-		switch ev.Kind {
-		case ui.InputLongPress:
-			v.linkTap = nil // Continue into ordinary word selection.
-		case ui.InputPointerMove:
-			tap.cancelled = tap.cancelled || tap.moved(ev.X, ev.Y)
+		switch ev.kind {
+		case ui.PointerMove:
+			if tap.moved(ev.x, ev.y) {
+				tap.cancelled = true
+			}
 			return true
-		case ui.InputPointerUp:
+		case ui.PointerRelease:
 			v.linkTap = nil
-			if ev.Button == 0 && !tap.cancelled && !tap.moved(ev.X, ev.Y) && v.linkAt(ev.X, ev.Y).linkTarget == tap.link.linkTarget {
-				opened = tap.link
+			if ev.button == 0 && !tap.cancelled && !tap.moved(ev.x, ev.y) {
+				if l, p, _ := v.linkAt(v.cellAt(ev.x, ev.y)); l != "" && l == tap.link {
+					v.opening, v.openingPath = l, p
+				}
 			}
 			return true
 		}
 	}
-	if t.opts.SelectOnDrag && ev.Mods&ui.Alt == 0 && ev.Button == 1 && (ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputPointerUp) {
+	if v.linkPress {
+		// The press opened a link: its moves and its release are no one
+		// else's.
+		v.linkPress = ev.kind != ui.PointerRelease && ev.kind != ui.PointerCancel
+		return true
+	}
+	if v.scrollbarEvent(ev) {
+		return true
+	}
+	if t.opts.SelectOnDrag && ev.mods&ui.Alt == 0 && ev.button == 1 && (ev.kind == ui.PointerPress || ev.kind == ui.PointerRelease) {
 		return false // Keep the terminal context menu available for local selection.
 	}
-	if ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Mods&ui.Cmd != 0 {
-		if link := v.linkAt(ev.X, ev.Y); link.valid() {
-			opened, v.linkPressed = link, true
+	// Command over a link: a hand, and a click opens it, before a
+	// program that takes the mouse sees it.
+	link, path, hover := v.linkUnder(ev.mods, ev.x, ev.y)
+	if hover != v.hover {
+		v.hover, v.hoverLink, v.hoverPath = hover, link, path
+		v.invalidate()
+	}
+	if link != "" && ev.kind == ui.PointerPress && ev.button == 0 {
+		v.opening, v.openingPath, v.linkPress = link, path, true
+		return true
+	}
+	if t.opts.OpenLinksOnTap && ev.kind == ui.PointerPress && ev.button == 0 && ev.mods == 0 {
+		if l, p, _ := v.linkAt(v.cellAt(ev.x, ev.y)); l != "" {
+			v.linkTap = &linkTap{link: l, path: p, x: ev.x, y: ev.y}
 			return true
 		}
 	}
-	if t.opts.OpenLinksOnTap && ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Mods == 0 {
-		if link := v.linkAt(ev.X, ev.Y); link.valid() {
-			v.linkTap = &linkTap{link: link, x: ev.X, y: ev.Y}
-			return true
-		}
-	}
-	longPress := ev.Kind == ui.InputLongPress
-	if longPress {
-		v.touchSelecting = true
-	}
-	tracking := !v.touchSelecting && v.screen().MouseTracking() && ev.Mods&ui.Shift == 0
-	// Preserve application-owned history unless the caller explicitly prefers
-	// local selection in full-screen programs, such as editors.
-	localDrag := t.opts.SelectOnDrag && (!v.screen().AltScreen() || t.opts.SelectOnDragInAltScreen)
-	preferDrag := localDrag && ev.Mods&ui.Alt == 0 && ev.Kind == ui.InputPointerDown && ev.Button == 0
+	tracking := !v.touchSelecting && t.term.MouseTracking() && ev.mods&ui.Shift == 0
+	localDrag := t.opts.SelectOnDrag && (!t.term.AltScreen() || t.opts.SelectOnDragInAltScreen)
+	preferDrag := localDrag && ev.mods&ui.Alt == 0 && ev.kind == ui.PointerPress && ev.button == 0
 	if tracking && !v.selecting && !preferDrag || v.reporting {
 		return v.report(ev)
 	}
@@ -1247,107 +1720,217 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 		}
 		v.gesture = g
 	}
-	col, row := v.cellAt(ev.X, ev.Y)
-	px, py := float64(ev.X*v.scale), float64(ev.Y*v.scale)
-	switch ev.Kind {
-	case ui.InputPointerDown, ui.InputLongPress:
-		if ev.Kind == ui.InputPointerDown && ev.Button == 1 && t.opts.RightClick != RightClickContextMenu {
-			// input does it once the lock is released.
-			v.rightClick = t.opts.RightClick
-			return true
-		}
-		if ev.Button != 0 {
+	col, row := v.cellAt(ev.x, ev.y)
+	px, py := float64(ev.x*v.scale), float64(ev.y*v.scale)
+	switch ev.kind {
+	case ui.PointerPress:
+		if ev.button != 0 {
 			return false // the context menu
 		}
-		if ev.Mods&ui.Alt != 0 && v.clickToMove(col, row) {
+		if ev.mods&ui.Alt != 0 && v.clickToMove(col, row) {
 			return true
 		}
-		ref, ok := v.screen().CellAt(col, row)
+		ref, ok := t.term.CellAt(col, row)
 		if !ok {
 			return false
 		}
 		v.selecting = true
+		t.selectionDragging = true
 		v.mousePress = nil
-		v.extending = ev.Mods&ui.Shift != 0 && v.screen().ExtendSelection(ref)
+		v.extending = ev.mods&ui.Shift != 0 && t.term.ExtendSelection(ref)
 		if v.extending {
-			v.gesture.Reset(v.screen())
+			v.gesture.Reset(t.term)
 			return true
 		}
 		if tracking && preferDrag {
 			press := ev
 			v.mousePress = &press
 		}
-		press := v.gesture.Press
-		if longPress {
-			press = v.gesture.Word
-		}
-		if s, ok := press(v.screen(), ref, px, py, uint64(time.Now().UnixNano())); ok {
-			v.screen().SetSelection(&s)
-			v.mousePress = nil // Double/triple clicks select words/lines.
+		if s, ok := v.gesture.Press(t.term, ref, px, py, uint64(v.now().UnixNano())); ok {
+			t.term.SetSelection(&s)
+			v.mousePress = nil
 		} else {
-			v.screen().SetSelection(nil)
+			t.term.SetSelection(nil)
 		}
 		return true
-	case ui.InputPointerMove:
+	case ui.PointerMove:
 		if !v.selecting {
 			return false
 		}
-		ref, ok := v.screen().CellAt(col, row)
+		ref, ok := t.term.CellAt(col, row)
 		if !ok {
 			return true
 		}
 		if v.extending {
-			v.screen().ExtendSelection(ref)
+			t.term.ExtendSelection(ref)
 			v.ticking = v.selectionScrollDirection() != 0
 			return true
 		}
-		px, py = v.selectionPosition(ev.X, ev.Y)
-		if s, ok := v.gesture.Drag(v.screen(), ref, px, py, v.geometry(), ev.Mods&ui.Alt != 0); ok {
-			v.screen().SetSelection(&s)
-		}
-		if v.gesture.Dragged(v.screen()) {
+		dragX, dragY := v.selectionPosition(ev.x, ev.y)
+		if s, ok := v.gesture.Drag(t.term, ref, dragX, dragY, v.geometry(), ev.mods&ui.Alt != 0); ok {
+			t.term.SetSelection(&s)
 			v.mousePress = nil
 		}
-		v.ticking = v.gesture.Autoscroll(v.screen()) != 0
+		v.ticking = v.gesture.Autoscroll(t.term) != 0
 		return true
-	case ui.InputPointerUp:
-		if !v.selecting || ev.Button != 0 {
+	case ui.PointerRelease:
+		if !v.selecting || ev.button != 0 {
 			return false
 		}
-		v.selecting, v.ticking = false, false
-		v.touchSelecting = false
-		ref, ok := v.screen().CellAt(col, row)
+		v.selecting, v.ticking, v.touchSelecting = false, false, false
+		t.selectionDragging = false
+		press := v.mousePress
+		v.mousePress = nil
+		ref, ok := t.term.CellAt(col, row)
+		if press != nil && ok && (ev.x != press.x || ev.y != press.y) {
+			if s, dragged := v.gesture.Drag(t.term, ref, px, py, v.geometry(), ev.mods&ui.Alt != 0); dragged {
+				t.term.SetSelection(&s)
+				press = nil
+			}
+		}
 		if v.extending {
 			v.extending = false
 		} else if ok {
-			// A quick drag can reach its final cell in the release event
-			// before a motion event was delivered. Don't turn it into a
-			// program click or lose the final selected column.
-			if v.mousePress != nil {
-				if s, ok := v.gesture.Drag(v.screen(), ref, px, py, v.geometry(), false); ok {
-					v.screen().SetSelection(&s)
-				}
-				if v.gesture.Dragged(v.screen()) {
-					v.mousePress = nil
-				}
-			}
-			v.gesture.Release(v.screen(), &ref)
+			v.gesture.Release(t.term, &ref)
 		} else {
-			v.gesture.Release(v.screen(), nil)
+			v.gesture.Release(t.term, nil)
 		}
-		if press := v.mousePress; press != nil {
-			v.mousePress = nil
+		if press != nil {
+			t.term.SetSelection(nil)
+			t.selectionAnchor = ui.Rect{}
 			v.report(*press)
-			return v.report(ev)
+			v.report(ev)
+			return true
 		}
-		// Copy only a completed, nonempty mouse selection. A plain click
-		// or an empty selection leaves the user's clipboard intact.
+		if _, selected := t.term.SelectionText(); selected && v.scale > 0 {
+			t.selectionAnchor = ui.Rect{X: ev.x, Y: ev.y, H: float32(v.cellH) / v.scale}
+		} else {
+			t.selectionAnchor = ui.Rect{}
+		}
 		if t.opts.CopyOnSelect == CopyOnSelectClipboard {
-			copied, _ = v.selectionText()
+			if text, ok := t.selectionTextLocked(); ok {
+				v.copying = text
+			}
 		}
 		return true
 	}
 	return false
+}
+
+type linkTap struct {
+	link      string
+	path      bool
+	x, y      float32
+	cancelled bool
+}
+
+func (l *linkTap) moved(x, y float32) bool {
+	return math.Hypot(float64(x-l.x), float64(y-l.y)) > 8
+}
+
+func (v *view) longPressAt(x, y float32) {
+	t := v.t
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil || v.cellW == 0 {
+		return
+	}
+	if v.gesture == nil {
+		g, err := vt.NewGesture(uint64(500*time.Millisecond), 5*float64(v.scale))
+		if err != nil {
+			return
+		}
+		v.gesture = g
+	}
+	col, row := v.cellAt(x, y)
+	ref, ok := t.term.CellAt(col, row)
+	if !ok {
+		return
+	}
+	v.touchSelecting = true
+	v.selecting = true
+	t.selectionDragging = true
+	v.linkTap = nil
+	px, py := float64(x*v.scale), float64(y*v.scale)
+	if s, ok := v.gesture.Word(t.term, ref, px, py, uint64(v.now().UnixNano())); ok {
+		t.term.SetSelection(&s)
+	}
+	v.invalidate()
+}
+
+func (v *view) screen() *vt.Terminal { return v.t.term }
+
+// linkSpan is the cells of a link in the viewport: from column x0 of row
+// up to column x1 of row last, over the rows between in full, as a link
+// soft-wraps from one row onto the next; the zero span is no link.
+type linkSpan struct{ row, x0, x1, last int }
+
+func (s linkSpan) on() bool { return s.last > s.row || s.x1 > s.x0 }
+
+// cells returns the columns of the span on row r, a up to b.
+func (s linkSpan) cells(r, cols int) (a, b int) {
+	a, b = 0, cols
+	if r == s.row {
+		a = s.x0
+	}
+	if r == s.last {
+		b = s.x1
+	}
+	return a, b
+}
+
+// spanOf is the span of the cells a up to b, counted across the viewport
+// row after row.
+func (v *view) spanOf(a, b int) linkSpan {
+	return linkSpan{row: a / v.cols, x0: a % v.cols, x1: (b-1)%v.cols + 1, last: (b - 1) / v.cols}
+}
+
+// wraps reports whether row r of the viewport soft-wraps into the next;
+// t.mu is held.
+func (v *view) wraps(r int) bool {
+	if r < 0 || r >= v.rows-1 {
+		return false
+	}
+	_, wrap := v.t.term.Row(r)
+	return wrap
+}
+
+// HoveredLink returns the link Command (Control elsewhere) is held over
+// in the view, which a click opens and which shows underlined, as
+// Options.OpenLink takes it; whether it is a file path; and the rectangle
+// of its cells in DIPs, relative to the view: around the rows it wraps
+// over, for one that does. It returns "" over no link,
+// or while no view shows the terminal. An app shows a preview of a link
+// with it, over the view: read it in the view function, after View.
+func (t *Terminal) HoveredLink() (link string, path bool, at ui.Rect) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	v := t.v
+	if v == nil || !v.hover.on() || v.scale == 0 {
+		return "", false, ui.Rect{}
+	}
+	cw, ch := float32(v.cellW)/v.scale, float32(v.cellH)/v.scale
+	h := v.hover
+	x0, x1 := h.x0, h.x1
+	if h.last > h.row {
+		x0, x1 = 0, v.cols // around the rows it wraps over
+	}
+	return v.hoverLink, v.hoverPath, ui.Rect{
+		X: float32(v.ox)/v.scale + float32(x0)*cw,
+		Y: float32(v.oy)/v.scale + float32(h.row)*ch,
+		W: float32(x1-x0) * cw,
+		H: float32(h.last-h.row+1) * ch,
+	}
+}
+
+// linkUnder is the link a click with mods at (x, y) opens, whether it is
+// a file path, and its cells: none without Command, or while the primary
+// button selects or the program has a press; t.mu is held.
+func (v *view) linkUnder(mods ui.Modifiers, x, y float32) (link string, path bool, at linkSpan) {
+	if mods&ui.Cmd == 0 || v.selecting || v.reporting || v.cellW == 0 || v.overScrollbar(x, y) {
+		return "", false, linkSpan{}
+	}
+	return v.linkAt(v.cellAt(x, y))
 }
 
 // scrollbarStrip is how wide the strip at the right edge is over which the
@@ -1377,27 +1960,27 @@ func (v *view) overScrollbar(x, y float32) bool {
 // event: a press on the thumb holds it where it is pressed, and one on the
 // rest of the strip by its middle, which comes to the pointer; the moves
 // until the release scroll the scrollback along. t.mu is held.
-func (v *view) scrollbarEvent(ev ui.InputEvent) bool {
-	if over := v.overScrollbar(ev.X, ev.Y); over != v.overBar {
+func (v *view) scrollbarEvent(ev ptrEvent) bool {
+	if over := v.overScrollbar(ev.x, ev.y); over != v.overBar {
 		v.overBar = over
-		v.services.Invalidate() // the pointer's shape
+		v.invalidate() // the pointer's shape
 	}
 	switch {
-	case v.barHeld && ev.Kind == ui.InputPointerUp && ev.Button == 0:
+	case v.barHeld && ev.kind == ui.PointerRelease && ev.button == 0:
 		v.barHeld = false
-		v.services.Invalidate()
+		v.invalidate()
 	case v.barHeld:
-		v.dragScrollbar(ev.Y)
-	case v.overBar && ev.Kind == ui.InputPointerDown && ev.Button == 0:
+		v.dragScrollbar(ev.y)
+	case v.overBar && ev.kind == ui.PointerPress && ev.button == 0:
 		b := bar(v.t.term.Scrollbar(), ui.Rect{H: v.size[1]})
 		b.Style = v.barStyle
 		y, h := b.Thumb()
 		v.barGrab = h / 2
-		if ev.Y >= y && ev.Y < y+h {
-			v.barGrab = ev.Y - y
+		if ev.y >= y && ev.y < y+h {
+			v.barGrab = ev.y - y
 		}
 		v.barHeld = true
-		v.dragScrollbar(ev.Y)
+		v.dragScrollbar(ev.y)
 	default:
 		return false
 	}
@@ -1417,8 +2000,75 @@ func (v *view) dragScrollbar(y float32) {
 	to := int(math.Round(float64(b.OffsetAt(y - v.barGrab))))
 	if d := to - int(sb.Offset); d != 0 {
 		term.ScrollBy(d)
-		v.services.Invalidate()
+		v.invalidate()
 	}
+}
+
+// linkAt is the link at the cell: a hyperlink (OSC 8), a URL printed as
+// text, or with Options.OpenLink a file path, or ""; one that soft-wraps
+// onto the next rows, as a long URL does, is the link as a whole. t.mu is
+// held.
+func (v *view) linkAt(col, row int) (link string, path bool, at linkSpan) {
+	t := v.t
+	if v.cols == 0 {
+		return "", false, linkSpan{}
+	}
+	if url := v.hyperlinkAt(col, row); url != "" {
+		// The hyperlink's cells are those around the cell with its URL,
+		// counted across the rows it wraps over.
+		// A row's edge is crossed only where it wraps.
+		at := func(i int) bool { return v.hyperlinkAt(i%v.cols, i/v.cols) == url }
+		a, b := row*v.cols+col, row*v.cols+col+1
+		for a > 0 && (a%v.cols != 0 || v.wraps(a/v.cols-1)) && at(a-1) {
+			a--
+		}
+		for b < v.rows*v.cols && (b%v.cols != 0 || v.wraps(b/v.cols-1)) && at(b) {
+			b++
+		}
+		return url, false, v.spanOf(a, b)
+	}
+	if t.opts.OpenLink != nil {
+		if m := v.hardWrappedFileAt(col, row); m.valid() {
+			return m.raw, true, linkSpan{row: m.row, x0: m.cellA, x1: m.cellB, last: m.row}
+		}
+	}
+	// The text of the rows the cell's row wraps with, each rune at its
+	// cell counted across the viewport.
+	top, bottom := row, row
+	for top > 0 && v.wraps(top-1) {
+		top--
+	}
+	for v.wraps(bottom) {
+		bottom++
+	}
+	var text []rune
+	var cols []int
+	for r := top; r <= bottom; r++ {
+		rt, rc := t.term.RowText(r)
+		text = append(text, rt...)
+		for _, c := range rc {
+			cols = append(cols, r*v.cols+c)
+		}
+	}
+	i := row*v.cols + col
+	if url, a, b := urlAt(text, cols, i); url != "" {
+		return url, false, v.spanOf(a, b)
+	}
+	if t.opts.OpenLink != nil {
+		if p, a, b := pathAt(text, cols, i); p != "" {
+			return p, true, v.spanOf(a, b)
+		}
+	}
+	return "", false, linkSpan{}
+}
+
+// hyperlinkAt is the URL of the hyperlink (OSC 8) at the cell, or ""; t.mu
+// is held.
+func (v *view) hyperlinkAt(col, row int) string {
+	if ref, ok := v.t.term.CellAt(col, row); ok {
+		return v.t.term.Hyperlink(ref)
+	}
+	return ""
 }
 
 // geometry is the grid in pixels, for selection gestures.
@@ -1426,9 +2076,34 @@ func (v *view) geometry() vt.Geometry {
 	return vt.Geometry{Columns: v.cols, CellWidth: v.cellW, PadLeft: v.ox, Height: v.oy + v.rows*v.cellH}
 }
 
-// Reaching a visible viewport edge should scroll a drag even when the window
-// prevents the pointer from leaving the grid. Only the gesture position is
-// projected outside; hit testing and the selection anchor use the real point.
+// autoscroll scrolls a selection dragged past the top or the bottom; t.mu
+// is held.
+func (v *view) autoscroll() {
+	t := v.t
+	dir := 0
+	if v.extending {
+		dir = v.selectionScrollDirection()
+	} else {
+		dir = v.gesture.Autoscroll(t.term)
+	}
+	if dir == 0 || !v.selecting {
+		v.ticking = false
+		return
+	}
+	t.term.ScrollBy(dir)
+	col, row := v.cellAt(v.pointer[0], v.pointer[1])
+	if v.extending {
+		if ref, ok := t.term.CellAt(col, row); ok {
+			t.term.ExtendSelection(ref)
+		}
+		return
+	}
+	px, py := v.selectionPosition(v.pointer[0], v.pointer[1])
+	if s, ok := v.gesture.Tick(t.term, col, row, px, py, v.geometry(), false); ok {
+		t.term.SetSelection(&s)
+	}
+}
+
 func (v *view) selectionPosition(x, y float32) (float64, float64) {
 	px, py := float64(x*v.scale), float64(y*v.scale)
 	top := max(v.oy, 0)
@@ -1443,31 +2118,14 @@ func (v *view) selectionPosition(x, y float32) (float64, float64) {
 	return px, py
 }
 
-// autoscroll scrolls a selection dragged past the top or the bottom; t.mu
-// is held.
-func (v *view) autoscroll() {
-	dir := 0
-	if v.extending {
-		dir = v.selectionScrollDirection()
-	} else {
-		dir = v.gesture.Autoscroll(v.screen())
+func (t *Terminal) selectionTextLocked() (string, bool) {
+	if t.term == nil {
+		return "", false
 	}
-	if dir == 0 || !v.selecting {
-		v.ticking = false
-		return
+	if t.opts.CopyRawText {
+		return t.term.SelectionText()
 	}
-	v.screen().ScrollBy(dir)
-	col, row := v.cellAt(v.pointer[0], v.pointer[1])
-	if v.extending {
-		if ref, ok := v.screen().CellAt(col, row); ok {
-			v.screen().ExtendSelection(ref)
-		}
-		return
-	}
-	px, py := v.selectionPosition(v.pointer[0], v.pointer[1])
-	if s, ok := v.gesture.Tick(v.screen(), col, row, px, py, v.geometry(), false); ok {
-		v.screen().SetSelection(&s)
-	}
+	return t.term.VisibleSelectionText()
 }
 
 // selectionScrollDirection follows a Shift-click drag past either edge.
@@ -1483,7 +2141,7 @@ func (v *view) selectionScrollDirection() int {
 }
 
 // report reports the pointer to the program; t.mu is held.
-func (v *view) report(ev ui.InputEvent) bool {
+func (v *view) report(ev ptrEvent) bool {
 	t := v.t
 	if v.mouse == nil {
 		m, err := vt.NewMouseEncoder()
@@ -1495,26 +2153,26 @@ func (v *view) report(ev ui.InputEvent) bool {
 	button := []int{vt.ButtonLeft, vt.ButtonRight, vt.ButtonMiddle}
 	var action vt.MouseAction
 	b := vt.ButtonNone
-	switch ev.Kind {
-	case ui.InputPointerDown:
+	switch ev.kind {
+	case ui.PointerPress:
 		action = vt.MousePress
 		v.reporting = true
-	case ui.InputPointerUp:
+	case ui.PointerRelease:
 		action = vt.MouseRelease
 		v.reporting = false
 	default:
 		action = vt.MouseMotion
 	}
-	if ev.Button >= 0 && ev.Button < len(button) {
-		b = button[ev.Button]
+	if ev.button >= 0 && ev.button < len(button) {
+		b = button[ev.button]
 	}
 	pressed := v.reporting
 	v.mouse.Sync(t.term, v.ox*2+v.cols*v.cellW, v.oy*2+v.rows*v.cellH, v.cellW, v.cellH, v.ox, v.oy, pressed)
-	out := v.mouse.Encode(action, b, vtMods(ev.Mods), ev.X*v.scale, ev.Y*v.scale)
+	out := v.mouse.Encode(action, b, vtMods(ev.mods), ev.x*v.scale, ev.y*v.scale)
 	if len(out) > 0 {
 		t.in.push(append([]byte(nil), out...))
 	}
-	return ev.Kind != ui.InputPointerMove || len(out) > 0
+	return ev.kind != ui.PointerMove || len(out) > 0
 }
 
 // wheelRows turns dy DIPs of a mouse wheel's notches (scrolling that is
@@ -1535,7 +2193,8 @@ func wheelRows(dy float32, goos string) float32 {
 }
 
 // scroll scrolls the scrollback, or reports the wheel to the program.
-func (v *view) scroll(ev ui.InputEvent) bool {
+func (v *view) scroll(ev ui.ScrollEvent) bool {
+	defer v.invalidate()
 	t := v.t
 	if v.cellH == 0 {
 		return false
@@ -1622,7 +2281,6 @@ func (v *view) scroll(ev ui.InputEvent) bool {
 			}
 			v.mouse = m
 		}
-		mx, my := ev.X*v.scale, ev.Y*v.scale
 		v.mouse.Sync(t.term, v.ox*2+v.cols*v.cellW, v.oy*2+v.rows*v.cellH, v.cellW, v.cellH, v.ox, v.oy, false)
 		button := vt.WheelDown
 		switch {
@@ -1634,7 +2292,7 @@ func (v *view) scroll(ev ui.InputEvent) bool {
 			button = vt.WheelUp
 		}
 		for range abs(rows) {
-			if out := v.mouse.Encode(vt.MousePress, button, vtMods(ev.Mods), mx, my); len(out) > 0 {
+			if out := v.mouse.Encode(vt.MousePress, button, vtMods(ev.Mods), ev.X*v.scale, ev.Y*v.scale); len(out) > 0 {
 				t.in.push(append([]byte(nil), out...))
 			}
 		}
@@ -1703,34 +2361,4 @@ func shiftedText(k ui.Key, unshifted rune) string {
 		return string(unshifted - 'a' + 'A')
 	}
 	return string(unshifted)
-}
-
-func (v *view) screen() *vt.Terminal { return v.t.term }
-
-// HoveredLink returns the Command-hovered URL or file reference and its cells in
-// view-relative DIPs. Wrapped references report the segment under the pointer.
-func (t *Terminal) HoveredLink() (link string, path bool, at ui.Rect) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	v := t.v
-	if v == nil || !v.hover.valid() || v.linkMods&ui.Cmd == 0 || v.scale == 0 {
-		return
-	}
-	m := v.hover
-	link = m.URL
-	if link == "" {
-		link = m.raw
-		if link == "" {
-			link = m.Path
-		}
-		path = true
-	}
-	// Around the rows a link wraps over, as upstream's; its cells on one row.
-	a, b, last := m.cellA, m.cellB, m.row+max(m.cellB-1, 0)/v.cols
-	if last > m.row {
-		a, b = 0, v.cols
-	}
-	cw, ch := float32(v.cellW)/v.scale, float32(v.cellH)/v.scale
-	at = ui.Rect{X: float32(v.ox)/v.scale + float32(a)*cw, Y: float32(v.oy)/v.scale + float32(m.row)*ch, W: float32(max(b-a, 0)) * cw, H: float32(last-m.row+1) * ch}
-	return
 }

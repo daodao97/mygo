@@ -6,24 +6,26 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/style"
 )
 
 func TestComboboxInlineChoiceAndFocus(t *testing.T) {
 	for _, action := range []string{"first", "arrows", "click"} {
 		t.Run(action, func(t *testing.T) {
-			query, picked, count := "", "", 0
-			tt := NewTester(func(c *Context) {
-				p := ComboboxBase(c, &query)
+			query := NewSignal("")
+			picked, count := "", 0
+			tt := NewTester(func() {
+				p := ComboboxBase(query)
 				p.Input.Label("Search").AutoFocus()
 				p.Inline(func(panel Element) {
-					panel.FillWidth()
+					panel.Style(style.Width(style.Fill))
 					for _, value := range []string{"Alpha", "Beta"} {
-						p.Item(value).Height(30).Children(func() { Text(c, value) })
+						v := value
+						p.Item(v).Style(style.Height(30)).OnClick(func() {
+							picked, count = v, count+1
+						}).Children(func() { Text(v) })
 					}
 				})
-				if value, ok := p.Chosen(); ok {
-					picked, count = value, count+1
-				}
 			}, 300, 200)
 			want := "Alpha"
 			switch action {
@@ -50,26 +52,33 @@ func TestComboboxInlineChoiceAndFocus(t *testing.T) {
 }
 
 func TestComboboxInlineEmptyAndFiltering(t *testing.T) {
-	query, picked := "", ""
-	tt := NewTester(func(c *Context) {
-		p := ComboboxBase(c, &query)
+	query := NewSignal("")
+	picked := ""
+	all := []string{"Alpha", "Beta"}
+	tt := NewTester(func() {
+		p := ComboboxBase(query)
 		p.Input.Label("Search").AutoFocus()
-		p.Inline(func(panel Element) {
-			p.Input.Changed() // apply the query before filtering this frame
-			found := false
-			for _, value := range []string{"Alpha", "Beta"} {
-				if strings.Contains(strings.ToLower(value), strings.ToLower(query)) {
-					found = true
-					p.Item(value).Height(30).Children(func() { Text(c, value) })
+		filtered := func() []string {
+			q := strings.ToLower(query.Get())
+			var out []string
+			for _, value := range all {
+				if strings.Contains(strings.ToLower(value), q) {
+					out = append(out, value)
 				}
 			}
-			if !found {
-				Text(c, "No matches")
-			}
-		})
-		if value, ok := p.Chosen(); ok {
-			picked = value
+			return out
 		}
+		p.Inline(func(panel Element) {
+			For(filtered, func(v string) string { return v }, func(value string) {
+				v := value
+				p.Item(v).Style(style.Height(30)).OnClick(func() {
+					picked = v
+				}).Children(func() { Text(v) })
+			})
+			Show(func() bool { return len(filtered()) == 0 }, func() {
+				Text("No matches")
+			})
+		})
 	}, 300, 200)
 	tt.Type("zz")
 	if !tt.HasText("No matches") {
@@ -88,16 +97,16 @@ func TestComboboxInlineEmptyAndFiltering(t *testing.T) {
 }
 
 func TestComboboxInlineEscapeClosesContainingDialog(t *testing.T) {
-	open, query := true, ""
-	tt := NewTester(func(c *Context) {
-		Modal(c, &open, func() {
-			p := ComboboxBase(c, &query)
+	open := NewSignal(true)
+	query := NewSignal("")
+	tt := NewTester(func() {
+		Dialog(open, func(Element) {
+			p := ComboboxBase(query)
 			p.Input.Label("Search").AutoFocus()
 			p.Inline(func(panel Element) {
-				p.Item("Alpha").Children(func() { Text(c, "Alpha") })
+				p.Item("Alpha").Children(func() { Text("Alpha") })
 			})
-			p.Chosen()
-			Button(c, "Other")
+			Button("Other")
 		})
 	}, 400, 300)
 	tt.Key(0, KeyTab)
@@ -105,68 +114,74 @@ func TestComboboxInlineEscapeClosesContainingDialog(t *testing.T) {
 		t.Fatal("inline options closed when the field lost focus")
 	}
 	tt.Key(0, KeyEscape)
-	if open || tt.HasText("Alpha") {
+	if open.Peek() || tt.HasText("Alpha") {
 		t.Fatal("Escape did not close the containing dialog")
 	}
 }
 
 func TestComboboxInlineFieldLeavesEscapeToDialog(t *testing.T) {
-	open, query := true, ""
-	tt := NewTester(func(c *Context) {
-		Modal(c, &open, func() {
-			p := ComboboxBase(c, &query)
+	open := NewSignal(true)
+	query := NewSignal("")
+	tt := NewTester(func() {
+		Dialog(open, func(Element) {
+			p := ComboboxBase(query)
 			p.Input.Label("Search").AutoFocus()
 			p.Inline(func(panel Element) {
-				p.Item("Alpha").Children(func() { Text(c, "Alpha") })
+				p.Item("Alpha").Children(func() { Text("Alpha") })
 			})
-			p.Chosen()
 		})
 	}, 400, 300)
 	tt.Type("al")
 	if !tt.Focused("Search") {
 		t.Fatal("the field did not take the focus")
 	}
-	// The field takes its input as ComboboxBase returns, before Inline in
-	// this build says the options are inline.
 	tt.Key(0, KeyEscape)
-	if open {
+	if open.Peek() {
 		t.Fatal("Escape in the field did not close the containing dialog")
 	}
 }
 
 func TestComboboxInlineScrollAndAccessibility(t *testing.T) {
-	query := ""
-	tt := NewTester(func(c *Context) {
-		p := ComboboxBase(c, &query)
+	query := NewSignal("")
+	tt := NewTester(func() {
+		p := ComboboxBase(query)
 		p.Input.Label("Search").AutoFocus()
 		p.Inline(func(panel Element) {
-			Scroll(c).Height(120).Children(func() {
-				for i := range 40 {
-					value := fmt.Sprintf("Option %02d", i)
-					p.Item(value).Height(24).Children(func() { Text(c, value) })
-				}
-			})
+			panel.Style(style.Height(120), style.Overflow(style.Scroll))
+			for i := range 40 {
+				value := fmt.Sprintf("Option %02d", i)
+				p.Item(value).Label(value).Style(style.Height(24)).Children(func() { Text(value) })
+			}
 		})
-		p.Chosen()
 	}, 300, 220)
 	tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
-	f, ok := byID(tt.h.access, tt.h.access.Focus)
+	var f platform.AccessNode
+	var ok bool
+	for _, n := range tt.h.access.Nodes {
+		if n.ID == tt.h.access.Focus {
+			f, ok = n, true
+			break
+		}
+	}
 	if !ok || f.Label != "Option 00" || f.PosInSet != 1 || f.SetSize != 40 {
 		t.Fatalf("initial accessible choice %+v", f)
 	}
 	first, _ := tt.Find("Option 00")
 	x, y := first.X+first.W/2, first.Y+first.H/2
-	tt.Move(x, y)
+	tt.MoveTo(Point{x, y})
 	for range 15 {
-		tt.Scroll(x, y, 0, 120)
+		tt.Scroll(Point{x, y}, 0, 120)
 	}
 	last, _ := tt.Find("Option 39")
 	if last.H == 0 || last.Y > first.Y+120 {
 		t.Fatalf("wheel pulled back to highlight: %v", last)
 	}
-	tt.Key(0, KeyDown)
-	next, _ := tt.Find("Option 01")
-	if next.Y < first.Y || next.Y+next.H > first.Y+120 {
-		t.Fatalf("arrow did not reveal next option: %v", next)
+	tt.MoveTo(Point{295, 215})
+	for range 30 {
+		tt.Key(0, KeyUp)
+	}
+	top, _ := tt.Find("Option 05")
+	if top.Y < first.Y || top.Y+top.H > first.Y+120 {
+		t.Fatalf("arrow did not reveal earlier option: %v", top)
 	}
 }

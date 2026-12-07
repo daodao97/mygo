@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,14 +17,14 @@ func TestMobileCursorBlinksWithoutKeyboardFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 320, 240)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 320, 240)
 	v := term.v
 	if v.focused {
 		t.Fatal("mobile cursor acquired keyboard focus")
 	}
-	v.blinkStart = time.Now()
 	on, _, _, block := v.cursorRect(0, 0, 8, 16)
-	v.blinkStart = time.Now().Add(-blinkPeriod - 50*time.Millisecond)
+	tt.Advance(blinkPeriod + 50*time.Millisecond)
+	tt.Frame()
 	off, _, _, _ := v.cursorRect(0, 0, 8, 16)
 	if on.W == 0 || off.W != 0 || !block {
 		t.Fatalf("cursor did not blink without focus: on=%+v off=%+v block=%v", on, off, block)
@@ -37,12 +38,12 @@ func TestRowBackgroundReachesRightEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 301, 100)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 301, 100)
 	for _, scale := range []float32{1, 2} {
 		tt.SetScale(scale)
 		sawRemainder := false
 		for _, width := range []int{301, 304} {
-			tt.SetSize(width, 100)
+			tt.Resize(float32(width), 100)
 			// The first row has background through its last column; the
 			// second has only a short colored run at its start.
 			term.Feed([]byte("\x1b[?25l\x1b[1;1H\x1b[48;2;80;90;100m\x1b[2K\x1b[0m\x1b[2;1H\x1b[2K\x1b[48;2;80;90;100m   \x1b[0m"))
@@ -52,7 +53,7 @@ func TestRowBackgroundReachesRightEdge(t *testing.T) {
 			if right >= v.ox+v.cols*v.cellW {
 				sawRemainder = true
 			}
-			for row, want := range []ui.Color{ui.RGB(80, 90, 100), LightTheme().Background} {
+			for row, want := range []s.Color{s.RGB(80, 90, 100), LightTheme().Background} {
 				got := img.RGBAAt(right, v.oy+row*v.cellH+v.cellH/2)
 				if got.R != want.R || got.G != want.G || got.B != want.B {
 					t.Fatalf("width %d, scale %g, row %d: right edge = %v, want %v", width, scale, row, got, want)
@@ -87,11 +88,11 @@ func TestRemoteGridFitsWithoutReflow(t *testing.T) {
 	// the race against the phone's first frame.
 	phone.Feed(source.Snapshot())
 	want := source.Text()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, phone).Fill() }, 393, 680)
+	tt := newTester(func() { View(phone).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 393, 680)
 	for _, scale := range []float32{1, 1.25, 2, 3} {
 		tt.SetScale(scale)
 		for _, size := range [][2]int{{1440, 960}, {720, 960}, {393, 680}, {393, 280}, {780, 180}, {320, 200}} {
-			tt.SetSize(size[0], size[1])
+			tt.Resize(float32(size[0]), float32(size[1]))
 			tt.Frame()
 			v := phone.v
 			if got := phone.Text(); got != want {
@@ -122,13 +123,13 @@ func TestRemoteGridFitsWithoutReflow(t *testing.T) {
 		}
 	}
 	phone.SetFitToView(false)
-	tt.SetSize(393, 280)
+	tt.Resize(393, 280)
 	tt.Frame()
 	v := phone.v
 	if v.font.size != 13 || v.panY == 0 {
 		t.Fatalf("zoom did not reveal input at normal size: size=%g panY=%d", v.font.size, v.panY)
 	}
-	v.scroll(ui.InputEvent{DX: 200, Precise: true})
+	v.scroll(ui.ScrollEvent{DX: 200, Precise: true})
 	tt.Frame()
 	if v.panX == 0 {
 		t.Fatal("zoomed grid cannot pan horizontally")
@@ -177,7 +178,7 @@ func TestRemoteScreenResizeBeforeOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer phone.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, phone).Fill() }, 393, 680)
+	tt := newTester(func() { View(phone).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 393, 680)
 	for _, size := range [][2]int{{100, 32}, {120, 40}, {60, 20}} {
 		source, err := New(Options{Conn: newPipe(), FixedCols: size[0], FixedRows: size[1]})
 		if err != nil {
@@ -190,7 +191,7 @@ func TestRemoteScreenResizeBeforeOutput(t *testing.T) {
 			cols, rows := phone.Size()
 			return cols == size[0] && rows == size[1] && phone.Text() == want
 		})
-		tt.SetSize(780, 200)
+		tt.Resize(780, 200)
 		tt.Frame()
 		if phone.Text() != want {
 			t.Fatal("orientation reflowed authoritative screen")

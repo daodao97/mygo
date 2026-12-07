@@ -6,10 +6,10 @@ import (
 	"hash/maphash"
 	"math"
 	"slices"
-	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/terminal/internal/vt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -54,7 +54,7 @@ func (l *rowCache) clear() {
 
 type bgSpan struct {
 	x0, x1 int
-	c      ui.Color
+	c      style.Color
 	// cursor tells that the span is one character in inverse video, as
 	// a program draws its own cursor: its background does not extend
 	// into the padding.
@@ -67,14 +67,14 @@ type bgSpan struct {
 type glyphRun struct {
 	glyphs []ui.Glyph
 	cols   []int16 // the column of each glyph
-	c      ui.Color
+	c      style.Color
 	dy     float32
 }
 
 type deco struct {
 	x0, x1 int
 	kind   int // an underline style, decoStrike or decoOverline
-	c      ui.Color
+	c      style.Color
 }
 
 const (
@@ -87,7 +87,7 @@ const (
 type boxCell struct {
 	x int
 	r rune
-	c ui.Color
+	c style.Color
 }
 
 // layout sizes the grid for a box of the element at a scale.
@@ -102,8 +102,6 @@ func (v *view) layout(r ui.Rect, scale float32) {
 	v.ox, v.oy = int(math.Round(float64(px*scale))), int(math.Round(float64(py*scale)))
 	w, h := max(int(math.Round(float64(r.W*scale)))-2*v.ox, 1), max(int(math.Round(float64(r.H*scale)))-2*v.oy, 1)
 	if cols > 0 && rows > 0 && fit {
-		// Whole-pixel cells must fit too; rounding each cell after scaling
-		// the font can otherwise clip the final columns on a Retina screen.
 		cw, ch := max(w/cols, 1), max(h/rows, 1)
 		key := fitFontKey{font: fk, cellW: cw, cellH: ch}
 		if key != v.fitKey {
@@ -198,91 +196,6 @@ func fontAdvance(font ui.Font) float32 {
 
 const asciiPrintable = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
 
-// paint updates the rows that changed and draws the terminal.
-func (v *view) paint(p *ui.Painter, r ui.Rect) {
-	t := v.t
-	var event *RenderEvent
-	defer func() {
-		if event != nil && t.opts.OnRenderEvent != nil {
-			t.opts.OnRenderEvent(*event)
-		}
-	}()
-	v.painted = r
-	v.layout(r, p.Scale())
-	bg := v.theme.Background
-	t.mu.Lock()
-	if t.term == nil {
-		t.mu.Unlock()
-		if !t.opts.Transparent {
-			p.Fill(r, bg, 0)
-		}
-		return
-	}
-	if t.opts.FixedCols > 0 && t.opts.FixedRows > 0 {
-		t.resize(gridSize{t.opts.FixedCols, t.opts.FixedRows, v.cellW, v.cellH})
-	} else {
-		t.viewResize(gridSize{v.cols, v.rows, v.cellW, v.cellH})
-	}
-	if v.ticking && v.gesture != nil {
-		v.autoscroll()
-	}
-	t.rmu.Lock()
-	defer t.rmu.Unlock()
-	// A synchronized update shows when it ends, or after a second.
-	if t.held && time.Since(t.heldSince) > syncOutputTimeout {
-		event = &RenderEvent{Kind: "sync_timeout", Duration: time.Since(t.holdStarted)}
-		t.term.SetMode(vt.ModeSyncOutput, false)
-		t.held = false
-	}
-	held := t.held
-	screen := t.term
-	if !held {
-		t.rs.BeginUpdate(screen)
-	}
-	v.scrollbar = screen.Scrollbar()
-	v.barStyle = ui.ScrollbarStyle{}.Resolve(p.Theme())
-	v.alt = screen.AltScreen()
-	contrast := t.opts.MinimumContrast
-	tc, tr := t.term.Size()
-	v.matches, v.matchBuf = t.viewportMatches(v.matches, v.matchBuf, tc, tr)
-	if !held {
-		v.readImages(t.term)
-	}
-	t.mu.Unlock()
-	rs := t.rs
-	if !held {
-		rs.EndUpdate()
-	}
-	colors := rs.Colors()
-	cols, rows := rs.Size()
-	// No row of the last frame is taken when the colors or the number
-	// of rows changed: every row is made again.
-	prev := v.lines
-	if colors != v.colors || contrast != v.contrast || len(prev) != rows {
-		prev = nil
-	}
-	all := prev == nil || rs.Dirty() == vt.Full
-	oldCursor := v.cursor
-	v.colors, v.contrast, v.cursor = colors, contrast, rs.Cursor()
-	v.caretCell = [2]int{v.cursor.X, v.cursor.Y}
-	if v.cursor.WideTail && v.caretCell[0] > 0 {
-		v.caretCell[0]--
-	}
-	if v.fixedGrid && (v.followCursor || oldCursor.X != v.cursor.X || oldCursor.Y != v.cursor.Y) {
-		oldX, oldY := v.panX, v.panY
-		v.panX = min(max(v.panX, (int(v.cursor.X)+1)*v.cellW-v.viewportW), int(v.cursor.X)*v.cellW)
-		v.panY = min(max(v.panY, (int(v.cursor.Y)+1)*v.cellH-v.viewportH), int(v.cursor.Y)*v.cellH)
-		v.panX = min(max(v.panX, 0), max(v.cols*v.cellW-v.viewportW, 0))
-		v.panY = min(max(v.panY, 0), max(v.rows*v.cellH-v.viewportH, 0))
-		v.ox += oldX - v.panX
-		v.oy += oldY - v.panY
-	}
-	v.followCursor = false
-	v.updateRows(rs, prev, all, cols, rows)
-	rs.Clean()
-	v.draw(p, r)
-}
-
 // updateRows makes the rows of the frame from the render state. A row the
 // render state did not mark as changed keeps its place. A row it marked
 // takes a row of the last frame, prev, made from the same cells, as a
@@ -301,11 +214,13 @@ func (v *view) updateRows(rs *vt.RenderState, prev []rowCache, all bool, cols, r
 	}
 	next = next[:rows]
 	v.taken = append(v.taken[:0], make([]bool, len(prev))...)
+	v.moved = append(v.moved[:0], make([]bool, rows)...)
+	y := 0
 	take := func(line *rowCache, j int) {
 		*line, prev[j] = prev[j], *line
 		v.taken[j] = true
+		v.moved[y] = j != y
 	}
-	y := 0
 	for rs.Rows(); y < rows && rs.NextRow(); y++ {
 		line := &next[y]
 		// A row the render state left as it was keeps its place, unless a
@@ -324,9 +239,12 @@ func (v *view) updateRows(rs *vt.RenderState, prev []rowCache, all bool, cols, r
 		}
 		v.buildRow(line, rs, cells, cols)
 		line.key, line.hash = append(line.key[:0], v.key...), h
+		v.moved[y] = true
+		v.built++
 	}
 	for ; y < rows; y++ {
 		next[y].clear()
+		v.moved[y] = true
 	}
 	v.lines, v.spare = next, v.lines
 }
@@ -419,10 +337,9 @@ func bit(b bool) byte {
 
 // resolved is a cell's style with its colors resolved.
 type resolved struct {
-	fg, bg, ul       ui.Color
-	shapeFg          ui.Color // fg without the minimum contrast (noMinContrast)
+	fg, bg, ul       style.Color
+	shapeFg          style.Color // fg without the minimum contrast (noMinContrast)
 	hasBg, hasUl     bool
-	adaptiveBg       bool
 	variant          int // 1 bold, 2 italic
 	inverse          bool
 	invisible        bool
@@ -432,7 +349,7 @@ type resolved struct {
 
 func (v *view) resolve(s vt.Style) resolved {
 	pal := &v.colors.Palette
-	col := func(c vt.Color, def vt.RGB) (ui.Color, bool) {
+	col := func(c vt.Color, def vt.RGB) (style.Color, bool) {
 		switch c.Kind {
 		case 1:
 			return color(pal[c.Index]), true
@@ -444,11 +361,12 @@ func (v *view) resolve(s vt.Style) resolved {
 	var r resolved
 	r.fg, _ = col(s.FG, v.colors.Foreground)
 	r.bg, r.hasBg = col(s.BG, v.colors.Background)
-	r.adaptiveBg = s.BG.Kind == 2 || s.BG.Kind == 1 && s.BG.Index >= 16
+	if r.hasBg && (s.BG.Kind == 2 || s.BG.Kind == 1 && s.BG.Index >= 16) {
+		r.bg = v.adaptiveBackground(r.bg)
+	}
 	r.ul, r.hasUl = col(s.UnderlineColor, v.colors.Foreground)
 	if s.Inverse {
 		r.fg, r.bg, r.hasBg, r.inverse = r.bg, r.fg, true, true
-		r.adaptiveBg = s.FG.Kind == 2 || s.FG.Kind == 1 && s.FG.Index >= 16
 	}
 	r.shapeFg = r.fg
 	if v.contrast > 1 {
@@ -457,6 +375,7 @@ func (v *view) resolve(s vt.Style) resolved {
 	if s.Faint {
 		r.fg, r.shapeFg = r.fg.Alpha(0.5), r.shapeFg.Alpha(0.5)
 	}
+	r.fg = v.readableForeground(r.fg, r.bg)
 	if s.Bold {
 		r.variant |= 1
 	}
@@ -470,14 +389,14 @@ func (v *view) resolve(s vt.Style) resolved {
 // contrasted returns fg with at least the given contrast ratio with bg, as
 // WCAG reckons it: fg itself when it has it, else fg mixed toward black
 // or white, whichever contrasts more with bg, as little as reaches it.
-func contrasted(fg, bg ui.Color, ratio float32) ui.Color {
+func contrasted(fg, bg style.Color, ratio float32) style.Color {
 	lb := luminance(bg)
 	if contrast(luminance(fg), lb) >= ratio {
 		return fg
 	}
-	to := ui.RGB(0, 0, 0)
+	to := style.RGB(0, 0, 0)
 	if contrast(1, lb) > contrast(0, lb) {
-		to = ui.RGB(255, 255, 255)
+		to = style.RGB(255, 255, 255)
 	}
 	lo, hi := float32(0), float32(1)
 	for range 8 {
@@ -493,7 +412,7 @@ func contrasted(fg, bg ui.Color, ratio float32) ui.Color {
 
 // luminance returns the relative luminance of an sRGB color, from 0 for
 // black to 1 for white.
-func luminance(c ui.Color) float32 {
+func luminance(c style.Color) float32 {
 	return float32(0.2126*linear[c.R] + 0.7152*linear[c.G] + 0.0722*linear[c.B])
 }
 
@@ -550,7 +469,7 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cells []vt.Cell, col
 		text    []rune
 		cols    []int16 // the column of each rune
 		widths  []int8
-		fg      ui.Color
+		fg      style.Color
 		variant int
 	}
 	flush := func() {
@@ -575,17 +494,8 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cells []vt.Cell, col
 				bg = v.colors.Palette[c.Background.R]
 			}
 			st.bg, st.hasBg = color(bg), true
-			st.adaptiveBg = !c.Palette || c.Background.R >= 16
-		}
-		if st.adaptiveBg && !drawn(c.Codepoint) {
-			st.bg = v.adaptiveBackground(st.bg)
-		}
-		// Cell backgrounds can be independent of the style, so adjust only
-		// after resolving both. Preserve the colors of block/line artwork.
-		if !st.invisible && c.Codepoint != 0 && !drawn(c.Codepoint) {
-			st.fg = v.readableForeground(st.fg, st.bg)
-			if st.hasUl {
-				st.ul = v.readableForeground(st.ul, st.bg)
+			if !c.Palette || c.Background.R >= 16 {
+				st.bg = v.adaptiveBackground(st.bg)
 			}
 		}
 		if !st.hasBg || st.bg == def.bg {
@@ -661,14 +571,14 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cells []vt.Cell, col
 	flush()
 }
 
-func (r resolved) ulColor() ui.Color {
+func (r resolved) ulColor() style.Color {
 	if r.hasUl {
 		return r.ul
 	}
 	return r.fg
 }
 
-func (v *view) addDeco(line *rowCache, x0, x1, kind int, c ui.Color) {
+func (v *view) addDeco(line *rowCache, x0, x1, kind int, c style.Color) {
 	if n := len(line.decos); n > 0 {
 		d := &line.decos[n-1]
 		if d.x1 == x0 && d.kind == kind && d.c == c {
@@ -680,7 +590,7 @@ func (v *view) addDeco(line *rowCache, x0, x1, kind int, c ui.Color) {
 }
 
 // shapeRun shapes a run of cells and places its glyphs in their cells.
-func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8, fg ui.Color, variant int) {
+func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8, fg style.Color, variant int) {
 	// Trailing spaces draw nothing.
 	for len(text) > 0 && text[len(text)-1] == ' ' {
 		text, cols, widths = text[:len(text)-1], cols[:len(cols)-1], widths[:len(widths)-1]
@@ -757,7 +667,7 @@ func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8
 
 // nextRun returns an empty run of glyphs to append to the row next, with
 // the slices of the run that was there when the row was made before.
-func (l *rowCache) nextRun(c ui.Color, dy float32) glyphRun {
+func (l *rowCache) nextRun(c style.Color, dy float32) glyphRun {
 	r := glyphRun{c: c, dy: dy}
 	if n := len(l.runs); n < cap(l.runs) {
 		old := l.runs[:n+1][n]
@@ -791,136 +701,123 @@ func (v *view) shape(text []rune, variant int, scale float32) []ui.Glyph {
 // keyText is where the text starts in a key of the cache of shaped text.
 const keyText = 5
 
-// draw draws the rows and the cursor.
-func (v *view) draw(p *ui.Painter, r ui.Rect) {
+// drawRow paints row y of the grid in the view's box r: its
+// backgrounds, the selection, the search's matches, the images and what
+// placeholders show in it, its text, the hovered link's underline and the
+// cursor, when it is in the row.
+func (v *view) drawRow(p *ui.Painter, y int, r ui.Rect) {
+	if y >= len(v.lines) || v.scale == 0 {
+		return
+	}
+	v.painted++
 	s := v.scale
-	cw, ch := float32(v.cellW)/s, float32(v.cellH)/s
-	// The grid starts at a whole pixel of the display.
-	ox := (float32(math.Round(float64(r.X*s))) + float32(v.ox)) / s
-	oy := (float32(math.Round(float64(r.Y*s))) + float32(v.oy)) / s
-	base := float32(v.baseline) / s
-	// A transparent terminal still draws a background a program set (OSC
-	// 11), as Ghostty shows it.
-	if !v.t.opts.Transparent || v.colors.Background != rgb(v.theme.Background) {
-		p.Fill(r, color(v.colors.Background), 0)
-	}
-	if v.t.opts.PaddingColor != PaddingBackground {
-		v.extendPadding(p, r, ox, oy, cw, ch)
-	}
+	ox, oy, cw, ch, base := v.grid(r)
+	line := &v.lines[y]
+	ry := oy + float32(y)*ch
+	band := ui.Rect{X: r.X, Y: ry, W: r.W, H: ch}
 	selection := v.theme.Selection
 	if selection.A == 0 {
 		selection = color(v.colors.Foreground).Alpha(0.3)
 	}
-	v.drawImages(p, belowBackground, ox, oy)
-	for y := range v.lines {
-		line := &v.lines[y]
-		ry := oy + float32(y)*ch
-		for _, b := range line.bgs {
-			x, end := ox+float32(b.x0)*cw, ox+float32(b.x1)*cw
-			if b.x1 == v.cols && !b.cursor && (line.filled || v.t.opts.PaddingColor == PaddingExtendAlways) {
-				// Columns are whole cells; carry the final cell's background
-				// across the fractional column left at the viewport edge.
-				end = max(end, r.X+r.W)
-			}
-			p.Fill(ui.Rect{X: x, Y: ry, W: end - x, H: ch}, b.c, 0)
+	v.drawImages(p, belowBackground, ox, oy, y, band)
+	for _, b := range line.bgs {
+		x0 := ox + float32(b.x0)*cw
+		end := ox + float32(b.x1)*cw
+		if b.x1 == v.cols && !b.cursor && !v.fixedGrid && (line.filled || v.t.opts.PaddingColor == PaddingExtendAlways) {
+			end = max(end, r.X+r.W)
 		}
-		if line.sel {
-			p.Fill(ui.Rect{X: ox + float32(line.selA)*cw, Y: ry, W: float32(line.selB-line.selA+1) * cw, H: ch}, selection, 0)
-		}
+		p.Fill(ui.Rect{X: x0, Y: ry, W: end - x0, H: ch}, b.c, 0)
+	}
+	if line.sel {
+		p.Fill(ui.Rect{X: ox + float32(line.selA)*cw, Y: ry, W: float32(line.selB-line.selA+1) * cw, H: ch}, selection, 0)
 	}
 	match, matchText, selMatch, selMatchText := v.searchColors()
+	var spans []matchSpan
 	for _, m := range v.matches {
-		if m.y < len(v.lines) {
+		if m.y == y {
 			c := match
 			if m.selected {
 				c = selMatch
 			}
-			p.Fill(ui.Rect{X: ox + float32(m.x0)*cw, Y: oy + float32(m.y)*ch, W: float32(m.x1-m.x0+1) * cw, H: ch}, c, 0)
+			p.Fill(ui.Rect{X: ox + float32(m.x0)*cw, Y: ry, W: float32(m.x1-m.x0+1) * cw, H: ch}, c, 0)
+			spans = append(spans, m)
 		}
 	}
-	v.drawImages(p, belowText, ox, oy)
+	v.drawImages(p, belowText, ox, oy, y, band)
 	cur, curColor, curText, block := v.cursorRect(ox, oy, cw, ch)
-	if block {
+	curHere := v.cursor.Y == y && cur.W > 0
+	if block && curHere {
 		p.Fill(cur, curColor, 0)
 	}
-	var spans []matchSpan
-	for y := range v.lines {
-		line := &v.lines[y]
-		ry := oy + float32(y)*ch
-		text := func(over ui.Color) { v.drawText(p, line, ox, ry, cw, ch, base, over) }
-		spans = spans[:0]
-		for _, m := range v.matches {
-			if m.y == y {
-				spans = append(spans, m)
+	text := func(over style.Color) { v.drawText(p, line, ox, ry, cw, ch, base, over) }
+	switch {
+	case len(spans) > 0:
+		// The text of matches takes their text's color in their cells,
+		// the rest its own.
+		slices.SortFunc(spans, func(a, b matchSpan) int { return a.x0 - b.x0 })
+		left := r.X
+		for _, m := range spans {
+			a, b := ox+float32(m.x0)*cw, ox+float32(m.x1+1)*cw
+			c := matchText
+			if m.selected {
+				c = selMatchText
 			}
+			p.Clip(ui.Rect{X: left, Y: r.Y, W: a - left, H: r.H}, 0, func() { text(style.Color{}) })
+			p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(c) })
+			left = b
 		}
-		if len(spans) > 0 {
-			// The text of matches takes their text's color in their cells,
-			// the rest its own.
-			slices.SortFunc(spans, func(a, b matchSpan) int { return a.x0 - b.x0 })
-			left := r.X
-			for _, m := range spans {
-				a, b := ox+float32(m.x0)*cw, ox+float32(m.x1+1)*cw
-				c := matchText
-				if m.selected {
-					c = selMatchText
-				}
-				p.Clip(ui.Rect{X: left, Y: r.Y, W: a - left, H: r.H}, 0, func() { text(ui.Color{}) })
-				p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(c) })
-				left = b
-			}
-			p.Clip(ui.Rect{X: left, Y: r.Y, W: r.X + r.W - left, H: r.H}, 0, func() { text(ui.Color{}) })
-			continue
-		}
-		if !line.sel || v.theme.SelectionText.A == 0 {
-			text(ui.Color{})
-			continue
-		}
+		p.Clip(ui.Rect{X: left, Y: r.Y, W: r.X + r.W - left, H: r.H}, 0, func() { text(style.Color{}) })
+	case !line.sel || v.theme.SelectionText.A == 0:
+		text(style.Color{})
+	default:
 		// The selected text takes the selection's color in its cells,
 		// as far as its glyphs reach.
 		a, b := ox+float32(line.selA)*cw, ox+float32(line.selB+1)*cw
-		p.Clip(ui.Rect{X: r.X, Y: r.Y, W: a - r.X, H: r.H}, 0, func() { text(ui.Color{}) })
+		p.Clip(ui.Rect{X: r.X, Y: r.Y, W: a - r.X, H: r.H}, 0, func() { text(style.Color{}) })
 		p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(v.theme.SelectionText) })
-		p.Clip(ui.Rect{X: b, Y: r.Y, W: r.X + r.W - b, H: r.H}, 0, func() { text(ui.Color{}) })
+		p.Clip(ui.Rect{X: b, Y: r.Y, W: r.X + r.W - b, H: r.H}, 0, func() { text(style.Color{}) })
 	}
-	v.drawImages(p, aboveText, ox, oy)
-	if h := v.hover; h.valid() && v.linkMods&ui.Cmd != 0 {
-		for row := max(h.row, 0); row < len(v.lines) && row <= h.row+(h.cellB-1)/v.cols; row++ {
-			left, right := max(h.cellA, (row-h.row)*v.cols)-(row-h.row)*v.cols, min(h.cellB, (row-h.row+1)*v.cols)-(row-h.row)*v.cols
-			if right <= left {
-				continue
-			}
-			span := linkSpan{row, left, right}
-			v.drawDeco(p, deco{left, right, vt.UnderlineSingle, v.linkColor(&v.lines[row], span)}, ox, oy+float32(row)*ch, cw, ch, base)
-		}
+	v.drawImages(p, aboveText, ox, oy, y, band)
+	if h := v.hover; h.on() && y >= h.row && y <= h.last {
+		a, b := h.cells(y, v.cols)
+		v.drawDeco(p, deco{a, b, vt.UnderlineSingle, v.linkColor(line, a, b)}, ox, ry, cw, ch, base)
 	}
-	if cur.W > 0 && !block {
-		if v.focused || v.cursor.Style != vt.CursorBlock {
+	if !curHere {
+		return
+	}
+	if !block {
+		if v.focused || v.t.opts.ActiveCursor || v.cursor.Style != vt.CursorBlock {
 			p.Fill(cur, curColor, 0)
 		} else {
-			p.Stroke(cur, curColor, 0, 1/s)
+			p.Border(cur, curColor, 1/s, 0)
 		}
+		return
 	}
-	if block && v.cursor.Y < len(v.lines) {
-		// The text under a block cursor, in the cursor's text color.
-		line := &v.lines[v.cursor.Y]
-		ry := oy + float32(v.cursor.Y)*ch
-		p.Clip(cur, 0, func() {
-			for _, run := range line.runs {
-				for i, col := range run.cols {
-					if int(col) == v.cursor.X {
-						p.Glyphs(run.glyphs[i:i+1], ox, ry+base+run.dy, curText)
-					}
+	// The text under a block cursor, in the cursor's text color.
+	p.Clip(cur, 0, func() {
+		for _, run := range line.runs {
+			for i, col := range run.cols {
+				if int(col) == v.cursor.X {
+					p.Glyphs(run.glyphs[i:i+1], ox, ry+base+run.dy, curText)
 				}
 			}
-			for _, b := range line.boxes {
-				if b.x == v.cursor.X {
-					drawBox(p, b.r, ui.Rect{X: ox + float32(b.x)*cw, Y: ry, W: cw, H: ch}, curText)
-				}
+		}
+		for _, b := range line.boxes {
+			if b.x == v.cursor.X {
+				drawBox(p, b.r, ui.Rect{X: ox + float32(b.x)*cw, Y: ry, W: cw, H: ch}, curText)
 			}
-		})
+		}
+	})
+}
+
+// drawOverlay paints what goes over the rows: an input method's
+// composition and the scroll bar.
+func (v *view) drawOverlay(p *ui.Painter, r ui.Rect) {
+	if v.scale == 0 || v.theme == nil {
+		return
 	}
 	if v.preedit != "" && v.focused {
+		ox, oy, cw, ch, base := v.grid(r)
 		v.drawPreedit(p, ox, oy, cw, ch, base)
 	}
 	v.drawScrollbar(p, r)
@@ -928,11 +825,11 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 
 // searchColors returns the colors of the search's matches and their text,
 // then the selected match's: the theme's, else Ghostty's.
-func (v *view) searchColors() (match, matchText, sel, selText ui.Color) {
+func (v *view) searchColors() (match, matchText, sel, selText style.Color) {
 	th := v.theme
-	or := func(c ui.Color, def string) ui.Color {
+	or := func(c style.Color, def string) style.Color {
 		if c.A == 0 {
-			return ui.Hex(def)
+			return style.Hex(def)
 		}
 		return c
 	}
@@ -995,8 +892,8 @@ func (v *view) extendPadding(p *ui.Painter, r ui.Rect, ox, oy, cw, ch float32) {
 
 // drawText draws the glyphs, drawn characters and lines of a row, in their
 // colors or, when over is not zero, in over.
-func (v *view) drawText(p *ui.Painter, line *rowCache, ox, ry, cw, ch, base float32, over ui.Color) {
-	pick := func(c ui.Color) ui.Color {
+func (v *view) drawText(p *ui.Painter, line *rowCache, ox, ry, cw, ch, base float32, over style.Color) {
+	pick := func(c style.Color) style.Color {
 		if over.A > 0 {
 			return over
 		}
@@ -1014,14 +911,12 @@ func (v *view) drawText(p *ui.Painter, line *rowCache, ox, ry, cw, ch, base floa
 	}
 }
 
-type linkSpan struct{ row, x0, x1 int }
-
-// linkColor is the color of the hovered link's underline: its text's, or
-// the foreground's.
-func (v *view) linkColor(line *rowCache, h linkSpan) ui.Color {
+// linkColor is the color of the hovered link's underline in the line's
+// columns a up to b: its text's, or the foreground's.
+func (v *view) linkColor(line *rowCache, a, b int) style.Color {
 	for _, run := range line.runs {
 		for _, col := range run.cols {
-			if int(col) >= h.x0 && int(col) < h.x1 {
+			if int(col) >= a && int(col) < b {
 				return run.c
 			}
 		}
@@ -1032,13 +927,12 @@ func (v *view) linkColor(line *rowCache, h linkSpan) ui.Color {
 // cursorRect returns the cursor's rectangle and colors, and whether it is
 // a filled block, whose text shows in the cursor's text color. A cursor
 // that does not show has an empty rectangle.
-func (v *view) cursorRect(ox, oy, cw, ch float32) (r ui.Rect, c, text ui.Color, block bool) {
+func (v *view) cursorRect(ox, oy, cw, ch float32) (r ui.Rect, c, text style.Color, block bool) {
 	cu := v.cursor
 	if !cu.InView || !cu.Visible || v.preedit != "" {
 		return
 	}
-	active := v.focused || v.t.opts.ActiveCursor
-	if active && cu.Blinking && time.Since(v.blinkStart)%(2*blinkPeriod) >= blinkPeriod {
+	if v.blinkOff {
 		return
 	}
 	c = color(v.colors.Foreground)
@@ -1065,7 +959,7 @@ func (v *view) cursorRect(ox, oy, cw, ch float32) (r ui.Rect, c, text ui.Color, 
 	r = ui.Rect{X: ox + float32(x)*cw, Y: oy + float32(cu.Y)*ch, W: w, H: ch}
 	px := 1 / v.scale
 	style := cu.Style
-	if !active && style == vt.CursorBlock {
+	if !(v.focused || v.t.opts.ActiveCursor) && style == vt.CursorBlock {
 		style = vt.CursorBlockHollow
 	}
 	switch style {
@@ -1145,6 +1039,7 @@ func (v *view) drawPreedit(p *ui.Painter, ox, oy, cw, ch, base float32) {
 // the terminal or drags the thumb; in the terminal's text color, as its
 // colors are its own.
 func (v *view) drawScrollbar(p *ui.Painter, r ui.Rect) {
+	v.barStyle = ui.ScrollbarStyle{}.Resolve(p.Theme())
 	if !v.inView && !v.barHeld {
 		return
 	}

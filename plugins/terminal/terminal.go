@@ -4,8 +4,8 @@
 //
 //	term, err := terminal.New(terminal.Options{})
 //	...
-//	mygo.NewWindow(mygo.WindowOptions{Title: "Terminal", Content: ui.View(func(c ui.Frame) {
-//		terminal.View(c, term).Fill()
+//	mygo.NewWindow(mygo.WindowOptions{Title: "Terminal", Content: ui.View(func() {
+//		terminal.View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).Focus()
 //	})})
 //
 // It does what terminals do: colors, styles and Unicode (wide characters,
@@ -283,6 +283,11 @@ type Options struct {
 	// once the search ends, with a zero status. A find bar shows its
 	// "1 of 3" this way.
 	OnSearch func(s SearchStatus)
+	// OnHoverLink runs on the main thread as the link Command (Control
+	// elsewhere) is held over in the view changes, as HoveredLink tells
+	// it: "" once there is none. An app shows a preview of the link with
+	// it, over the view.
+	OnHoverLink func(link string, path bool, at ui.Rect)
 
 	// OpenLink takes what a Command+click (Control+click elsewhere)
 	// opens: a hyperlink (OSC 8), a URL printed as text, or, only with
@@ -317,8 +322,8 @@ type Options struct {
 	// come as its text alone, as on Linux, which OnKey does not see.
 	OnKey func(mods ui.Modifiers, key ui.Key) bool
 	// OnSubmit runs on the UI thread after an unmodified Return key is
-	// released. Its terminal key events have already been queued.
-	OnSubmit func(ui.Services)
+	// pressed. Its terminal key events have already been queued.
+	OnSubmit func(*ui.Context)
 	// OnScroll sees the wheel scroll the view by whole rows, negative up
 	// (a mouse wheel's notch is three, or on Windows as many as its "lines
 	// to scroll" setting asks), before the terminal scrolls its

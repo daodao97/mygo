@@ -483,7 +483,7 @@ func (ed *editor) copy(cut bool) {
 		text.WriteString(p)
 	}
 	lastClip = clipboard{text: text.String(), pieces: pieces, lines: whole}
-	ed.services.WriteClipboard(lastClip.text)
+	ed.writeClipboard(lastClip.text)
 	if cut && !ed.o.readOnly {
 		ed.apply(edits, editOther, nil)
 	}

@@ -3,13 +3,16 @@
 // above a phone's software keyboard. It keeps the focus of the input in use
 // and the composition in it, so the keyboard stays up and an input method's
 // marked text survives a tap. ModifierLatch keeps the state of software
-// modifier keys for ui.Element.InputModifiers.
+// modifier keys.
 //
 // Phones lay a window's content out above the keyboard while it shows, so
 // a Bar drawn last in a column that fills the window sits on top of it.
 package keyboardbar
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // Action is a button of the bar. Label is its accessible name, and its text
 // unless Cap is set: Cap is what the key shows instead, as ⌫ or ⏎.
@@ -29,57 +32,100 @@ type Action struct {
 // 320-point phone at 44 points per tap target.
 const columns = 6
 
+var (
+	barStyle = s.Of(
+		s.Width(s.Fill),
+		s.Padding(0, 8),
+		s.Background(s.Palette.Surface),
+	)
+	rowStyle = s.Of(
+		s.Width(s.Fill),
+		s.Gap(2),
+	)
+	keyStyle = s.Of(
+		s.Height(44),
+		s.MinWidth(44),
+		s.Grow(1),
+		s.Shrink(1),
+		s.Radius(8),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+	)
+	keySelectedStyle = s.Of(
+		keyStyle,
+		s.Background(s.Palette.SurfacePressed),
+	)
+	spacerStyle = s.Of(
+		s.Grow(1),
+		s.Shrink(1),
+		s.MinWidth(44),
+	)
+	capTextStyle   = s.FontSize(17)
+	labelTextStyle = s.FontSize(13)
+)
+
 // Bar draws actions as a row of buttons that keep the input's focus, and
 // handler receives the ID of the one tapped, or its LongPressID. An action
-// with Items toggles *expanded, which shows every such action's items above
-// the row, six to a row. Draw it while the input has the focus.
-func Bar(c *ui.Context, actions []Action, expanded *bool, handler func(string)) ui.Element {
-	t := c.Theme()
+// with Items toggles expanded, which shows every such action's items above
+// the row, six to a row.
+func Bar(actions []Action, expanded *ui.Signal[bool], handler func(string)) ui.Element {
 	button := func(a Action) {
-		b := ui.ButtonBase(c).Label(a.Label).Role(ui.RoleButton).KeepFocus().Height(44).MinWidth(44).Grow(1).Shrink(1).Radius(8)
-		if b.Pressed() || a.Selected || len(a.Items) > 0 && *expanded {
-			b.Background(t.SurfacePressed)
+		st := keyStyle
+		if a.Selected {
+			st = keySelectedStyle
+		}
+		b := ui.ButtonBase().Label(a.Label).Role(ui.RoleButton).KeepFocus().Style(st)
+		if len(a.Items) > 0 && expanded != nil {
+			b.Style(s.Dynamic(func() s.Attr {
+				if expanded.Get() {
+					return s.Background(s.Palette.SurfacePressed)
+				}
+				return s.Attr{}
+			}))
 		}
 		b.Children(func() {
 			if a.Cap != "" {
 				// A symbol reads at the size of the keyboard's own.
-				ui.Text(c, a.Cap).FontSize(17)
+				ui.Text(a.Cap).Style(capTextStyle)
 			} else {
-				ui.Text(c, a.Label).FontSize(13)
+				ui.Text(a.Label).Style(labelTextStyle)
 			}
 		})
-		if a.LongPressID != "" && b.LongPressed() {
-			handler(a.LongPressID)
+		if a.LongPressID != "" {
+			lpID := a.LongPressID
+			b.OnLongPress(func() { handler(lpID) })
 		}
-		if b.Clicked() {
+		b.OnClick(func() {
 			if len(a.Items) > 0 {
-				*expanded = !*expanded
+				if expanded != nil {
+					expanded.Set(!expanded.Peek())
+				}
 			} else {
 				handler(a.ID)
 			}
-			c.Invalidate()
-		}
+		})
 	}
 	row := func(actions []Action, pad bool) {
-		ui.Row(c).FillWidth().Gap(2).Children(func() {
+		ui.Row().Style(rowStyle).Children(func() {
 			for _, a := range actions {
 				button(a)
 			}
 			// A short row of the panel keeps the full rows' key widths.
 			if pad {
 				for range max(0, columns-len(actions)) {
-					ui.Box(c).Grow(1).Shrink(1).MinWidth(44)
+					ui.Box().Style(spacerStyle)
 				}
 			}
 		})
 	}
-	return ui.Column(c).FillWidth().Padding(0, 8).Background(t.Surface).Children(func() {
-		if *expanded {
-			for _, a := range actions {
-				for i := 0; i < len(a.Items); i += columns {
-					row(a.Items[i:min(i+columns, len(a.Items))], true)
+	return ui.Column().Style(barStyle).Children(func() {
+		if expanded != nil {
+			ui.Show(expanded, func() {
+				for _, a := range actions {
+					for i := 0; i < len(a.Items); i += columns {
+						row(a.Items[i:min(i+columns, len(a.Items))], true)
+					}
 				}
-			}
+			})
 		}
 		row(actions, false)
 	})
@@ -87,9 +133,7 @@ func Bar(c *ui.Context, actions []Action, expanded *bool, handler func(string)) 
 
 // ModifierLatch is the state of software modifier keys, as on a terminal's
 // Ctrl key: a tap arms a modifier for the next key, a long press locks it
-// until tapped again. Pass Active to ui.Element.InputModifiers with Consume
-// as its callback, and Clear when the input session ends. The zero value has
-// nothing armed.
+// until tapped again. The zero value has nothing armed.
 type ModifierLatch struct{ armed, locked ui.Modifiers }
 
 // Active returns the modifiers for the next key, locked ones included.

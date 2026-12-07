@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,12 +27,12 @@ func TestContentWindowTerminalTypesOnPress(t *testing.T) {
 		t.Skipf("no terminal: %v", err)
 	}
 	defer term.Close()
-	var frames atomic.Int32
-	w := newWindow(t, mygo.WindowOptions{Title: "Terminal", Width: 520, Height: 240, Content: ui.View(func(c *ui.Context) {
-		terminal.View(c, term).Fill().AutoFocus()
-		frames.Add(1)
+	var built atomic.Bool
+	w := newWindow(t, mygo.WindowOptions{Title: "Terminal", Width: 520, Height: 240, Content: ui.View(func() {
+		terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)).AutoFocus()
+		built.Store(true)
 	})})
-	eventually(t, "a terminal frame", func() bool { return frames.Load() > 0 })
+	eventually(t, "a terminal frame", built.Load)
 	typed := make(chan string, 1)
 	go func() {
 		buf := make([]byte, 64)

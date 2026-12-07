@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +19,7 @@ func TestEditorDragCopiesWithMouseTracking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 500, 300)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 500, 300)
 	term.Feed([]byte("\x1b[?1049h\x1b[?1002h\x1b[?1006hhello editor"))
 	tt.Frame()
 	x0, y := cellCenter(term, 0, 0)
@@ -46,9 +47,9 @@ func TestEditorDragCopiesWithMouseTracking(t *testing.T) {
 	// Option gives a complete drag back to the editor, including when released
 	// after Option itself is released.
 	v := term.v
-	v.input(ui.InputEvent{Kind: ui.InputPointerDown, X: x0, Y: y, Mods: ui.Alt})
-	v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: x1, Y: y, Mods: ui.Alt})
-	v.input(ui.InputEvent{Kind: ui.InputPointerUp, X: x1, Y: y})
+	v.input(ptrEvent{kind: ui.PointerPress, x: x0, y: y, mods: ui.Alt})
+	v.input(ptrEvent{kind: ui.PointerMove, x: x1, y: y, mods: ui.Alt})
+	v.input(ptrEvent{kind: ui.PointerRelease, x: x1, y: y})
 	if got := conn.take(term); got != "\x1b[<8;1;1M\x1b[<40;5;1M\x1b[<0;5;1m" {
 		t.Fatalf("Option drag = %q", got)
 	}
@@ -76,7 +77,7 @@ func TestVimMouseModeDragCopiesFileText(t *testing.T) {
 		Command:      []string{vim, "-Nu", "NONE", "-i", "NONE", "-n", "-N", "-c", "set mouse=a", file},
 		SelectOnDrag: true, SelectOnDragInAltScreen: true, CopyOnSelect: CopyOnSelectClipboard,
 	})
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 500, 300)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 500, 300)
 	waitFor(t, tt, "Vim mouse mode", func() bool {
 		term.mu.Lock()
 		ready := term.term.AltScreen() && term.term.MouseTracking()

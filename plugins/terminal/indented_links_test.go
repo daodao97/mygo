@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,7 +16,7 @@ func TestCommandClickIndentedTableFileContinuation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 960, 260)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 960, 260)
 	v := term.v
 	first := "/Users/daodao/work/bihu/aicoding-"
 	start := v.cols - len(first) - 3
@@ -38,12 +39,12 @@ func TestCommandClickIndentedTableFileContinuation(t *testing.T) {
 		term.mu.Lock()
 		x := float32(v.ox+2*v.cellW+v.cellW/2) / v.scale
 		y := float32(v.oy+v.cellH+v.cellH/2) / v.scale
-		padding := v.linkAt(x, y)
+		padLink, _, _ := v.linkAt(v.cellAt(x, y))
 		x = float32(v.ox+(indent+3)*v.cellW+v.cellW/2) / v.scale
-		hover := v.linkAt(x, y)
+		_, _, hover := v.linkAt(v.cellAt(x, y))
 		term.mu.Unlock()
-		if padding.valid() || hover.row != 1 || hover.cellA < indent || hover.cellB > indent+len(tail)-1 {
-			t.Fatalf("table padding became a link or underline: padding=%+v hover=%+v", padding, hover)
+		if padLink != "" || hover.row != 1 || hover.x0 < indent || hover.x1 > indent+len(tail)-1 {
+			t.Fatalf("table padding became a link or underline: padding=%q hover=%+v", padLink, hover)
 		}
 	}
 

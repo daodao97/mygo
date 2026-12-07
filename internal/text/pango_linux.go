@@ -709,6 +709,61 @@ func (e *pangoEngine) shape(text []rune, style Style, spans []Span, width float3
 	if len(text) == 0 {
 		return nil
 	}
+	n := len(text)
+	if width <= 0 || rtl || text[n-1] != ' ' || strings.TrimRight(string(text), " ") == "" {
+		return e.shapeLines(text, style, spans, width, rtl, wholeWords)
+	}
+	// The spaces ending a paragraph hang past the width, as they do
+	// ending a wrapped line, and as the other engines and browsers have
+	// them: Pango fits them in the last line, where a space typed at the
+	// end of a full line would take its last word to the next, and a
+	// paragraph laid out in pieces (richtext's chunks) would break apart
+	// from the whole. A letter after them, of their style, which no line
+	// keeps, has them end a line as they do within a paragraph.
+	k0 := n
+	for k0 > 0 && text[k0-1] == ' ' {
+		k0--
+	}
+	ext := append(text[:n:n], 'x')
+	if k := len(spans); k > 0 && spans[k-1].End >= n {
+		spans = slices.Clone(spans)
+		spans[k-1].End = n + 1
+	}
+	lines := e.shapeLines(ext, style, spans, width, false, wholeWords)
+	if k := len(lines); k > 1 && lines[k-1].start >= n {
+		lines = lines[:k-1]
+	}
+	if len(lines) > 0 {
+		last := &lines[len(lines)-1]
+		last.end = min(last.end, n)
+		runs := last.runs[:0]
+		for _, r := range last.runs {
+			gs := r.glyphs[:0]
+			for _, g := range r.glyphs {
+				if g.Cluster >= n {
+					continue
+				}
+				if g.Cluster >= k0 && g.Font != nil && g.Font.native != 0 {
+					// As wide as the spaces ending a wrapped line.
+					if id, w := e.space(g.Font.native, ' '); id != pangoGlyphEmpty {
+						g.ID, g.Advance = id, float32(w)/pangoScale
+					}
+				}
+				gs = append(gs, g)
+			}
+			r.glyphs, r.end = gs, min(r.end, n)
+			if r.start < n {
+				runs = append(runs, r)
+			}
+		}
+		last.runs = runs
+	}
+	return lines
+}
+
+// shapeLines shapes text and breaks it into lines of width, keeping the
+// words of languages that keep them whole.
+func (e *pangoEngine) shapeLines(text []rune, style Style, spans []Span, width float32, rtl, wholeWords bool) []shapedLine {
 	kept := e.keptWords(text, style, spans, width)
 	if kept == nil {
 		return e.layoutLines(text, style, spans, width, rtl, wholeWords, nil)
@@ -985,6 +1040,9 @@ func (e *pangoEngine) attributes(style Style, spans []Span, text []rune, kept []
 		}
 		if sp.Italic {
 			add(l.attrStyleNew(pangoStyleItalic), b0, b1)
+		} else if sp.Upright {
+			// Upright in an italic text, whose font description is italic.
+			add(l.attrStyleNew(pangoStyleNormal), b0, b1)
 		}
 		add(spacing(sp.LetterSpacing, sp.SpacingSet), b0, b1)
 		add(features(sp.Features), b0, b1)

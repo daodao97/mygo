@@ -44,6 +44,10 @@ type macDataProvider struct {
 }
 
 func registerDataDragClasses() {
+	if objc.GetClass("MyGoDragSource") != 0 {
+		// Made already, as tests make them apart from the surface's.
+		return
+	}
 	purego.RegisterFunc(&msgDraggingFrame, msgSendAddr)
 	purego.RegisterFunc(&msgDragKeyEvent, msgSendAddr)
 	classDef("MyGoDragSource", "NSObject", []string{"NSDraggingSource"}, []objc.MethodDef{

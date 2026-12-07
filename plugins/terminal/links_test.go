@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -174,7 +175,7 @@ func TestCommandClickWrappedLinksAndMouseTracking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 220, 180)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 220, 180)
 	v := term.v
 	point := func(col, row int) (float32, float32) {
 		return float32(v.ox+col*v.cellW+v.cellW/2) / v.scale, float32(v.oy+row*v.cellH+v.cellH/2) / v.scale
@@ -194,7 +195,7 @@ func TestCommandClickWrappedLinksAndMouseTracking(t *testing.T) {
 	if tt.Clipboard() != "keep clipboard" {
 		t.Fatal("link click replaced clipboard")
 	}
-	if tt.Cursor() != ui.CursorPointer || !v.hover.valid() {
+	if tt.Cursor() != s.CursorPointer || !v.hover.on() {
 		t.Fatal("Command hover not discoverable")
 	}
 	// Hard newlines must not concatenate unrelated text into a URL.
@@ -240,7 +241,7 @@ func TestCommandClickTUIPaintedFileContinuations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 960, 240)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 960, 240)
 	v := term.v
 	click := func(col, row int) linkTarget {
 		t.Helper()

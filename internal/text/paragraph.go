@@ -22,10 +22,13 @@ const softHyphen = '\u00AD'
 // What follows the indented line, or a line that broke elsewhere then, is
 // broken anew: a paragraph without either is shaped once. hy is nil for a
 // text without soft hyphens.
-func (s *System) breakLines(text []rune, style Style, spans []Span, width, indent float32, rtl, wholeWords bool, hy *hyphens) []shapedLine {
+func (s *System) breakLines(text []rune, style Style, spans []Span, width, indent float32, rtl, wholeWords, breakAll bool, hy *hyphens) []shapedLine {
 	e := s.engine()
 	if width <= 0 {
 		return e.shape(text, style, spans, 0, rtl, wholeWords)
+	}
+	if breakAll && s.breakAll != nil {
+		return s.breakAll(s, text, style, spans, width, indent, rtl, hy)
 	}
 	pads := padded(spans)
 	if indent <= 0 && hy == nil && !pads {

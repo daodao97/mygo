@@ -196,7 +196,7 @@ func (ed *editor) run(cmd Command) bool {
 		ed.copy(cmd == Cut)
 		return true
 	case Paste:
-		ed.paste(ed.services.ReadClipboard(), true)
+		ed.paste(ed.readClipboard(), true)
 		return true
 	case Backspace:
 		return ed.backspace()
@@ -234,7 +234,7 @@ func (ed *editor) run(cmd Command) bool {
 			}
 			cut = append(cut, r.Slice(s.head, end))
 		}
-		ed.services.WriteClipboard(strings.Join(cut, "\n"))
+		ed.writeClipboard(strings.Join(cut, "\n"))
 		return ed.deleteMove(func(s sel) int {
 			end := r.LineEnd(r.LineOf(s.head))
 			if end == s.head {

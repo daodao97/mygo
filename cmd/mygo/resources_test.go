@@ -143,6 +143,7 @@ func TestResources(t *testing.T) {
 }
 
 func TestResourceErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		json, reserved, want string
 	}{
@@ -540,6 +541,7 @@ func TestSignNestedFrameworks(t *testing.T) {
 // macos.helperEntitlements lists, the bundles holding them, and bundles
 // that are not sealed.
 func TestSignNestedCode(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("codesign"); err != nil || runtime.GOOS != "darwin" {
 		t.Skip("needs codesign")
 	}
@@ -684,6 +686,7 @@ func TestKeepsSignatures(t *testing.T) {
 // resources, and only those of its platform, where the app looks for them,
 // then builds again without one.
 func TestBuildResources(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("compiles programs")
 	}

@@ -172,6 +172,7 @@ func TestAppCodesigning(t *testing.T) {
 // App Sandbox it was signed with, while the app gets its own entitlements
 // and its signature seals the extension.
 func TestSignMacOSExtensions(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("codesign"); err != nil || runtime.GOOS != "darwin" {
 		t.Skip("needs codesign")
 	}

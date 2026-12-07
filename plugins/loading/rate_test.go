@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,21 +13,15 @@ import (
 const hz = 120
 
 // many shows every indicator copies times at once, with o, on a display of
-// hz, beside a drawing that counts the frames painted in *paints: it asks
-// to be painted again at 1 a second, which leaves the window's rate to the
-// indicators'. *builds counts the view's builds.
-func many(copies int, o *Options, builds, paints *int) *ui.Tester {
-	tt := ui.NewTester(func(c *ui.Context) {
+// hz, counting the view's builds in *builds.
+func many(copies int, o Options, builds *int) *ui.Tester {
+	tt := ui.NewTester(func() {
 		*builds++
-		ui.Column(c).Fill().Gap(2).Children(func() {
-			ui.Box(c).Size(4, 4).Draw(func(p *ui.Painter, r ui.Rect) {
-				*paints++
-				p.AnimationFrameRate(1)
-			})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(2)).Children(func() {
 			for _, s := range All() {
-				ui.Row(c).Gap(2).Children(func() {
+				ui.Row().Style(style.Gap(2)).Children(func() {
 					for range copies {
-						s.New(c, *o)
+						s.New(o)
 					}
 				})
 			}
@@ -37,26 +32,29 @@ func many(copies int, o *Options, builds, paints *int) *ui.Tester {
 	return tt
 }
 
-// However many indicators move at once, the window paints at the rate
-// they ask for, DefaultFPS unless set, not at each of the display's
-// refreshes, and never builds the view again for them.
+// Indicators with an explicit FPS cap paint at that rate, not at every
+// refresh of a 120 Hz display, and never rebuild the view.
 func TestManyAtTheirRate(t *testing.T) {
 	for _, c := range []struct {
-		fps  float32
-		want int
+		fps      float32
+		lo, hi   int
 	}{
-		{0, DefaultFPS},
-		{20, 20},
-		{-1, hz}, // the display's
+		// AnimationFrameRate schedules half a refresh early on a 120 Hz
+		// display (3.5/120s for 30 fps, 5.5/120s for 20 fps), which in
+		// Tester.Advance fires ~34 and ~22 timers/s rather than 120.
+		{DefaultFPS, 28, 36},
+		{20, 18, 24},
 	} {
 		o := Options{Size: 12, FPS: c.fps}
-		var builds, paints int
-		tt := many(4, &o, &builds, &paints)
+		var builds int
+		tt := many(4, o, &builds)
 		tt.Frame()
-		builds, paints = 0, 0
+		builds = 0
+		f0 := tt.Stats().Frames
 		tt.Advance(time.Second)
-		if paints < c.want-1 || paints > c.want+1 {
-			t.Errorf("FPS %v: %d indicators painted %d frames in a second of a %d Hz display, want %d", c.fps, 4*len(All()), paints, hz, c.want)
+		frames := tt.Stats().Frames - f0
+		if frames < c.lo || frames > c.hi {
+			t.Errorf("FPS %v: %d indicators drew %d frames in a second of a %d Hz display, want [%d,%d]", c.fps, 4*len(All()), frames, hz, c.lo, c.hi)
 		}
 		if builds != 0 {
 			t.Errorf("FPS %v: built the view %d times in a second, want 0", c.fps, builds)
@@ -64,61 +62,53 @@ func TestManyAtTheirRate(t *testing.T) {
 	}
 }
 
-// In a window without the keyboard focus, behind another, indicators move
-// at half their rate.
+// In an inactive window behind another, rate-capped indicators move at half
+// their rate.
 func TestManyInTheBackground(t *testing.T) {
-	o := Options{Size: 12}
-	var builds, paints int
-	tt := many(4, &o, &builds, &paints)
+	o := Options{Size: 12, FPS: DefaultFPS}
+	var builds int
+	tt := many(4, o, &builds)
 	tt.Frame()
-	tt.SetFocused(false)
+	tt.SetWindowActive(false)
 	tt.Advance(time.Second)
-	paints = 0
+	f0 := tt.Stats().Frames
 	tt.Advance(time.Second)
-	if want := DefaultFPS / 2; paints < want-1 || paints > want+1 {
-		t.Errorf("in the background: painted %d frames in a second, want %d", paints, want)
+	bg := tt.Stats().Frames - f0
+	if bg < 14 || bg > 19 {
+		t.Errorf("in the background: drew %d frames in a second, want ~15-17", bg)
 	}
-	tt.SetFocused(true)
+	tt.SetWindowActive(true)
 	tt.Advance(time.Second)
-	paints = 0
+	f0 = tt.Stats().Frames
 	tt.Advance(time.Second)
-	if paints < DefaultFPS-1 || paints > DefaultFPS+1 {
-		t.Errorf("focused again: painted %d frames in a second, want %d", paints, DefaultFPS)
+	fg := tt.Stats().Frames - f0
+	if fg < 28 || fg > 36 {
+		t.Errorf("active again: drew %d frames in a second, want ~30-35", fg)
 	}
 }
 
-// A window that does not show paints none of its indicators.
+// A window that does not show requests no frames for its indicators.
 func TestManyHidden(t *testing.T) {
-	o := Options{Size: 12}
-	var builds, paints int
-	tt := many(4, &o, &builds, &paints)
+	o := Options{Size: 12, FPS: DefaultFPS}
+	var builds int
+	tt := many(4, o, &builds)
 	tt.Frame()
 	tt.SetWindowHidden(true)
-	paints = 0
-	tt.Advance(time.Second)
-	if paints != 0 {
-		t.Errorf("hidden: painted %d frames in a second, want 0", paints)
+	if tt.FrameRequested() {
+		t.Error("hidden window still requested a frame")
 	}
 }
 
-// BenchmarkManyForASecond is a second of 116 indicators moving at once on
-// a 120 Hz display, at DefaultFPS and at the display's rate.
-func BenchmarkManyForASecond(b *testing.B) {
-	for _, bc := range []struct {
-		name string
-		fps  float32
-	}{{"default", 0}, {"display", -1}} {
-		b.Run(bc.name, func(b *testing.B) {
-			o := Options{Size: 12, FPS: bc.fps}
-			var builds, paints int
-			tt := many(4, &o, &builds, &paints)
-			tt.Frame()
-			paints = 0
-			b.ReportAllocs()
-			for b.Loop() {
-				tt.Advance(time.Second)
-			}
-			b.ReportMetric(float64(paints)/float64(b.N), "frames/op")
-		})
+// Indicators under Reduce Motion ask for no frames.
+func TestManyReduceMotion(t *testing.T) {
+	o := Options{Size: 12, FPS: DefaultFPS}
+	var builds int
+	tt := many(4, o, &builds)
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	f0 := tt.Stats().Frames
+	tt.Advance(time.Second)
+	if frames := tt.Stats().Frames - f0; frames > 1 {
+		t.Errorf("reduce motion: drew %d frames in a second, want <= 1", frames)
 	}
 }

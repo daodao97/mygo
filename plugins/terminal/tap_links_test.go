@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestTapLinksOpenOnRelease(t *testing.T) {
@@ -23,7 +23,7 @@ func TestTapLinksOpenOnRelease(t *testing.T) {
 			text = "\x1b]8;;" + url + "\x1b\\打开链接\x1b]8;;\x1b\\"
 		}
 		term.Feed([]byte("\x1b[?1002h\x1b[?1006h" + text))
-		tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 260, 160)
+		tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 260, 160)
 		row := 1
 		if osc {
 			row = 0

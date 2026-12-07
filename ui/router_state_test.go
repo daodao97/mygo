@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/egoist/mygo/style"
 )
 
 func TestRouterJSONRoundTrip(t *testing.T) {
@@ -76,34 +78,55 @@ func TestRestoredRouterSharedLayouts(t *testing.T) {
 				if legacy {
 					r.Go(start - r.at)
 				}
-				r.Transition = TransitionNone
-				var values [3]string
-				tt := NewTester(func(c *Context) {
-					values = [3]string{}
-					r.View(c, func(p *Route) {
+				r.Transition = PageNone
+				outerSigs := map[uint64]*Signal[string]{}
+				innerSigs := map[uint64]*Signal[string]{}
+				leafSigs := map[uint64]*Signal[string]{}
+				tt := NewTester(func() {
+					r.View(func(p *Route) {
 						if !p.Match("/list/{rest...}") {
-							Text(c, "Other root")
+							Text("Other root")
 							return
 						}
-						outer := Local(p.Page(), "outer", func() string { return "outer" })
-						TextInput(c, outer).Label("Outer editor").Width(250)
-						values[0] = *outer
-						p.View(c, func(p *Route) {
+						outer := NewSignal("outer")
+						outerSigs[p.page.id] = outer
+						TextInput(outer).Label("Outer editor").Style(style.Width(250))
+						p.View(func(p *Route) {
 							if !p.Match("/group/{rest...}") {
-								Text(c, "Other section")
+								Text("Other section")
 								return
 							}
-							inner := Local(p.Page(), "inner", func() string { return "inner" })
-							TextInput(c, inner).Label("Inner editor").Width(250)
-							values[1] = *inner
-							p.View(c, func(p *Route) {
-								leaf := Local(p.Page(), "leaf", func() string { return "leaf" })
-								TextInput(c, leaf).Label("Leaf editor").Width(250)
-								values[2] = *leaf
+							inner := NewSignal("inner")
+							innerSigs[p.page.id] = inner
+							TextInput(inner).Label("Inner editor").Style(style.Width(250))
+							p.View(func(p *Route) {
+								leaf := NewSignal("leaf")
+								leafSigs[p.page.id] = leaf
+								TextInput(leaf).Label("Leaf editor").Style(style.Width(250))
 							})
 						})
 					})
 				}, 375, 480)
+				curVals := func() [3]string {
+					e := r.current()
+					var v [3]string
+					if len(e.pages) > 0 {
+						if s := outerSigs[e.pages[0]]; s != nil {
+							v[0] = s.Peek()
+						}
+					}
+					if len(e.pages) > 1 {
+						if s := innerSigs[e.pages[1]]; s != nil {
+							v[1] = s.Peek()
+						}
+					}
+					if len(e.pages) > 2 {
+						if s := leafSigs[e.pages[2]]; s != nil {
+							v[2] = s.Peek()
+						}
+					}
+					return v
+				}
 				edit := func(label string) {
 					t.Helper()
 					if err := tt.Click(label); err != nil {
@@ -114,33 +137,36 @@ func TestRestoredRouterSharedLayouts(t *testing.T) {
 				goTo := func(index int) { r.Go(index - r.at); tt.Frame() }
 				edit("Outer editor")
 				edit("Inner editor")
-				outer, inner := values[0], values[1]
+				v0 := curVals()
+				outer, inner := v0[0], v0[1]
 				for _, index := range []int{2, 1, 0, 2, 0} {
 					goTo(index)
-					if values[0] != outer || values[1] != inner {
-						t.Fatalf("history index %d recreated shared layouts: %v", index, values)
+					got := curVals()
+					if got[0] != outer || got[1] != inner {
+						t.Fatalf("history index %d recreated shared layouts: %v", index, got)
 					}
 				}
 				edit("Leaf editor")
-				leaf := values[2]
+				leaf := curVals()[2]
 				goTo(1)
-				if values[2] != leaf {
+				if curVals()[2] != leaf {
 					t.Fatal("query navigation recreated a nested leaf")
 				}
 				goTo(2)
-				if values[2] != "leaf" {
+				if curVals()[2] != "leaf" {
 					t.Fatal("different leaf paths shared editor state")
 				}
 				goTo(3)
-				if values[0] != outer || values[1] != "" {
+				got := curVals()
+				if got[0] != outer || got[1] != "" {
 					t.Fatal("another section lost the outer layout or reused its nested layout")
 				}
 				goTo(5)
-				if values != [3]string{"outer", "inner", "leaf"} {
+				if curVals() != [3]string{"outer", "inner", "leaf"} {
 					t.Fatal("independent history branch reused a previous layout")
 				}
 				goTo(0)
-				if values != [3]string{outer, inner, leaf} {
+				if curVals() != [3]string{outer, inner, leaf} {
 					t.Fatal("returning to the original branch lost its state")
 				}
 			})
@@ -160,15 +186,15 @@ func TestRestoredRouterNavigationBeforeFirstView(t *testing.T) {
 			} else {
 				r.Push("/list/c")
 			}
-			r.Transition = TransitionNone
-			var latest string
-			tt := NewTester(func(c *Context) {
-				r.View(c, func(p *Route) {
+			r.Transition = PageNone
+			drafts := map[uint64]*Signal[string]{}
+			tt := NewTester(func() {
+				r.View(func(p *Route) {
 					if p.Match("/list/{rest...}") {
-						draft := Local(p.Page(), "draft", func() string { return "default" })
-						TextInput(c, draft).Label("Draft").Width(250)
-						latest = *draft
-						p.View(c, func(p *Route) { Text(c, p.Path()) })
+						draft := NewSignal("default")
+						drafts[p.page.id] = draft
+						TextInput(draft).Label("Draft").Style(style.Width(250))
+						p.View(func(p *Route) { Text(p.Path()) })
 					}
 				})
 			}, 320, 240)
@@ -176,10 +202,10 @@ func TestRestoredRouterNavigationBeforeFirstView(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Type(" edited")
-			want := latest
+			want := drafts[r.current().pages[0]].Peek()
 			r.Back()
 			tt.Frame()
-			if latest != want {
+			if drafts[r.current().pages[0]].Peek() != want {
 				t.Fatal("navigation before the first restored frame lost a shared layout")
 			}
 		})
@@ -202,13 +228,13 @@ func TestRouterJSONRejectsInvalidStateAtomically(t *testing.T) {
 		t.Run(input, func(t *testing.T) {
 			r := NewRouter("/original")
 			r.Push("/original/detail")
-			r.Transition = TransitionFade
+			r.Transition = PageFade
 			original, _ := json.Marshal(r)
 			if err := json.Unmarshal([]byte(input), r); err == nil {
 				t.Fatal("invalid state accepted")
 			}
 			after, _ := json.Marshal(r)
-			if string(original) != string(after) || r.Transition != TransitionFade {
+			if string(original) != string(after) || r.Transition != PageFade {
 				t.Fatal("invalid restore changed the live router")
 			}
 		})
@@ -217,14 +243,14 @@ func TestRouterJSONRejectsInvalidStateAtomically(t *testing.T) {
 
 func TestRouterLiveRestoreAndReset(t *testing.T) {
 	r := NewRouter("/old")
-	r.Transition = TransitionNone
-	tt := NewTester(func(c *Context) { r.View(c, func(p *Route) { Text(c, p.Path()) }) }, 320, 240)
-	oldID, host := r.current().pages[0], r.rt
+	r.Transition = PageNone
+	tt := NewTester(func() { r.View(func(p *Route) { Text(p.Path()) }) }, 320, 240)
+	oldID, views := r.current().pages[0], len(r.views)
 	if err := json.Unmarshal([]byte(`{"version":1,"entries":["/new","/new/detail"],"index":0}`), r); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("/new") || tt.HasText("/old") || r.current().pages[0] == oldID || r.rt != host || r.Transition != TransitionNone {
+	if !tt.HasText("/new") || tt.HasText("/old") || r.current().pages[0] == oldID || len(r.views) != views || r.Transition != PageNone {
 		t.Fatal("live restore lost configuration, attachment or reused old element state")
 	}
 	r.Forward()

@@ -3,19 +3,21 @@ package ui
 import (
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/style"
 )
 
 // A control that drags its own value, inside a row that is itself
 // draggable along the same axis (a drawer around the page), keeps a finger
 // that presses it: the control drags, and the row does not move.
 func TestSliderInsideDraggableRowDragsItself(t *testing.T) {
-	var offset Point
-	var value float64
-	tt := NewTester(func(c *Context) {
-		row := Row(c).Width(300).FillHeight()
-		row.Draggable(&offset, DraggableOptions{Axis: Horizontal, Bounds: &Rect{W: 300}, Rigid: true})
+	offset := NewSignal(Point{})
+	value := NewSignal(0.0)
+	tt := NewTester(func() {
+		row := Row().Style(style.Width(300), style.Height(style.Fill))
+		row.Draggable(offset, DraggableOptions{Axis: style.Horizontal, Bounds: &Rect{W: 300}, Rigid: true})
 		row.Children(func() {
-			SliderBase(c, &value, 0, 100).Label("slider").Width(200).Height(44)
+			SliderBase(value, 0, 100).Label("slider").Style(style.Width(200), style.Height(44))
 		})
 	}, 300, 200)
 	tt.Frame()
@@ -25,19 +27,19 @@ func TestSliderInsideDraggableRowDragsItself(t *testing.T) {
 	}
 	y := bar.Y + bar.H/2
 	start := bar.X + 10
-	tt.FingerDown(start, y)
+	tt.FingerDown(Point{start, y})
 	tt.Advance(120 * time.Millisecond) // a press waits out pressDelay
 	for x := start; x <= bar.X+bar.W-10; x += 8 {
-		tt.FingerMove(x, y)
+		tt.FingerMove(Point{x, y})
 		tt.Advance(16 * time.Millisecond)
 	}
-	tt.FingerUp(bar.X+bar.W-10, y)
+	tt.FingerUp(Point{bar.X + bar.W - 10, y})
 	tt.Frame()
-	if value < 60 {
-		t.Errorf("the slider moved to %.1f, want about 80", value)
+	if value.Peek() < 60 {
+		t.Errorf("the slider moved to %.1f, want about 80", value.Peek())
 	}
-	if offset.X != 0 {
-		t.Errorf("the draggable row moved %.1f instead of the slider", offset.X)
+	if offset.Peek().X != 0 {
+		t.Errorf("the draggable row moved %.1f instead of the slider", offset.Peek().X)
 	}
 }
 
@@ -46,19 +48,19 @@ func TestSliderInsideDraggableRowDragsItself(t *testing.T) {
 // is delivered. The control still takes the drag, and the column does not
 // scroll for it.
 func TestSliderInsideScrollingColumnDragsItself(t *testing.T) {
-	var offset Point
-	var value float64
-	var scroll ScrollState
-	tt := NewTester(func(c *Context) {
-		Scroll(c).TrackScroll(&scroll).Height(200).Children(func() {
-			Column(c).Children(func() {
-				Box(c).Height(20)
-				row := Row(c).Width(300)
-				row.Draggable(&offset, DraggableOptions{Axis: Horizontal, Bounds: &Rect{W: 300}, Rigid: true})
+	offset := NewSignal(Point{})
+	value := NewSignal(0.0)
+	scroll := NewScrollState()
+	tt := NewTester(func() {
+		ScrollView().TrackScroll(scroll).Style(style.Height(200)).Children(func() {
+			Column().Children(func() {
+				Box().Style(style.Height(20))
+				row := Row().Style(style.Width(300))
+				row.Draggable(offset, DraggableOptions{Axis: style.Horizontal, Bounds: &Rect{W: 300}, Rigid: true})
 				row.Children(func() {
-					SliderBase(c, &value, 0, 100).Label("slider").Width(200).Height(44)
+					SliderBase(value, 0, 100).Label("slider").Style(style.Width(200), style.Height(44))
 				})
-				Box(c).Height(600)
+				Box().Style(style.Height(600))
 			})
 		})
 	}, 300, 200)
@@ -69,32 +71,32 @@ func TestSliderInsideScrollingColumnDragsItself(t *testing.T) {
 	}
 	y := bar.Y + bar.H/2
 	start := bar.X + 10
-	tt.FingerDown(start, y)
+	tt.FingerDown(Point{start, y})
 	for x := start; x <= bar.X+bar.W-10; x += 8 {
-		tt.FingerMove(x, y)
+		tt.FingerMove(Point{x, y})
 		tt.Advance(16 * time.Millisecond)
 	}
-	tt.FingerUp(bar.X+bar.W-10, y)
+	tt.FingerUp(Point{bar.X + bar.W - 10, y})
 	tt.Frame()
-	if value < 60 {
-		t.Errorf("the slider moved to %.1f in a scrolling column, want about 80", value)
+	if value.Peek() < 60 {
+		t.Errorf("the slider moved to %.1f in a scrolling column, want about 80", value.Peek())
 	}
-	if offset.X != 0 || scroll.Y != 0 {
-		t.Errorf("the row moved %.1f or the column scrolled %.1f instead of the slider", offset.X, scroll.Y)
+	if offset.Peek().X != 0 || scroll.Y() != 0 {
+		t.Errorf("the row moved %.1f or the column scrolled %.1f instead of the slider", offset.Peek().X, scroll.Y())
 	}
 }
 
 // A sideways control does not take a drag across it: a finger that moves
 // up or down over the slider scrolls the column it is in.
 func TestSliderLetsVerticalDragScroll(t *testing.T) {
-	var value float64
-	var scroll ScrollState
-	tt := NewTester(func(c *Context) {
-		Scroll(c).TrackScroll(&scroll).Height(200).Children(func() {
-			Column(c).Children(func() {
-				Box(c).Height(20)
-				SliderBase(c, &value, 0, 100).Label("slider").Width(200).Height(44)
-				Box(c).Height(600)
+	value := NewSignal(0.0)
+	scroll := NewScrollState()
+	tt := NewTester(func() {
+		ScrollView().TrackScroll(scroll).Style(style.Height(200)).Children(func() {
+			Column().Children(func() {
+				Box().Style(style.Height(20))
+				SliderBase(value, 0, 100).Label("slider").Style(style.Width(200), style.Height(44))
+				Box().Style(style.Height(600))
 			})
 		})
 	}, 300, 200)
@@ -104,19 +106,19 @@ func TestSliderLetsVerticalDragScroll(t *testing.T) {
 		t.Fatal("no slider")
 	}
 	x := bar.X + bar.W/2
-	tt.FingerDown(x, bar.Y+bar.H/2)
+	tt.FingerDown(Point{x, bar.Y + bar.H/2})
 	tt.Frame()
-	pressed := value // a press sets the slider where the finger is
+	pressed := value.Peek() // a press sets the slider where the finger is
 	for y := bar.Y + bar.H/2; y >= bar.Y-80; y -= 8 {
-		tt.FingerMove(x, y)
+		tt.FingerMove(Point{x, y})
 		tt.Advance(16 * time.Millisecond)
 	}
-	tt.FingerUp(x, bar.Y-80)
+	tt.FingerUp(Point{x, bar.Y - 80})
 	tt.Frame()
-	if scroll.Y < 40 {
-		t.Errorf("the column scrolled %.1f, want the drag to scroll it", scroll.Y)
+	if scroll.Y() < 40 {
+		t.Errorf("the column scrolled %.1f, want the drag to scroll it", scroll.Y())
 	}
-	if value != pressed {
-		t.Errorf("a vertical drag moved the slider from %.1f to %.1f", pressed, value)
+	if value.Peek() != pressed {
+		t.Errorf("a vertical drag moved the slider from %.1f to %.1f", pressed, value.Peek())
 	}
 }

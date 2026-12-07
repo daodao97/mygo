@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +27,7 @@ func TestSelectionDragScrollsAcrossPagesAtViewportEdges(t *testing.T) {
 				if tracking {
 					term.Feed([]byte("\x1b[?1002h\x1b[?1006h"))
 				}
-				tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 500, 300)
+				tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 500, 300)
 				tt.SetScale(scale)
 				tt.Frame()
 				v := term.v
@@ -35,11 +37,11 @@ func TestSelectionDragScrollsAcrossPagesAtViewportEdges(t *testing.T) {
 				tt.Frame()
 				before := v.screen().Scrollbar().Offset
 				x, y := cellCenter(term, 2, v.rows/2)
-				v.input(ui.InputEvent{Kind: ui.InputPointerDown, X: x, Y: y})
+				v.input(ptrEvent{kind: ui.PointerPress, x: x, y: y})
 				bottom := float32(v.oy+v.rows*v.cellH-1) / v.scale
-				v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: x, Y: bottom})
+				v.input(ptrEvent{kind: ui.PointerMove, x: x, y: bottom})
 				for range v.rows + 5 {
-					tt.Frame()
+					tt.Advance(50 * time.Millisecond)
 				}
 				down := v.screen().Scrollbar().Offset
 				if down <= before+uint64(v.rows) {
@@ -49,27 +51,27 @@ func TestSelectionDragScrollsAcrossPagesAtViewportEdges(t *testing.T) {
 				if !ok || strings.Count(selected, "\n") < v.rows {
 					t.Fatalf("selection did not extend into newly visible rows: %q", selected)
 				}
-				v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: x, Y: y})
+				v.input(ptrEvent{kind: ui.PointerMove, x: x, y: y})
 				for range 3 {
-					tt.Frame()
+					tt.Advance(50 * time.Millisecond)
 				}
 				if v.ticking || v.screen().Scrollbar().Offset != down {
 					t.Fatal("moving back inside did not pause scrolling")
 				}
 				top := float32(v.oy+1) / v.scale
-				v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: x, Y: top})
+				v.input(ptrEvent{kind: ui.PointerMove, x: x, y: top})
 				for range 2*v.rows + 10 {
-					tt.Frame()
+					tt.Advance(50 * time.Millisecond)
 				}
 				up := v.screen().Scrollbar().Offset
 				if up >= before {
 					t.Fatalf("drag did not reverse and scroll up: %d -> %d -> %d", before, down, up)
 				}
-				v.input(ui.InputEvent{Kind: ui.InputPointerUp, X: x, Y: top})
+				v.input(ptrEvent{kind: ui.PointerRelease, x: x, y: top})
 				tt.Frame()
 				stopped := v.screen().Scrollbar().Offset
 				for range 3 {
-					tt.Frame()
+					tt.Advance(50 * time.Millisecond)
 				}
 				if v.ticking || v.screen().Scrollbar().Offset != stopped || tt.Clipboard() == "" {
 					t.Fatal("release did not stop scrolling and copy the expanded selection")

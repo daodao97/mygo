@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/internal/darwin"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,15 +26,15 @@ func TestContentWindowFileReferenceDrop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var frames atomic.Int32
+	var built atomic.Bool
 	var zone []string
-	w := newWindow(t, mygo.WindowOptions{Title: "File reference drop fixture", Width: 400, Height: 300, Content: ui.View(func(c *ui.Context) {
-		frames.Add(1)
-		if files := ui.Box(c).Size(200, 100).DroppedFiles(); files != nil {
+	w := newWindow(t, mygo.WindowOptions{Title: "File reference drop fixture", Width: 400, Height: 300, Content: ui.View(func() {
+		built.Store(true)
+		ui.Box().Style(style.Width(200), style.Height(100)).OnFileDrop(func(files []string) {
 			zone = files
-		}
+		})
 	})})
-	eventually(t, "a frame", func() bool { return frames.Load() > 0 })
+	eventually(t, "view built", built.Load)
 	drop := func(x, y float64) (over, dropped bool) {
 		mygo.RunOnMain(func() { over, dropped = darwin.TestDropFileReferences(w.NativeHandle(), x, y, paths) })
 		return
@@ -47,7 +48,7 @@ func TestContentWindowFileReferenceDrop(t *testing.T) {
 		return len(got) > 0
 	})
 	if !slices.Equal(got, paths) {
-		t.Fatalf("file references did not resolve in DroppedFiles: got %q, want %q", got, paths)
+		t.Fatalf("file references did not resolve in OnFileDrop: got %q, want %q", got, paths)
 	}
 	var events atomic.Pointer[mygo.FileDropEvent]
 	w.OnFileDrop(func(e *mygo.FileDropEvent) { events.Store(e) })

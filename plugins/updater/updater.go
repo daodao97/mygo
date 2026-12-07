@@ -80,10 +80,10 @@ type Options struct {
 var Plugin = New(Options{})
 
 // New returns the plugin with options. Use one of them only.
-func New(opts Options) mygo.Plugin { return newPlugin(opts, openWindow) }
+func New(opts Options) mygo.Plugin { return newPlugin(opts, func(s *session) { openNative(s) }) }
 
 func init() {
-	// Package native shows the window in native UI.
+	// The bridge makes the plugin for windows of other packages too.
 	frontend.Plugin = func(opts any, open frontend.Open) mygo.Plugin {
 		return newPlugin(opts.(Options), func(s *session) { open(s) })
 	}
@@ -93,8 +93,7 @@ func init() {
 func newPlugin(opts Options, open func(*session)) mygo.Plugin {
 	u := newUpdater(opts, open)
 	return mygo.Plugin{
-		Name:    "updater",
-		Service: &service{u},
+		Name: "updater",
 		Setup: func() error {
 			if err := checkStrings(opts.Strings); err != nil {
 				return err

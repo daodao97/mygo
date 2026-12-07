@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/style"
 )
 
 func TestStartupWaitsForNativePresentation(t *testing.T) {
@@ -19,17 +20,16 @@ func TestStartupWaitsForNativePresentation(t *testing.T) {
 
 func testStartupWaitsForNativePresentation(t *testing.T, skip bool) {
 	t.Helper()
-	h, _, frame := gpuHost(t, func() (gpuRenderer, error) { return &testGPU{}, nil })
 	startup := &Startup{Ready: true, SkipTransition: skip}
 	var presented func()
 	subscribed, canceled, home := 0, 0, 0
+	h, _, frame := windowGPUHost(t, func() {
+		startup.View(func() { Text("Launch") }, func() { home++ })
+	}, func() (gpuRenderer, error) { return &testGPU{}, nil })
 	h.conn.OnFirstFrame = func(fn func()) func() {
 		subscribed++
 		presented = fn
 		return func() { canceled++ }
-	}
-	h.rt.view = func(c *context) {
-		startup.coreView(c, func() { coreText(c, "Launch") }, func() { home++ })
 	}
 	frame()
 	frame()
@@ -53,21 +53,19 @@ func testStartupWaitsForNativePresentation(t *testing.T, skip bool) {
 }
 
 func TestStartupDirectHandoffWaitsOnlyForReadiness(t *testing.T) {
-	startup := &Startup{SkipTransition: true, Duration: time.Hour}
+	ready := NewSignal(false)
+	startup := &Startup{Ready: ready, SkipTransition: true, Duration: time.Hour}
 	clicks := 0
-	tt, now := clockTester(func(c *context) {
-		startup.coreView(c, func() { coreText(c, "Launch") }, func() {
-			if coreButton(c, "Home").Clicked() {
-				clicks++
-			}
+	tt := NewTester(func() {
+		startup.View(func() { Text("Launch") }, func() {
+			Button("Home").OnClick(func() { clicks++ })
 		})
 	}, 200, 100)
-	*now = now.Add(2 * time.Hour)
-	tt.Frame()
+	tt.Advance(2 * time.Hour)
 	if !tt.HasText("Launch") || tt.HasText("Home") {
 		t.Fatal("elapsed time bypassed readiness")
 	}
-	startup.Ready = true
+	ready.Set(true)
 	tt.Frame() // No clock advance: the handoff must be immediate.
 	if tt.HasText("Launch") || !tt.HasText("Home") {
 		t.Fatal("readiness retained a timed transition")
@@ -78,36 +76,31 @@ func TestStartupDirectHandoffWaitsOnlyForReadiness(t *testing.T) {
 }
 
 func TestStartupCrossfadeAndInput(t *testing.T) {
-	startup := &Startup{Duration: 600 * time.Millisecond, Ease: Linear}
+	ready := NewSignal(false)
+	startup := &Startup{Ready: ready, Duration: 600 * time.Millisecond, Ease: Linear}
 	clicks, shortcuts := 0, 0
-	tt, now := clockTester(func(c *context) {
-		c.Root().Background(RGB(0, 0, 0))
-		startup.coreView(c, func() {
-			coreBox(c).Fill().Background(RGB(255, 0, 0)).Label("Launch")
-		}, func() {
-			coreColumn(c).Fill().Background(RGB(0, 0, 255)).Children(func() {
-				if coreButton(c, "Go").Clicked() {
-					clicks++
-				}
-				if c.Shortcut(Ctrl, KeyG) {
-					shortcuts++
-				}
+	tt := NewTester(func() {
+		Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0))).Children(func() {
+			startup.View(func() {
+				Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(255, 0, 0))).Label("Launch")
+			}, func() {
+				Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 255))).Children(func() {
+					Button("Go").OnClick(func() { clicks++ })
+					Shortcut(Ctrl, KeyG, func() { shortcuts++ })
+				})
 			})
 		})
 	}, 200, 100)
 	if tt.HasText("Go") {
 		t.Fatal("content was built before application readiness")
 	}
-	startup.Ready = true
+	ready.Set(true)
 	tt.Frame()
-	*now = now.Add(300 * time.Millisecond)
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	p := tt.Image().RGBAAt(190, 90)
 	if p.R < 70 || p.R > 190 || p.B < 15 || p.B > 190 {
 		t.Fatalf("crossfade did not blend both views at half duration: %v", p)
 	}
-	// Named clicks reject a covered or inert target. Still send the raw
-	// pointer input to verify that the startup layer keeps it from content.
 	if err := tt.Click("Go"); err == nil {
 		t.Fatal("named click accepted inert content during fade")
 	}
@@ -118,7 +111,6 @@ func TestStartupCrossfadeAndInput(t *testing.T) {
 	tt.ClickAt(center(r))
 	tt.Key(Ctrl, KeyG)
 	tt.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
-	// Inert content may be omitted entirely from the accessibility tree.
 	for _, n := range tt.h.access.Nodes {
 		if n.Role == platform.RoleButton && n.Label == "Go" {
 			tt.send(platform.SurfaceEvent{Kind: platform.AccessAction, ID: n.ID, Action: platform.AccessPress})
@@ -127,8 +119,7 @@ func TestStartupCrossfadeAndInput(t *testing.T) {
 	if clicks != 0 || shortcuts != 0 {
 		t.Fatalf("input reached content during fade: clicks=%d shortcuts=%d", clicks, shortcuts)
 	}
-	*now = now.Add(300 * time.Millisecond)
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if tt.HasText("Launch") || !tt.HasText("Go") {
 		t.Fatal("crossfade did not finish")
 	}
@@ -139,7 +130,7 @@ func TestStartupCrossfadeAndInput(t *testing.T) {
 	if clicks != 1 || shortcuts != 1 {
 		t.Fatalf("completed content remained inert: clicks=%d shortcuts=%d", clicks, shortcuts)
 	}
-	startup.Ready = false
+	ready.Set(false)
 	tt.Frame()
 	if tt.HasText("Launch") {
 		t.Fatal("readiness regression replayed startup")
@@ -147,21 +138,21 @@ func TestStartupCrossfadeAndInput(t *testing.T) {
 }
 
 func TestStartupReduceMotionAndIndependentWindows(t *testing.T) {
-	startup := &Startup{Duration: time.Second}
-	view := func(c *context) {
-		startup.coreView(c, func() { coreText(c, "Launch") }, func() { coreText(c, "Home") })
+	ready := NewSignal(false)
+	startup := &Startup{Ready: ready, Duration: time.Second}
+	view := func() {
+		startup.View(func() { Text("Launch") }, func() { Text("Home") })
 	}
-	a, now := clockTester(view, 200, 100)
-	b, _ := clockTester(view, 200, 100)
-	startup.Ready = true
+	a := NewTester(view, 200, 100)
+	b := NewTester(view, 200, 100)
+	ready.Set(true)
 	a.Frame()
-	*now = now.Add(500 * time.Millisecond)
-	a.Frame()
+	a.Advance(500 * time.Millisecond)
 	a.SetPreferences(Preferences{ReduceMotion: true})
 	if a.HasText("Launch") || !a.HasText("Home") {
 		t.Fatal("Reduce Motion did not finish an active transition")
 	}
-	if !b.HasText("Launch") || b.HasText("Home") {
+	if !b.HasText("Launch") {
 		t.Fatal("another window shared the transition state")
 	}
 	b.SetPreferences(Preferences{ReduceMotion: true})

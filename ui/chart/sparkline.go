@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -8,8 +9,9 @@ import (
 // Compute one common y scale for all series before calling Sparkline.
 type SparkSeries struct {
 	X, Y  []float32
-	Color ui.Color
+	Color style.Color
 }
+
 type SparkOptions struct {
 	Curve                              Curve
 	LineWidth, FillOpacity, LastRadius float32
@@ -17,8 +19,8 @@ type SparkOptions struct {
 
 // Sparkline is an axis-free multi-series plot, styled by its caller. It reuses
 // chart's gap handling and paths. Dense data can first be reduced with MinMax.
-func Sparkline(c *ui.Context, series []SparkSeries, options SparkOptions) ui.Element {
-	return Plot(c, Axes{}, func(area ui.Element) {
+func Sparkline(series []SparkSeries, options SparkOptions) ui.Element {
+	return Plot(Axes{}, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, r ui.Rect) { DrawSparkline(p, r, series, options) })
 	})
 }

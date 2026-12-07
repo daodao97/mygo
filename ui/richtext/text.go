@@ -1,7 +1,6 @@
 package richtext
 
 import (
-	"github.com/egoist/mygo/ui"
 	"iter"
 	"slices"
 	"strings"
@@ -9,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/rope"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // Text is text whose runs have attributes of their own, in
@@ -49,7 +50,7 @@ type Attributes struct {
 	Underline     bool
 	Strikethrough bool
 	// Color colors the text, Background highlights it.
-	Color, Background ui.Color
+	Color, Background style.Color
 	// Code shows inline code, in the editor's monospaced font. Typing at
 	// its edges does not continue it.
 	Code bool
@@ -97,22 +98,22 @@ type Attachment struct {
 	// Draw draws the attachment in r, instead of Image, as an app's chip
 	// for a mention or a file.
 	Draw func(p *ui.Painter, r ui.Rect)
-	// Element builds what the attachment shows, as a block of its own:
+	// Element makes what the attachment shows, as a block of its own:
 	// the paragraph the attachment is alone in shows the element instead
 	// of a line of text, as wide as the text is and as high as the
-	// element is, as a card or a chart of the app's. The editor builds
-	// it in the frames the paragraph is in view, and the text below it
-	// moves as it is high: the paragraph takes the height the element was
-	// laid out at, from the frame after, and Height until it is laid
-	// out, and while it is out of view.
+	// element is, as a card or a chart of the app's. The editor makes it
+	// once as the paragraph comes into view, width the text's width then,
+	// and keeps it while the paragraph shows; the text below it moves as
+	// it is high.
 	//
 	// An attachment that is not alone in its paragraph is shown as an
-	// image or a drawing is, and its element is not built.
-	Element func(c *ui.Context, width float32) ui.Element
-	// KeepBuilt builds the element whether the paragraph is in view or not:
-	// an element that fills in while the text is scrolled away keeps its
-	// state and its height, and the text comes back to it as it was. The
-	// editor builds the elements of the paragraphs in view anyway.
+	// image or a drawing is, and its element is not made.
+	Element func(width float32) ui.Element
+	// KeepBuilt makes the element whether the paragraph is in view or
+	// not, and keeps it: an element that keeps state, as a video playing
+	// or a form half filled, keeps it while the text is scrolled away,
+	// and its height, and the text comes back to it as it was. The
+	// editor makes the elements of the paragraphs in view anyway.
 	KeepBuilt bool
 	// Data is the app's.
 	Data any
@@ -122,7 +123,7 @@ type Attachment struct {
 func (a *Attachment) size() (w, h float32) {
 	w, h = a.Width, a.Height
 	if a.Image != nil && (w <= 0 || h <= 0) {
-		iw, ih := ui.ImageSize(a.Image)
+		iw, ih := imageSize(a.Image)
 		switch {
 		case w <= 0 && h <= 0:
 			w, h = iw, ih
@@ -133,6 +134,18 @@ func (a *Attachment) size() (w, h float32) {
 		}
 	}
 	return max(w, 1), max(h, 1)
+}
+
+// imageSize returns the size of an image in DIPs.
+func imageSize(src ui.ImageSource) (float32, float32) {
+	switch x := src.(type) {
+	case *ui.Bitmap:
+		w, h := x.Size()
+		return float32(w), float32(h)
+	case *ui.SVG:
+		return x.Size()
+	}
+	return 0, 0
 }
 
 // ObjectReplacement is the character an Attachment takes in a text.
@@ -163,6 +176,9 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	if s.List != Tasks {
 		s.Checked = false
 	}
+	if s.Align > AlignEnd {
+		s.Align = AlignStart
+	}
 	if s.Row > BodyRow {
 		s.Row = NoRow
 	}
@@ -175,6 +191,15 @@ func (s ParagraphStyle) normalized() ParagraphStyle {
 	}
 	return s
 }
+
+// Alignment is how a paragraph's lines align.
+type Alignment uint8
+
+const (
+	AlignStart Alignment = iota
+	AlignCenter
+	AlignEnd
+)
 
 // ParagraphStyle is the style of a paragraph of an Text: what it
 // is (a heading, an item of a list, a quote, a block of code) and how its
@@ -190,8 +215,9 @@ type ParagraphStyle struct {
 	// Indent is how many levels the paragraph is indented: the level of a
 	// list's item, from 0.
 	Indent int `json:"indent,omitempty"`
-	// Align aligns its lines: Start (the default), Center or End.
-	Align ui.Align `json:"align,omitempty"`
+	// Align aligns its lines: AlignStart (the default), AlignCenter or
+	// AlignEnd.
+	Align Alignment `json:"align,omitempty"`
 	// Quote and CodeBlock show the paragraph as a quotation, or as code in
 	// the monospaced font, its spaces kept.
 	Quote bool `json:"quote,omitempty"`
@@ -425,7 +451,7 @@ func (t Text) paraStart(p int) int {
 	if p <= 0 {
 		return 0
 	}
-	return rope.Prefix(t.text, rope.LineStart(t.text, p)).Runes
+	return rope.LineStartRunes(t.text, p)
 }
 
 // ParagraphRange returns where the paragraph holding rune i starts and
@@ -614,11 +640,12 @@ func (t Text) Replace(start, end int, with Text) Text {
 		case f.n > 0:
 			style = f.style
 		}
+		id := last.id
 		style.ID = last.style.ID
 		if headN > 0 || f.n > 0 {
-			style.ID = first.style.ID
+			style.ID, id = first.style.ID, first.id
 		}
-		out = append(out, richPara{id: first.id, style: style, n: headN + f.n + tailN, runs: runs})
+		out = append(out, richPara{id: id, style: style, n: headN + f.n + tailN, runs: runs})
 	} else {
 		// Split at its start, the paragraph's text goes to the last part,
 		// with its ID.
@@ -632,7 +659,11 @@ func (t Text) Replace(start, end int, with Text) Text {
 		if moved {
 			style.ID = ""
 		}
-		out = append(out, richPara{id: first.id, style: style, n: headN + f.n, runs: cutRuns(head, f.runs, 0, f.n+1)})
+		firstID := first.id
+		if moved {
+			firstID = paraIDs.Add(1)
+		}
+		out = append(out, richPara{id: firstID, style: style, n: headN + f.n, runs: cutRuns(head, f.runs, 0, f.n+1)})
 		for _, f := range frag[1 : len(frag)-1] {
 			f.id = paraIDs.Add(1)
 			f.style.ID = ""
@@ -649,6 +680,7 @@ func (t Text) Replace(start, end int, with Text) Text {
 			id = last.id
 			style.ID = last.style.ID
 		case moved:
+			id = first.id
 			style.ID = first.style.ID
 		}
 		runs := cutRuns(nil, f.runs, 0, f.n)

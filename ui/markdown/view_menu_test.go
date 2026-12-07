@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,13 +16,13 @@ func TestViewMenu(t *testing.T) {
 	o := &Options{
 		Reveal: &Reveal{Unit: AtOnce},
 		Menu: func(m *ui.Menu, selection string) {
-			if m.Item("Quote").Chosen() {
+			m.Item("Quote").OnClick(func() {
 				quoted = append(quoted, selection)
-			}
+			})
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(10).Children(func() { View(c, src, o) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10)).Children(func() { View(src, o) })
 	}, 600, 400)
 	if err := tt.RightClick("A second paragraph."); err != nil {
 		t.Fatal(err)
@@ -49,9 +50,9 @@ func TestViewMenu(t *testing.T) {
 func TestViewMenuShared(t *testing.T) {
 	asked := false
 	o := &Options{ShareSelection: true, Menu: func(*ui.Menu, string) { asked = true }}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(10).Selectable().ContextMenu(func(m *ui.Menu) { m.EditItems() }).Children(func() {
-			View(c, "Shared text.", o)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10)).Selectable().ContextMenu(func(m *ui.Menu) { m.EditItems() }).Children(func() {
+			View("Shared text.", o)
 		})
 	}, 600, 400)
 	if err := tt.RightClick("Shared text."); err != nil {

@@ -2,9 +2,9 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-04）
+## 快照（2026-12-07）
 
-- fork `main` 已合并 `upstream/main` 到 `e577a4d7`，含 v0.11.1（`a6b14439`）与 #940（`6e712c6e`）。
+- fork `main` 已合并 `upstream/main` 到 `763afc08`（含 `v1.0.0-beta.4`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
 - fork 独有 200 个非合并提交，与上游的增删差异约 36,700 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
@@ -165,6 +165,20 @@
 
   增量均来自上游通用改动：macOS 来自 #2672 托盘延迟构建/输入区监听管理与 #2535 拖放读取；Windows `counter-native` 较大增量来自 #2688/#2695（`ui.init` 链入 `d3d11.Prepare` 预建设备）与 #2701（DXGI 主显示器适配器选择）。两款应用均未新增反射方法查找挂点。
 - 2026-12-04 同步上游 2 个提交（`6c848a1d..e577a4d7`），无冲突：#2718（`audio/flac` 打开时跳过 STREAMINFO 之后的元数据体）与 `website/wrangler.jsonc` 开启 `preview_urls`。两处均无 fork 改动，不涉及核心包、UI、后端或依赖，未复测发布体积。验证：macOS/Linux/Windows `CGO_ENABLED=0 go build ./...`、`go vet . ./ui ./audio/...`、`go test -count=1 ./audio/...`、`go test -race -count=1 ./audio/flac` 及 `../Miya`（临时 `go.work`）的 `go build ./...` 全部通过。
+- 2026-12-07 同步上游 1,099 个提交（`e577a4d7..763afc08`，含 `v1.0.0-beta.1`～`v1.0.0-beta.4`、#2764 1.0 保留模式/信号原生 UI 重写、Linux GTK 4 + Vulkan），并按 [docs/ui/migration.md](docs/ui/migration.md) 将本仓库所有 fork 扩展、插件与测试迁移至 1.0 API：
+  - **按规则 1 删除/以上游为准**：删除已被 1.0 移除的 `internal/uigen`、`ui/api_gen.go` 及立即模式旧文件（`ui/context.go`、`element.go`、`frame.go`、`handler.go`、`headless.go`、`inspector_details.go`、`layoutcache_test.go`、`runtime.go`、`scroll.go`、`textselection.go`、`touch_back.go`、`inline_solid_test.go`、`ui/richtext/view.go`）；`internal/linux/menu.go` 取上游 GTK 4 + D-Bus StatusNotifierItem 实现；`internal/platform/surface.go` 取上游 `KeyCaptureSurface` 与 `SurfaceNative.DMABUF`，移除未使用的 `SwapIntervalSurface`/`FramePresenter`；`ui/richtext` 的 fork `OnPaste`/`OnCopy`/`OnInput` 已被上游 1.0 `EditorOptions.OnCommand` 与 `OnKey` 覆盖，删除 fork 版本与对应旧测试；`ui/touch.go` 的 `OnLongPress`、`OnPinch`、`OnPointer`/`DragAxis` 与触摸防悬停（`lastTouch`）已由上游 1.0 原生提供。`docs/ui/*`、`docs/architecture.md`、`docs/plugins/*` 与 `bun.lock` 取上游 1.0 基线，`README.md` 保留 fork 版本。
+  - **迁移并保留的 fork 扩展**：
+    - 核心 `ui`：`FrameAverage`/`FrameReading`/`HeapBytes`/`HeapReadingNow`（`ui/diagnostics.go`，接入 `engine.frame`）、`FramePhases`（`phaseAnimate`）、`ui/framewhy.go`、`Context.Blur`（替代旧 `Services.Blur`）、`DecodeBitmapSize`、`KeyboardASCII`、`WindowOptions.ExtendIntoSafeArea`/`ownsSafeArea`、`firstFramePresented`/`FrameSubmitted`、`Tester.SetExtendIntoSafeArea`/`SetRefreshRate`、`Painter.AnimationFrameRate` 非活跃窗口半速、`ui.Startup`（改为 1.0 信号/动画 `Ready any` + `View(splash, content)`，并在 `shortcutHeld` 拦截 `goingAway` 惰性子树快捷键）、`ComboboxParts.Inline`、`Router` 的 `DisableBackGesture`/`PageStack`/`Reset`/`History`/`Transitioning` 及 JSON 持久化（`ui/router_state.go`）、触摸扩展 `AlwaysBounce`/`TouchPointer`/`KeyboardDismiss`/`OnGesture` 及 `dragsPress` 优先于外层 `dragAlong` 的滑块仲裁修复。已运行 `go test ./internal/uimigrate -update` 更新 `internal/uimigrate` 迁移表以包含上述 fork API。
+    - 子包、插件与测试：`ui/chart/sparkline.go`、`ui/markdown` 的 `Options.Menu`、`plugins/keyboardbar`（1.0 `Bar(actions, expanded *ui.Signal[bool], handler)`）、`plugins/loading`（`Options.FPS`/`DefaultFPS` 作为显式限频选项，默认跟随 1.0 的增量局部重绘）、`plugins/terminal`（保留 `AdaptiveColors`、`OnRenderEvent`、`CopyRawText`、`SelectedText`/`SelectAll`/`SelectionAnchor`、`SelectOnDrag`、`OpenLinksOnTap`、`hardWrappedFileAt`、`FixedCols`/`FixedRows`/`FitToView`/光标跟随、`ActiveCursor`、`OnSubmit func(*ui.Context)`、`input_context.go`、`software_keys.go`、`resume.go` 与全套测试迁移，并修复单行更新时的右侧背景延伸重绘）、`content_test.go` 与 `internal/e2e` 的 3 个 Darwin 回归测试全部迁移至 1.0。
+  - **下游说明**：`../miya` 当前工作区存在未提交改动且尚未迁移到 MyGo 1.0 `ui`，本次未改动 `../miya`；Miya 升级伪版本时需按 `mygo migrate-ui -write .` 与 `docs/ui/migration.md` 做 1.0 迁移。
+  - **验证**：macOS/Linux/Windows 的 `CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go vet -tags mygo_noinspector ./...`，`js/wasm` vet，iOS（Xcode iphoneos SDK）与 Android（NDK）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet，`internal/e2e` 测试编译，`mygo vet` 检查 `ui/chart`、`plugins/keyboardbar`、`plugins/loading`、`plugins/terminal` 均零警告；Go 单元测试覆盖根包、`ui`、`ui/chart`、`ui/editor`、`ui/richtext`、`ui/markdown/...`、`style`、`internal/reactive`、`internal/raster`、`internal/scene`、`internal/platform`、`internal/mobile/...`、`internal/darwin`、`internal/gpu/metal`、`internal/uimigrate`、`audio/...`、`transfer`、`i18n`、`cmd/mygo`（`-short`）及全部插件，全部通过；`-race` 覆盖根包、`internal/uimigrate`、`ui/chart`、`ui/markdown`、`ui/richtext`、`plugins/keyboardbar`、`plugins/loading` 通过；Bun 1.4.5 的 287 项测试与 `tsc --noEmit` 通过。`internal/text` 的 `TestBreakAllEngine/cjk` 在本机中文系统字体（PingFang SC 标点挤压）下报宽差，属于上游 #2815 在中文 macOS 字体下的既有行为，非 fork 引入。
+  - **发布体积**（arm64，`-trimpath -tags mygo_noinspector -ldflags '-s -w -X github.com/egoist/mygo.production=1'`，Windows 另加 `-H=windowsgui`，`-buildvcs=false`）：
+
+    | 平台 | counter-native 同步前 → 后（字节） | hello 同步前 → 后（字节） |
+    |---|---:|---:|
+    | macOS | 10,295,058 → 9,489,170（-805,888） | 9,971,042 → 9,971,474（+432） |
+    | Linux | 9,765,127 → 9,175,303（-589,824） | 9,502,983 → 9,502,983（不变） |
+    | Windows | 10,496,512 → 9,756,672（-739,840） | 9,837,568 → 9,847,808（+10,240） |
 
 ## 规则
 

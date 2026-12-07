@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,22 +15,22 @@ func TestScrollbarCancelStopsDragging(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 400, 200)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 400, 200)
 	term.Feed([]byte(strings.Repeat("a line of scrollback\r\n", 100)))
 	tt.Frame()
 	v := term.v
-	v.input(ui.InputEvent{Kind: ui.InputPointerDown, X: 395, Y: 188})
+	v.input(ptrEvent{kind: ui.PointerPress, x: 395, y: 188})
 	if !v.barHeld {
 		t.Fatal("the scroll bar did not take the drag")
 	}
-	v.input(ui.InputEvent{Kind: ui.InputPointerUp, Canceled: true, X: 395, Y: 188})
+	v.input(ptrEvent{kind: ui.PointerCancel, x: 395, y: 188})
 	offset := func() uint64 {
 		term.mu.Lock()
 		defer term.mu.Unlock()
 		return term.term.Scrollbar().Offset
 	}
 	before := offset()
-	v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: 395, Y: 10})
+	v.input(ptrEvent{kind: ui.PointerMove, x: 395, y: 10})
 	if got := offset(); got != before {
 		t.Fatalf("moving after cancellation scrolled from %d to %d", before, got)
 	}
@@ -49,7 +50,7 @@ func TestScrollbarKeepsExistingTextDrag(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer term.Close()
-			tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 400, 200)
+			tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 400, 200)
 			term.Feed([]byte(strings.Repeat("a line of scrollback\r\n", 100)))
 			if tracked {
 				term.Feed([]byte("\x1b[?1002h\x1b[?1006h"))

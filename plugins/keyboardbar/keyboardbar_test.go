@@ -8,9 +8,9 @@ import (
 
 func TestCapShowsAndLabelNames(t *testing.T) {
 	var got string
-	expanded := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		Bar(c, []Action{{ID: "backspace", Label: "Backspace", Cap: "⌫"}}, &expanded, func(id string) { got = id })
+	expanded := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		Bar([]Action{{ID: "backspace", Label: "Backspace", Cap: "⌫"}}, expanded, func(id string) { got = id })
 	}, 400, 100)
 	// HasText also reads accessible names, so only the cap's presence is
 	// checked here; the label is checked by clicking it.

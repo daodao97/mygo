@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func TestSnapshotReplacementPreservesReadingAcrossAppendedOutput(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSnapshotReplacementPreservesReadingAcrossAppendedOutput(t *testing.T) {
 					source.Feed([]byte(fmt.Sprintf("row %04d 中文🙂 reading position\r\n", i)))
 				}
 				phone.Feed(source.Snapshot())
-				tt := ui.NewTester(func(c *ui.Context) { View(c, phone).Fill() }, 390, 620)
+				tt := newTester(func() { View(phone).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 390, 620)
 				phone.mu.Lock()
 				screen := phone.v.screen()
 				screen.ScrollBy(-100)
@@ -133,7 +133,7 @@ func TestConnectionSnapshotReplacesScreenBeforeFollowingOutput(t *testing.T) {
 	}
 	defer term.Close()
 	term.Feed([]byte("old history\r\nold screen"))
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 400, 200)
+	tt := newTester(func() { View(term).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 400, 200)
 	conn.updates <- snapshotUpdate{cols: 100, rows: 32, snapshot: []byte("replacement")}
 	waitFor(t, tt, "replacement snapshot", func() bool {
 		cols, rows := term.Size()

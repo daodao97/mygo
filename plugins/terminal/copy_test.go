@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,7 +15,7 @@ func TestCopyModesUseSameSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 400, 200)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 400, 200)
 	term.Feed([]byte("\x1b[2m1.\x1b[0m \x1b[8m**\x1b[28m\x1b[1mfirst\x1b[22m\x1b[8m**\x1b[0m\r\n2. second"))
 	tt.Frame()
 	mods := ui.Ctrl | ui.Shift
@@ -69,7 +70,7 @@ func TestSelectionLeavesClipboardByDefault(t *testing.T) {
 	}
 	defer term.Close()
 	term.Feed([]byte("hello world"))
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill().AutoFocus() }, 400, 200)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 400, 200)
 	tt.SetClipboard("keep")
 	x0, y0 := cellCenter(term, 0, 0)
 	x1, y1 := cellCenter(term, 4, 0)

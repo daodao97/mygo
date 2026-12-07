@@ -276,8 +276,8 @@ type WindowOptions struct {
 	// The view first runs once NewWindow returned, so that it can use the
 	// window NewWindow returns, kept in a variable:
 	//
-	//	a.win = mygo.NewWindow(mygo.WindowOptions{Content: ui.View(func(c *ui.Context) {
-	//		ui.Text(c, a.win.Title())
+	//	a.win = mygo.NewWindow(mygo.WindowOptions{Content: ui.View(func() {
+	//		ui.Text(a.win.Title())
 	//	})})
 	//
 	// Called on the main thread, as in App.WhenReady or an event handler,

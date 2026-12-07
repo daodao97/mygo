@@ -564,3 +564,14 @@ func requireForeground(t *testing.T, w *mygo.Window) {
 // Only X servers keep a keyboard's state for the tests after a test: see
 // left_behind_linux_test.go.
 func keyboardState() (state string, restore func()) { return "", func() {} }
+
+// pointerOnContent moves the system's pointer to (x, y) DIPs of w's
+// content, as a mouse would: what was under the pointer before, as a panel
+// that opened under it, is hovered no more.
+func pointerOnContent(w *mygo.Window, x, y float64) {
+	mygo.RunOnMain(func() { win.TestInputMove(w.NativeHandle(), x, y) })
+}
+
+// accessCan reports whether assistive technology can do an action: on
+// Windows, all the tests do.
+func accessCan(string) bool { return true }

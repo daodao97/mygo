@@ -3,6 +3,7 @@ package terminal
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,12 +17,13 @@ func TestClearSelectionPreservesScreenClipboardAndRemoteInput(t *testing.T) {
 	defer term.Close()
 	term.Feed([]byte("\x1b[?1002h\x1b[?1006hhello world"))
 	initialized := false
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := newTester(func() {
+		c := ui.Current()
 		if !initialized {
 			c.WriteClipboard("keep this clipboard")
 			initialized = true
 		}
-		View(c, term).Fill()
+		View(term).Style(s.Width(s.Fill), s.Height(s.Fill))
 	}, 393, 300)
 	term.SelectAll()
 	if _, ok := term.SelectedText(); !ok {

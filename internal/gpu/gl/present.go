@@ -12,8 +12,8 @@ import (
 var errNoContext = errors.New("gl: no current context")
 
 // Presenter shows frames drawn in memory in the bound framebuffer: what a
-// GtkGLArea shows when its content draws on the CPU after all, as when the
-// GL renderer fails. GTK shows only what OpenGL draws into a GtkGLArea.
+// surface drawing with GL shows when its content draws on the CPU after
+// all, as when the GL renderer fails.
 type Presenter struct {
 	context uintptr
 	tex, fb uint32

@@ -746,34 +746,6 @@ func TestNextCheck(t *testing.T) {
 	}
 }
 
-func TestPage(t *testing.T) {
-	fr := newText("fr-FR", map[string]Strings{"fr": {ReleaseNotes: "<b>Notes</b>"}})
-	v := view{Title: "</script><script>alert(1)</script>", Notes: markdown.Parse("A **bug**"), Buttons: fr.ok()}
-	p := page(fr.texts(), "data:image/png;base64,AAAA", v)
-	if strings.Contains(p, "{{") {
-		t.Error("a placeholder was left")
-	}
-	if strings.Contains(p, "</script><script>alert") {
-		t.Error("the view is not escaped")
-	}
-	i := strings.Index(p, "'nonce-")
-	nonce := p[i+7 : i+7+strings.IndexByte(p[i+7:], '\'')]
-	if len(nonce) < 20 || !strings.Contains(p, `<script nonce="`+nonce+`">`) {
-		t.Errorf("nonce %q", nonce)
-	}
-	if !strings.Contains(p, `src="data:image/png;base64,AAAA"`) {
-		t.Error("no icon")
-	}
-	for _, want := range []string{
-		`<html lang="fr" dir="ltr">`, "<title>Mise à jour de logiciels</title>", "&lt;b&gt;Notes&lt;/b&gt;",
-		`"notes":"\u003cp\u003eA \u003cstrong\u003ebug\u003c/strong\u003e\u003c/p\u003e"`, // the notes in HTML, escaped
-	} {
-		if !strings.Contains(p, want) {
-			t.Errorf("the page lacks %s", want)
-		}
-	}
-}
-
 // A state file that cannot be read is not one that is not there: the
 // version the user skipped and the last check stay in it, and are not
 // replaced by a fresh state on the next save.

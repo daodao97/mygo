@@ -211,6 +211,12 @@ var _ platform.FrameRateSurface = (*surface)(nil)
 // draw with their GPUs.
 func (s *surface) PresentPixels([]byte, int, int, int) {}
 
+// CaptureKeys has nothing to do: the hosts give the keys of a hardware
+// keyboard to the content first, and an app has no menus with shortcuts
+// on a phone. What the system keeps (an iPad's Cmd+Tab and Globe keys,
+// Android's Home) never reaches the app.
+func (s *surface) CaptureKeys(on bool) {}
+
 // SetCursor shows a mouse's or a trackpad's pointer, on an iPad or a Chromebook.
 func (s *surface) SetCursor(c platform.Cursor) {
 	if c == s.cursor {

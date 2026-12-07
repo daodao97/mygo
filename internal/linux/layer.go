@@ -6,12 +6,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/internal/platform"
 )
 
-// gtk-layer-shell makes panels surfaces of the wlr-layer-shell protocol
+// gtk4-layer-shell makes panels surfaces of the wlr-layer-shell protocol
 // on Wayland compositors that speak it (Sway, Hyprland, KDE Plasma,
 // COSMIC…), as launchers there do (Ulauncher, Walker, anyrun), and
 // overlays too (overlayWindow), as on-screen displays there are: above
@@ -22,6 +23,8 @@ import (
 var (
 	layerOnce      sync.Once
 	layerSupported bool
+	// layerLib is gtk4-layer-shell, loaded before GTK (preloadLayerShell).
+	layerLib ptr
 
 	gtkLayerIsSupported              func() bool
 	gtkLayerInitForWindow            func(w ptr)
@@ -30,11 +33,24 @@ var (
 	gtkLayerSetAnchor                func(w ptr, edge int32, anchor bool)
 	gtkLayerSetMargin                func(w ptr, edge int32, margin int32)
 	gtkLayerSetMonitor               func(w ptr, monitor ptr)
-	gtkLayerSetKeyboardMode          func(w ptr, mode int32) // 0.6
+	gtkLayerSetKeyboardMode          func(w ptr, mode int32)
 	gtkLayerSetExclusiveZone         func(w ptr, zone int32)
-	gtkLayerSetKeyboardInteractivity func(w ptr, v bool) // before 0.6
-	gdkDisplayGetMonitorAtPoint      func(d ptr, x, y int32) ptr
+	gtkLayerSetKeyboardInteractivity func(w ptr, v bool) // never set: gtk4-layer-shell has modes
 )
+
+// preloadLayerShell loads gtk4-layer-shell before GTK, on Wayland, where
+// it is installed: it stands in for some functions of libwayland-client,
+// and must come before it to. Where it is not, panels and overlays are
+// windows as others.
+func preloadLayerShell() {
+	if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("XDG_SESSION_TYPE") != "wayland" {
+		return
+	}
+	if backend := os.Getenv("GDK_BACKEND"); backend != "" && !strings.HasPrefix(backend, "wayland") && !strings.Contains(backend, "*") {
+		return
+	}
+	layerLib, _ = open("libgtk4-layer-shell.so.0")
+}
 
 const (
 	layerOverlay = 3 // GTK_LAYER_SHELL_LAYER_OVERLAY
@@ -51,8 +67,8 @@ const (
 // and overlays can be layer surfaces.
 func loadLayerShell() bool {
 	layerOnce.Do(func() {
-		lib, err := open("libgtk-layer-shell.so.0")
-		if err != nil {
+		lib := layerLib
+		if lib == 0 {
 			return
 		}
 		ok := bind(lib, &gtkLayerIsSupported, "gtk_layer_is_supported") &&
@@ -63,10 +79,7 @@ func loadLayerShell() bool {
 			bind(lib, &gtkLayerSetMargin, "gtk_layer_set_margin") &&
 			bind(lib, &gtkLayerSetMonitor, "gtk_layer_set_monitor") &&
 			bind(lib, &gtkLayerSetExclusiveZone, "gtk_layer_set_exclusive_zone") &&
-			bind(libGDK, &gdkDisplayGetMonitorAtPoint, "gdk_display_get_monitor_at_point")
-		if !bind(lib, &gtkLayerSetKeyboardMode, "gtk_layer_set_keyboard_mode") {
-			ok = ok && bind(lib, &gtkLayerSetKeyboardInteractivity, "gtk_layer_set_keyboard_interactivity")
-		}
+			bind(lib, &gtkLayerSetKeyboardMode, "gtk_layer_set_keyboard_mode")
 		layerSupported = ok && gtkLayerIsSupported()
 	})
 	return layerSupported
@@ -180,7 +193,7 @@ func (w *window) layerPressed() {
 // placeLayer puts a layer surface's top-left corner at x, y, on the output
 // there, with margins from that output's top and left edges.
 func (w *window) placeLayer(x, y int) {
-	m := gdkDisplayGetMonitorAtPoint(gdkDisplayGetDefault(), int32(x), int32(y))
+	m := monitorAt(x, y)
 	var g gdkRectangle
 	gdkMonitorGetGeometry(m, &g)
 	gtkLayerSetMonitor(w.win, m)
@@ -209,7 +222,7 @@ func (w *window) setLayerBounds(r platform.Rect) {
 // window asks to be, not by its default size.
 func (w *window) sizeLayer(width, height int32) {
 	gtkWidgetSetSizeRequest(w.win, width, height)
-	gtkWindowResize(w.win, width, height)
+	gtkWindowSetDefaultSize(w.win, width, height)
 }
 
 // layerMove is a move of a layer surface by the pointer, or a resize from
@@ -224,15 +237,14 @@ type layerMove struct {
 // coordinates count from the surface, which moves under it: it has gone
 // as far as the surface moved, and as the pointer moved in it since the
 // press.
-func (w *window) moveLayer(event ptr) bool {
-	// GdkEventMotion: state 48, x_root 64, y_root 72.
-	if field[uint32](event, 48)&(1<<8) == 0 {
+func (w *window) moveLayer(x, y float64, state uint32) bool {
+	if state&(1<<8) == 0 { // GDK_BUTTON1_MASK
 		w.layerMove = nil
 		return false
 	}
 	m, now := w.layerMove, w.layerBounds()
-	dx := now.X - m.start.X + int(math.Round(field[float64](event, 64)-w.press.rootX))
-	dy := now.Y - m.start.Y + int(math.Round(field[float64](event, 72)-w.press.rootY))
+	dx := now.X - m.start.X + int(math.Round(x-w.press.x))
+	dy := now.Y - m.start.Y + int(math.Round(y-w.press.y))
 	r := m.start
 	if m.edge < 0 {
 		r.X, r.Y = r.X+dx, r.Y+dy
@@ -277,20 +289,18 @@ func (w *window) moveLayer(event ptr) bool {
 // layerBounds returns where a layer surface is: where it was put, or the
 // middle of its output, as the compositor centers it.
 func (w *window) layerBounds() platform.Rect {
-	var width, height int32
-	gtkWindowGetSize(w.win, &width, &height)
+	width, height := w.size()
 	r := platform.Rect{Width: int(width), Height: int(height)}
 	if p := w.layerAt; p != nil {
 		r.X, r.Y = p.X, p.Y
 		return r
 	}
-	d := gdkDisplayGetDefault()
 	var m ptr
-	if gw := gtkWidgetGetWindow(w.win); gw != 0 && gtkWidgetGetMapped(w.win) {
-		m = gdkDisplayGetMonitorAtWin(d, gw)
+	if s := w.gdkSurface(); s != 0 && gtkWidgetGetMapped(w.win) {
+		m = gdkDisplayGetMonitorAtSurface(gdkDisplayGetDefault(), s)
 	}
 	if m == 0 {
-		m = gdkDisplayGetPrimaryMonitor(d)
+		m = primaryMonitor()
 	}
 	if m == 0 {
 		return r

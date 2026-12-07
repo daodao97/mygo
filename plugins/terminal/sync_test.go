@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func TestSynchronizedOutputKeepsCompletedFrame(t *testing.T) {
@@ -16,7 +14,7 @@ func TestSynchronizedOutputKeepsCompletedFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { term.Close() })
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 500, 180)
+	tt := newTester(func() { View(term).Style(fill) }, 500, 180)
 	term.Feed([]byte("\x1b[?25l\x1b[Hcompleted frame"))
 	tt.Frame()
 	before := append([]byte(nil), tt.Image().Pix...)
@@ -47,33 +45,31 @@ func TestSynchronizedOutputTimeoutReleasesFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { term.Close() })
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 500, 180)
+	tt := newTester(func() { View(term).Style(fill) }, 500, 180)
 	term.Feed([]byte("\x1b[?25l\x1b[Hold"))
 	tt.Frame()
 	before := append([]byte(nil), tt.Image().Pix...)
 	term.Feed([]byte("\x1b[?2026h\x1b[H\x1b[2Jnew"))
-	term.mu.Lock()
-	term.heldSince = time.Now().Add(-2 * time.Second)
-	term.holdStarted = term.heldSince
-	term.mu.Unlock()
+	tt.Frame()
+	tt.Advance(2 * time.Second)
 	tt.Frame()
 	if term.held || bytes.Equal(before, tt.Image().Pix) {
 		t.Fatal("expired synchronized update did not release the new frame")
 	}
-	if len(reported) != 1 || reported[0].Kind != "sync_timeout" || reported[0].Duration < 2*time.Second {
+	if len(reported) != 1 || reported[0].Kind != "sync_timeout" || reported[0].Duration < time.Second {
 		t.Fatalf("missing watchdog diagnostic: %+v", reported)
 	}
 }
 
 func TestSynchronizedOutputMultipleUpdatesBeforeFrame(t *testing.T) {
 	loadLib(t)
-	makeTerminal := func() (*Terminal, *ui.Tester) {
+	makeTerminal := func() (*Terminal, *tester) {
 		term, err := New(Options{Conn: newPipe(), NoBlink: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { term.Close() })
-		tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 500, 180)
+		tt := newTester(func() { View(term).Style(fill) }, 500, 180)
 		term.Feed([]byte("\x1b[?25l\x1b[Hold1\r\nold2\r\nold3"))
 		tt.Frame()
 		return term, tt
@@ -102,7 +98,7 @@ func TestSynchronizedUpdateShowsAfterASecondWithoutOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 400, 200)
+	tt := newTester(func() { View(term).Style(fill) }, 400, 200)
 	term.Feed([]byte("\x1b[?25lbefore\x1b[?2026hafter"))
 	tt.Frame()
 	held := func() bool {

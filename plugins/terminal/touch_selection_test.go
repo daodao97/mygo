@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
@@ -14,9 +15,9 @@ func TestMobileLongPressSelectsAndExpandsWithoutRemoteMouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	term.Feed([]byte("\x1b[?1002h\x1b[?1006hhello 中文🙂 world"))
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 393, 300)
+	tt := newTester(func() { View(term).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 393, 300)
 	x, y := cellCenter(term, 2, 0)
-	term.v.input(ui.InputEvent{Kind: ui.InputLongPress, X: x, Y: y})
+	term.v.longPressAt(x, y)
 	tt.Frame()
 	if text, ok := term.SelectedText(); !ok || text != "hello" {
 		t.Fatalf("long press selected %q", text)
@@ -25,8 +26,8 @@ func TestMobileLongPressSelectsAndExpandsWithoutRemoteMouse(t *testing.T) {
 		t.Fatal("selection actions obstructed the active drag")
 	}
 	x1, y1 := cellCenter(term, 15, 0)
-	term.v.input(ui.InputEvent{Kind: ui.InputPointerMove, X: x1, Y: y1, Button: 0})
-	term.v.input(ui.InputEvent{Kind: ui.InputPointerUp, X: x1, Y: y1, Button: 0})
+	term.v.input(ptrEvent{kind: ui.PointerMove, x: x1, y: y1, button: 0})
+	term.v.input(ptrEvent{kind: ui.PointerRelease, x: x1, y: y1, button: 0})
 	tt.Frame()
 	if copied := tt.Clipboard(); !strings.Contains(copied, "hello 中文🙂 world") {
 		t.Fatalf("expanded selection copied %q", copied)
@@ -41,8 +42,8 @@ func TestMobileLongPressSelectsAndExpandsWithoutRemoteMouse(t *testing.T) {
 	if data := conn.take(term); data != "" {
 		t.Fatalf("mobile selection reached remote program: %q", data)
 	}
-	term.v.input(ui.InputEvent{Kind: ui.InputPointerDown, X: x, Y: y, Button: 0})
-	term.v.input(ui.InputEvent{Kind: ui.InputPointerUp, X: x, Y: y, Button: 0})
+	term.v.input(ptrEvent{kind: ui.PointerPress, x: x, y: y, button: 0})
+	term.v.input(ptrEvent{kind: ui.PointerRelease, x: x, y: y, button: 0})
 	tt.Frame()
 	term.Close()
 }

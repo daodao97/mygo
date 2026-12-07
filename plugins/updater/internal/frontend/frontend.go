@@ -1,6 +1,5 @@
 // Package frontend is what the updater shares with the windows that show
-// its sessions: package updater shows them in a web page, package native
-// in native UI.
+// its sessions, which package updater draws in native UI.
 package frontend
 
 import (

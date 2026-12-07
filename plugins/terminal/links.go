@@ -346,58 +346,6 @@ func spanMatch(m linkMatch, cols []int, x0, x1 int) linkMatch {
 
 func (m linkMatch) valid() bool { return m.URL != "" || m.Path != "" }
 
-// linkAt reads just the pointed logical line, never the full scrollback.
-// The emulator lock is held by its caller.
-func (v *view) linkAt(x, y float32) linkMatch {
-	if v.t.term == nil || v.cellW == 0 || v.overScrollbar(x, y) || x*v.scale < float32(v.ox) || y*v.scale < float32(v.oy) ||
-		x*v.scale >= float32(v.ox+v.cols*v.cellW) || y*v.scale >= float32(v.oy+v.rows*v.cellH) {
-		return linkMatch{}
-	}
-	col, row := v.cellAt(x, y)
-	if ref, ok := v.t.term.CellAt(col, row); ok {
-		if url := v.t.term.Hyperlink(ref); url != "" {
-			// The hyperlink's cells around the pointed one, counted across
-			// the viewport as upstream does: a row's edge is crossed only
-			// where the row soft-wraps, so a long hyperlink is one link.
-			at := func(i int) bool {
-				ref, ok := v.t.term.CellAt(i%v.cols, i/v.cols)
-				return ok && v.t.term.Hyperlink(ref) == url
-			}
-			a, b := row*v.cols+col, row*v.cols+col+1
-			for a > 0 && (a%v.cols != 0 || v.wraps(a/v.cols-1)) && at(a-1) {
-				a--
-			}
-			for b < v.rows*v.cols && (b%v.cols != 0 || v.wraps(b/v.cols-1)) && at(b) {
-				b++
-			}
-			start := a / v.cols
-			return linkMatch{linkTarget: linkTarget{URL: url}, raw: url, cellA: a - start*v.cols, cellB: b - start*v.cols, row: start}
-		}
-	}
-	if m := v.hardWrappedFileAt(col, row); m.valid() && v.t.opts.OpenLink != nil {
-		return m
-	}
-	text, cols, start := v.t.term.LogicalRowText(row)
-	m := matchLink(text, cols, col+(row-start)*v.cols)
-	if m.Path != "" && v.t.opts.OpenLink == nil {
-		return linkMatch{}
-	}
-	if m.valid() {
-		m.setCells(cols, start)
-	}
-	return m
-}
-
-// wraps reports whether row r of the viewport soft-wraps into the next;
-// the emulator lock is held.
-func (v *view) wraps(r int) bool {
-	if r < 0 || r >= v.rows-1 {
-		return false
-	}
-	_, wrap := v.t.term.Row(r)
-	return wrap
-}
-
 func (m *linkMatch) setCells(cols []int, start int) {
 	m.cellA, m.cellB, m.row = cols[m.start], cols[m.end-1]+1, start
 	if m.end < len(cols) {

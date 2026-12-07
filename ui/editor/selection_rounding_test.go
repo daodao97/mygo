@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -99,10 +100,10 @@ func newSelectionTest(t *testing.T, text string) *editorTest {
 	t.Helper()
 	ct := newEditorTest(t, "", text)
 	ct.st.Theme = &Theme{
-		Background:        ui.RGB(255, 255, 255),
-		Text:              ui.RGB(0, 0, 0),
-		Selection:         ui.RGB(0, 0, 255),
-		InactiveSelection: ui.RGB(0, 0, 255),
+		Background:        style.RGB(255, 255, 255),
+		Text:              style.RGB(0, 0, 0),
+		Selection:         style.RGB(0, 0, 255),
+		InactiveSelection: style.RGB(0, 0, 255),
 	}
 	ct.st.NoActiveLine, ct.st.LineNumbers, ct.st.NoFolding = true, LineNumbersOff, true
 	// The caret at the selection's end would cover the corner it ends at.
@@ -154,4 +155,17 @@ func cornersOf(r ui.Rect) (tl, tr, bl, br [2]float32) {
 	y0, y1 := math.Round(float64(r.Y)), math.Round(float64(r.Y+r.H))-1
 	return [2]float32{float32(x0), float32(y0)}, [2]float32{float32(x1), float32(y0)},
 		[2]float32{float32(x0), float32(y1)}, [2]float32{float32(x1), float32(y1)}
+}
+
+// A row's corners follow the rows next to it: a selection growing on the
+// line below squares the corner of the line above, which paints again
+// though what of the selection falls on it is the same.
+func TestSelectionRoundedFollowsNeighbors(t *testing.T) {
+	ct := newSelectionTest(t, "[aaaa\nbb]bbbbbb")
+	_, _, _, br := cornersOf(ct.bands(1)[0])
+	ct.wantRound(br[0], br[1], true, "over a shorter row, tick bottom right")
+	ct.st.SetSelections(Selection{Anchor: 0, Head: len("aaaa\nbbbbbbbb")})
+	ct.tt.Frame()
+	_, _, _, br = cornersOf(ct.bands(1)[0])
+	ct.wantRound(br[0], br[1], false, "over a longer row, tick bottom right")
 }

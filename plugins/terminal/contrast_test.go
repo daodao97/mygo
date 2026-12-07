@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 func TestProgramCachedPanelThemeChanges(t *testing.T) {
@@ -12,14 +12,14 @@ func TestProgramCachedPanelThemeChanges(t *testing.T) {
 	for _, cachedDark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cached-dark-%t", cachedDark), func(t *testing.T) {
 			light, dark := LightTheme(), DarkTheme()
-			light.Background = ui.RGB(251, 251, 251)
-			dark.Background = ui.RGB(17, 19, 21)
+			light.Background = style.RGB(251, 251, 251)
+			dark.Background = style.RGB(17, 19, 21)
 			term, err := New(Options{Conn: newPipe(), Theme: light, DarkTheme: dark, AdaptiveColors: true, NoBlink: true})
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { term.Close() })
-			tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 700, 220)
+			tt := newTester(func() { View(term).Style(fill) }, 700, 220)
 			tt.SetDark(cachedDark)
 			tt.Frame()
 			bg, fg := 240, 225
@@ -33,7 +33,7 @@ func TestProgramCachedPanelThemeChanges(t *testing.T) {
 				"\x1b[107m\x1b[2KANSI white\x1b[0m\r\n"+
 				"\x1b[48;2;240;100;100m\x1b[2KColored panel\x1b[0m", bg, bg, bg, fg, fg, fg)))
 			before := term.Text()
-			background := func(row, col int) ui.Color {
+			background := func(row, col int) style.Color {
 				for _, span := range term.v.lines[row].bgs {
 					if col >= span.x0 && col < span.x1 {
 						return span.c
@@ -45,7 +45,7 @@ func TestProgramCachedPanelThemeChanges(t *testing.T) {
 				tt.SetDark(targetDark)
 				tt.Frame()
 				panel := background(0, 0)
-				original := ui.RGB(uint8(bg), uint8(bg), uint8(bg))
+				original := style.RGB(uint8(bg), uint8(bg), uint8(bg))
 				if targetDark == cachedDark && panel != original {
 					t.Fatalf("matching appearance changed panel: %v", panel)
 				}
@@ -67,7 +67,7 @@ func TestProgramCachedPanelThemeChanges(t *testing.T) {
 				if background(2, 0) != color(term.v.colors.Palette[15]) {
 					t.Fatal("ordinary ANSI background was remapped")
 				}
-				if background(3, 0) != ui.RGB(240, 100, 100) {
+				if background(3, 0) != style.RGB(240, 100, 100) {
 					t.Fatal("colored panel was remapped")
 				}
 				save(t, tt, fmt.Sprintf("codex-cached-%t-theme-%t", cachedDark, targetDark))
@@ -75,7 +75,7 @@ func TestProgramCachedPanelThemeChanges(t *testing.T) {
 			tt.SetDark(!cachedDark)
 			term.SetAdaptiveColors(false)
 			tt.Frame()
-			if background(0, 0) != ui.RGB(uint8(bg), uint8(bg), uint8(bg)) {
+			if background(0, 0) != style.RGB(uint8(bg), uint8(bg), uint8(bg)) {
 				t.Fatal("disabling Program adaptation reused adjusted rows")
 			}
 			if term.Text() != before {
@@ -89,17 +89,17 @@ func TestProgramCachedPanelThemeChanges(t *testing.T) {
 // bounds its cache.
 func TestAdaptiveContrastPreservesReadableColorsAndBoundsCache(t *testing.T) {
 	v := &view{adaptiveColors: true}
-	bg := ui.RGB(251, 251, 251)
-	for _, fg := range []ui.Color{ui.RGB(30, 40, 50), ui.RGB(0, 70, 160), ui.RGB(0, 0, 0).Alpha(.8)} {
+	bg := style.RGB(251, 251, 251)
+	for _, fg := range []style.Color{style.RGB(30, 40, 50), style.RGB(0, 70, 160), style.RGB(0, 0, 0).Alpha(.8)} {
 		if got := v.readableForeground(fg, bg); got != fg {
 			t.Fatalf("already readable color %v changed to %v", fg, got)
 		}
 	}
-	if got := v.readableForeground(ui.RGB(0, 0, 0).Alpha(.5), bg); got.A != 255 || contrast(luminance(got), luminance(bg)) < 4.5 {
+	if got := v.readableForeground(style.RGB(0, 0, 0).Alpha(.5), bg); got.A != 255 || contrast(luminance(got), luminance(bg)) < 4.5 {
 		t.Fatalf("faint black text remained unreadable: %v", got)
 	}
 	for i := range 1024 {
-		v.readableForeground(ui.RGB(uint8(i), uint8(i/256), 180), bg)
+		v.readableForeground(style.RGB(uint8(i), uint8(i/256), 180), bg)
 	}
 	if len(v.contrastCache) > 512 {
 		t.Fatalf("unbounded contrast cache: %d", len(v.contrastCache))
@@ -107,14 +107,14 @@ func TestAdaptiveContrastPreservesReadableColorsAndBoundsCache(t *testing.T) {
 }
 
 func TestContrasted(t *testing.T) {
-	white, black := ui.RGB(255, 255, 255), ui.RGB(0, 0, 0)
+	white, black := style.RGB(255, 255, 255), style.RGB(0, 0, 0)
 	for _, c := range []struct {
-		fg, bg ui.Color
+		fg, bg style.Color
 		ratio  float32
 	}{
-		{ui.RGB(240, 240, 240), white, 3},  // a dark theme's gray on a light one
-		{ui.RGB(30, 30, 30), black, 3},     // a light theme's on a dark one
-		{ui.RGB(229, 229, 16), white, 4.5}, // bright yellow
+		{style.RGB(240, 240, 240), white, 3},  // a dark theme's gray on a light one
+		{style.RGB(30, 30, 30), black, 3},     // a light theme's on a dark one
+		{style.RGB(229, 229, 16), white, 4.5}, // bright yellow
 	} {
 		got := contrasted(c.fg, c.bg, c.ratio)
 		r := contrast(luminance(got), luminance(c.bg))
@@ -127,7 +127,7 @@ func TestContrasted(t *testing.T) {
 	}
 	// Short of the ratio even at black or white, the text takes the one
 	// that contrasts more.
-	if got := contrasted(ui.RGB(100, 100, 100), ui.RGB(128, 128, 128), 21); got != black {
+	if got := contrasted(style.RGB(100, 100, 100), style.RGB(128, 128, 128), 21); got != black {
 		t.Errorf("gray on gray at 21 = %v, want black", got)
 	}
 }
@@ -137,14 +137,14 @@ func TestContrasted(t *testing.T) {
 // blocks of that gray, showed dark bars on a white background.
 func TestMinimumContrastShapes(t *testing.T) {
 	loadLib(t)
-	light := &Theme{Foreground: ui.RGB(0x20, 0x20, 0x20), Background: ui.RGB(255, 255, 255)}
+	light := &Theme{Foreground: style.RGB(0x20, 0x20, 0x20), Background: style.RGB(255, 255, 255)}
 	term, err := New(Options{Conn: newPipe(), Theme: light, MinimumContrast: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { View(c, term).Fill() }, 400, 200)
-	gray := ui.RGB(232, 233, 235)
+	tt := newTester(func() { View(term).Style(fill) }, 400, 200)
+	gray := style.RGB(232, 233, 235)
 	term.Feed([]byte("\x1b[38;2;232;233;235m▄▀█\U0001fb82A"))
 	tt.Frame()
 	term.mu.Lock()
@@ -158,7 +158,7 @@ func TestMinimumContrastShapes(t *testing.T) {
 	if len(line.boxes) != 4 {
 		t.Errorf("drew %d shapes, want 4", len(line.boxes))
 	}
-	var text []ui.Color
+	var text []style.Color
 	for _, r := range line.runs {
 		text = append(text, r.c)
 	}
