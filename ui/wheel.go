@@ -22,6 +22,27 @@ type wheelGlide struct {
 	lastX, lastY float32
 }
 
+// wheeler is a virtual list (List, GridView), which scrolls its rows by
+// its own offsets rather than the node's: the notches of a wheel glide
+// through them.
+type wheeler interface {
+	// notch returns how far a notch of dx, dy scrolls the rows, 0, 0
+	// where they cannot move; wheelAt returns where they are scrolled,
+	// and wheelBy scrolls them, reporting whether they moved.
+	notch(dx, dy float32) (float32, float32)
+	wheelAt() (x, y float32)
+	wheelBy(dx, dy float32) bool
+}
+
+// wheelAt returns where container id is scrolled, as its notches move it.
+func (e *engine) wheelAt(id nodeID) (float32, float32) {
+	x := e.x(id)
+	if w, ok := x.virt.(wheeler); ok {
+		return w.wheelAt()
+	}
+	return x.scrollX, x.scrollY
+}
+
 // wheelScroll scrolls container id by a notch of dx, dy smoothly, on top
 // of what notches on their way there have left to go.
 func (e *engine) wheelScroll(id nodeID, dx, dy float32) {
@@ -34,17 +55,24 @@ func (e *engine) wheelScroll(id nodeID, dx, dy float32) {
 		if g.id != id || g.gen != e.n(id).gen {
 			continue
 		}
-		// What is left of it, and the notch; reversed, it turns at once.
-		x := e.x(id)
-		g.shifted(x.scrollX, x.scrollY)
-		lx, ly := g.toX-x.scrollX, g.toY-x.scrollY
-		if lx*dx < 0 {
-			lx = 0
+		// The notch goes on from where the ease is by now, not from
+		// where the last frame left the content: a fast wheel's notches
+		// come just before each frame, and starting each over from
+		// there would leave every frame almost nothing to move. Reversed,
+		// it turns at once, from where the content is.
+		ax, ay := e.wheelAt(id)
+		g.shifted(ax, ay)
+		rest := 1 - g.eased(now)
+		fx, fy := g.toX-g.dx*rest, g.toY-g.dy*rest
+		if (g.toX-fx)*dx < 0 {
+			fx, g.toX = ax, ax
 		}
-		if ly*dy < 0 {
-			ly = 0
+		if (g.toY-fy)*dy < 0 {
+			fy, g.toY = ay, ay
 		}
-		*g = e.newWheelGlide(id, now, lx+dx, ly+dy)
+		g.start = now
+		g.toX, g.toY = g.toX+dx, g.toY+dy
+		g.dx, g.dy = g.toX-fx, g.toY-fy
 		e.wake()
 		return
 	}
@@ -55,9 +83,9 @@ func (e *engine) wheelScroll(id nodeID, dx, dy float32) {
 // newWheelGlide starts a glide of container id by dx, dy from where it
 // is scrolled.
 func (e *engine) newWheelGlide(id nodeID, now time.Time, dx, dy float32) wheelGlide {
-	x := e.x(id)
+	x, y := e.wheelAt(id)
 	return wheelGlide{id: id, gen: e.n(id).gen, start: now, dx: dx, dy: dy,
-		toX: x.scrollX + dx, toY: x.scrollY + dy, lastX: x.scrollX, lastY: x.scrollY}
+		toX: x + dx, toY: y + dy, lastX: x, lastY: y}
 }
 
 // shifted moves where the glide goes by what moved the content since
@@ -68,6 +96,16 @@ func (g *wheelGlide) shifted(x, y float32) {
 	g.lastX, g.lastY = x, y
 }
 
+// eased returns how far along its ease the glide is at now, from 0 to 1.
+func (g *wheelGlide) eased(now time.Time) float32 {
+	el := now.Sub(g.start)
+	if el >= wheelDuration {
+		return 1
+	}
+	f := float32(max(el, 0)) / float32(wheelDuration)
+	return 1 - (1-f)*(1-f)*(1-f)
+}
+
 // glideWheels moves the containers that notches of a wheel scroll to the
 // frame's time.
 func (e *engine) glideWheels(now time.Time) {
@@ -76,13 +114,15 @@ func (e *engine) glideWheels(now time.Time) {
 		if !e.alive(g.id, g.gen) {
 			continue
 		}
-		f := float32(1)
-		if el := now.Sub(g.start); el < wheelDuration {
-			f = float32(el) / float32(wheelDuration)
-			f = 1 - (1-f)*(1-f)*(1-f)
+		if now.Before(g.start) {
+			// A notch came while this frame waited for the display, so the
+			// frame's time is before the glide's: the glide starts with
+			// it, as an animation starts with the first frame that shows
+			// it, and its frames' times move it only forward.
+			g.start = now
 		}
-		sx := e.x(g.id)
-		x0, y0 := sx.scrollX, sx.scrollY
+		f := g.eased(now)
+		x0, y0 := e.wheelAt(g.id)
 		g.shifted(x0, y0)
 		// Where the ease puts it, which at its end is toX, toY.
 		x, y := g.toX, g.toY
@@ -90,9 +130,16 @@ func (e *engine) glideWheels(now time.Time) {
 			x, y = g.toX-g.dx*(1-f), g.toY-g.dy*(1-f)
 		}
 		ddx, ddy := x-x0, y-y0
-		e.scrollBy(g.id, ddx, ddy)
-		g.lastX, g.lastY = sx.scrollX, sx.scrollY
-		moved := sx.scrollX != x0 || sx.scrollY != y0
+		var moved bool
+		if w, ok := e.x(g.id).virt.(wheeler); ok {
+			// A list moves its rows, which its next layout keeps within
+			// the content as it measures them.
+			moved = (ddx != 0 || ddy != 0) && w.wheelBy(ddx, ddy)
+		} else {
+			e.scrollBy(g.id, ddx, ddy)
+		}
+		g.lastX, g.lastY = e.wheelAt(g.id)
+		moved = moved || g.lastX != x0 || g.lastY != y0
 		// It stops there, or at the end of the content.
 		if f < 1 && (moved || ddx == 0 && ddy == 0) {
 			kept = append(kept, g)

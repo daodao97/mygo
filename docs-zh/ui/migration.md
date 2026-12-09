@@ -305,7 +305,7 @@ ui.Button("Copy").OnClick(func() {
 
 ### 列表、表格、树和网格
 
-`ui.List`、`ui.Table`、`ui.OutlineTable`、`ui.Tree` 和 `ui.GridView` 与 `ui.For` 一样，接收条目本身（切片，或切片的函数、信号或记忆值）和一个键函数，取代 `ListState` 和行数。行函数得到条目。`ListState` 以前保存的东西变成了列表返回的元素的方法：`.Select(sig)` 和 `.SelectMany(set)`（键的 `*ui.Signal[K]` 和 `*ui.Set[K]`，取代 `ListState.Selection` 和 `ui.Selection[K]`）、`.FollowEnd()`、`.FollowAnimation(a)`、`.MoveAnimation(a)`、`.RowHeight(h)`、`.Reorder(fn)` 和 `.EndReached(fn)`。`el.ItemKey(fn)` 变成键函数，`el.Selection(sel)` 变成 `.Select` 或 `.SelectMany`，`RowWidth` 和 `ScrollWith` 是列表的方法，`ListState.Choose(row)` 变成对传给 `.Select` 的信号调用 `Set`。
+`ui.List`、`ui.Table`、`ui.OutlineTable`、`ui.Tree` 和 `ui.GridView` 与 `ui.For` 一样，接收条目本身（切片，或切片的函数、信号或记忆值）和一个键函数，取代 `ListState` 和行数。行函数得到条目。`ListState` 以前保存的东西变成了列表返回的元素的方法：`.Select(sig)` 和 `.SelectMany(set)`（键的 `*ui.Signal[K]` 和 `*ui.Set[K]`，取代 `ListState.Selection` 和 `ui.Selection[K]`）、`.FollowEnd()`、`.FollowAnimation(a)`、`.MoveAnimation(a)`、`.KeepOffset(v)`、`.RowHeight(h)`、`.Reorder(fn)` 和 `.EndReached(fn)`。`el.ItemKey(fn)` 变成键函数，`el.Selection(sel)` 变成 `.Select` 或 `.SelectMany`，`RowWidth` 和 `ScrollWith` 是列表的方法，`ListState.Choose(row)` 变成对传给 `.Select` 的信号调用 `Set`。
 
 ```go
 // Pre-1.0
@@ -633,7 +633,7 @@ ui.Box().Draw(func(p *ui.Painter, r ui.Rect) {
 | `tt.Press(x, y)`、`PressButton(b, x, y)`、`ReleaseButton(b, x, y)` | `tt.Press(p, mods)`、`PressButton(p, button, clicks)`、`ReleaseButton(p, button)` |
 | `tt.Move(x, y)` | `tt.MoveTo(p)`，或 `tt.Hover("text")` |
 | `tt.Scroll(x, y, dx, dy)`、`tt.Wheel(x, y, dx, dy)`、`tt.Pinch(x, y, s)` | `tt.Scroll(p, dx, dy)`、`tt.Wheel(p, dx, dy, precise, mods)`、`tt.Pinch(p, s)` |
-| `tt.KeyDown(k)`、`tt.KeyUp(k)`、`KeyRepeat`、`KeyAt`、`TypeKey(mods, k, text)` | `tt.KeyPress(mods, k)`、`tt.KeyUp(mods, k)` 或 `tt.KeyRelease(mods, k)`、`tt.Key(mods, k)`、`tt.Type(text)` |
+| `tt.KeyDown(k)`、`tt.KeyUp(k)`、`KeyAt`、`TypeKey(mods, k, text)` | `tt.KeyPress(mods, k)`、`tt.KeyUp(mods, k)` 或 `tt.KeyRelease(mods, k)`、`tt.Key(mods, k)`、`tt.Type(text)` |
 | `tt.TouchDown`、`TouchMove`、`TouchUp(id, x, y)`、`TouchCancel(id)` | `tt.Touch(id, phase, p)`、`tt.FingerCancel()` |
 | `tt.ClickWith(mods, s)`、`ClickAtWith` | `tt.Press(p, mods)` 和 `tt.Release(p)`（`CancelPress` 保留） |
 | `tt.SetSize(w, h)`、`tt.Now()`、`tt.FramePending()` | `tt.Resize(w, h)`、`tt.Advance(d)`（时钟，从 `time.Unix(1_000_000, 0)` 开始）、`tt.FrameRequested()`（等待中的定时器不算请求的帧：`tt.Timers()`、`tt.NextTimer()`） |

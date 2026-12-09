@@ -179,10 +179,9 @@ func TestComboboxBaseNoMatches(t *testing.T) {
 	if tt.HasText("No matches found") || !tt.HasText("Times") {
 		t.Fatalf("ti shows %q", tt.Texts())
 	}
-	tt.Key(0, KeyDown)
 	tt.Key(0, KeyEnter)
-	if !slices.Equal(chosen, []string{"Times"}) && !slices.Equal(chosen, []string{"Optima"}) {
-		t.Errorf("Enter chose %q", chosen)
+	if !slices.Equal(chosen, []string{"Times"}) {
+		t.Errorf("Enter chose %q, not Times", chosen)
 	}
 	// A popup holding nothing but options hides without them.
 	empty.Set(false)
@@ -631,5 +630,84 @@ func TestSelectBaseSetOpen(t *testing.T) {
 	}
 	if tt.Focused("size") {
 		t.Error("Tab left the focus on the trigger")
+	}
+}
+
+// TestComboboxWithoutOptionsEscape checks that Escape goes on to a dialog
+// around a combobox whose options are open with none to show, closing the
+// dialog, and stays with options that show (#3084).
+func TestComboboxWithoutOptionsEscape(t *testing.T) {
+	fonts := []string{"alpha", "beta"}
+	for _, tc := range []struct {
+		name string
+		make func(text *Signal[string])
+	}{
+		{"autocomplete", func(text *Signal[string]) {
+			Autocomplete(text, fonts).Label("Name")
+		}},
+		{"base without empty row", func(text *Signal[string]) {
+			cb := ComboboxBase(text)
+			cb.Input.Label("Name")
+			cb.Popup(func(panel Element) {
+				For(func() []string { return matching(fonts, cb.Filter()) }, func(s string) string { return s }, func(f string) {
+					cb.Item(f).Label(f).Children(func() { Text(f) })
+				})
+			})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			open, text := NewSignal(true), NewSignal("")
+			tt := NewTester(func() {
+				Dialog(open, func(panel Element) { tc.make(text) })
+			}, 500, 300)
+			tt.Frame()
+			tt.Focus("Name")
+			tt.Type("a")
+			tt.Frame()
+			if !tt.HasText("alpha") {
+				t.Fatalf("typing a shows %q", tt.Texts())
+			}
+			tt.Key(0, KeyEscape)
+			tt.Frame()
+			if !open.Get() || tt.HasText("alpha") {
+				t.Fatalf("Escape over options shown: dialog open %v, texts %q", open.Get(), tt.Texts())
+			}
+			tt.Type("zzz") // matches nothing: no options show
+			tt.Frame()
+			tt.Key(0, KeyEscape)
+			tt.Frame()
+			if open.Get() {
+				t.Error("the dialog is still open after Escape")
+			}
+		})
+	}
+}
+
+// TestComboboxBaseHighlightsFirstAsTyped: as in 0.11, typing in a
+// ComboboxBase highlights its first option, for Enter to choose, also
+// when the options are made without For and the popup first shows for
+// the typing (#3047).
+func TestComboboxBaseHighlightsFirstAsTyped(t *testing.T) {
+	text := NewSignal("")
+	var cb *ComboboxParts
+	tt := NewTester(func() {
+		cb = ComboboxBase(text)
+		cb.Input.Label("Fruit")
+		cb.Popup(func(panel Element) {
+			for _, f := range []string{"apple", "apricot"} {
+				cb.Item(f).Label(f).Children(func() { Text(f) })
+			}
+		})
+	}, 400, 300)
+	if err := tt.Focus("Fruit"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("ap")
+	if v, ok := cb.Highlighted(); !ok || v != "apple" || !tt.Checked("apple") {
+		t.Fatalf("typing highlighted %q, %v", v, ok)
+	}
+	tt.Key(0, KeyEnter)
+	if text.Peek() != "apple" || cb.Open() {
+		t.Errorf("Enter left the text %q, the options open %v", text.Peek(), cb.Open())
 	}
 }

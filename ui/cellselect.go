@@ -206,7 +206,7 @@ func (tb *TableElement[T, K]) styleRow(r *vrow[T, K], s *tableStrip) {
 	if bg.IsSet() {
 		look = e.styles.with(look, style.Background(bg))
 	}
-	e.setStyle(id, look)
+	e.setBase(id, look)
 	x := e.x(id)
 	was := x.states
 	x.states |= accessSelectable

@@ -5,6 +5,7 @@ package linux
 import (
 	"image"
 	"log"
+	"math"
 	"sync"
 	"unicode/utf8"
 	"unsafe"
@@ -494,7 +495,36 @@ func (s *surface) snapshot(snap ptr) {
 		return
 	}
 	r := grapheneRect{Width: float32(float64(s.width) / scale), Height: float32(float64(s.height) / scale)}
+	r.X, r.Y = s.pixelGridOffset(scale)
 	gtkSnapshotAppendTexture(snap, s.texture, &r)
+}
+
+// pixelGridOffset returns how far to move the frame, within half a
+// device pixel, for its pixels to land on the surface's: at a fractional
+// scale the widget's origin can fall between them, as it does under the
+// shadow GTK draws around a floating window that decorates itself, and GTK
+// would then resample the frame, blurring it (#3137). GTK 4.24's
+// gtk_snapshot_set_snap with GSK_RECT_SNAP_ROUND rounds the texture's
+// edges the same way.
+func (s *surface) pixelGridOffset(scale float64) (dx, dy float32) {
+	n := gtkWidgetGetNative(s.area)
+	if n == 0 {
+		return 0, 0
+	}
+	var tx, ty float64
+	gtkNativeGetSurfaceTransform(n, &tx, &ty)
+	var o graphenePoint
+	if !gtkWidgetComputePoint(s.area, n, &graphenePoint{}, &o) {
+		return 0, 0
+	}
+	return gridOffset(tx+float64(o.X), scale), gridOffset(ty+float64(o.Y), scale)
+}
+
+// gridOffset returns the logical distance from origin, a coordinate in a
+// surface of the given scale, to the nearest device pixel's edge.
+func gridOffset(origin, scale float64) float32 {
+	device := origin * scale
+	return float32((math.Round(device) - device) / scale)
 }
 
 // show makes texture, whose reference it takes, the frame the widget
@@ -1037,6 +1067,7 @@ const (
 	gdkSourceTouchscreen = 3
 	gdkToolPen           = 1
 	gdkToolEraser        = 2
+	gdkScrollUnitSurface = 1
 )
 
 // eventDevice returns the device of a button or motion event, and the
@@ -1085,32 +1116,48 @@ func (s *surface) emulated(event ptr) bool {
 }
 
 // scrollEvent converts a GdkScrollEvent to the content's scroll at x, y.
-// A wheel's notches scroll 50 DIPs each; a touchpad's scrolls (GDK's
-// surface unit) by its pixels.
+// A wheel's notches scroll 50 DIPs each, and glide; a touchpad's scrolls
+// (GDK's surface unit) by its pixels, precisely.
 func scrollEvent(event ptr, x, y float64) platform.SurfaceEvent {
 	ev := platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, Mods: gdkMods(gdkEventGetModifierState(event))}
 	const step = 50
-	switch gdkScrollEventGetDirection(event) {
-	case 0:
-		ev.DY = -step
-	case 1:
-		ev.DY = step
-	case 2:
-		ev.DX = -step
-	case 3:
-		ev.DX = step
-	case 4: // smooth
-		var dx, dy float64
-		gdkScrollEventGetDeltas(event, &dx, &dy)
-		if gdkScrollEventGetUnit(event) == 1 { // GDK_SCROLL_UNIT_SURFACE
+	var dx, dy float64
+	gdkScrollEventGetDeltas(event, &dx, &dy)
+	switch dir := gdkScrollEventGetDirection(event); dir {
+	case 4: // smooth: a touchpad's, or on X11 one in the wheel's unit
+		if gdkScrollEventGetUnit(event) == gdkScrollUnitSurface {
 			ev.DX, ev.DY, ev.Precise = dx, dy, true
 			break
 		}
 		ev.DX, ev.DY = dx*step, dy*step
-		ev.Precise = dx != float64(int64(dx)) || dy != float64(int64(dy))
+		ev.Precise = !whole(dx) || !whole(dy)
+	default:
+		// A wheel: its deltas are its notches, ±1 each, or what a wheel
+		// of high resolution turned of one (value120 / 120). They, not
+		// the direction, are how far and which way it turned, as GTK's
+		// own scroll controller reads them: on Wayland GDK gives a notch
+		// to the right the direction left. A fraction of a notch follows
+		// the wheel at once, as on Windows; notches glide.
+		if dx == 0 && dy == 0 {
+			switch dir {
+			case 0:
+				dy = -1
+			case 1:
+				dy = 1
+			case 2:
+				dx = -1
+			case 3:
+				dx = 1
+			}
+		}
+		ev.DX, ev.DY = dx*step, dy*step
+		ev.Precise = !whole(dx) || !whole(dy)
 	}
 	return ev
 }
+
+// whole tells that a wheel's delta is whole notches.
+func whole(d float64) bool { return d == float64(int64(d)) }
 
 func gdkMods(state uint32) platform.Modifiers {
 	var m platform.Modifiers
@@ -1254,7 +1301,13 @@ func (s *surface) key(kind platform.SurfaceEventKind, keyval, keycode, state uin
 			return s.rawKey(kind, keycode, mods, repeat)
 		}
 	}
-	s.send(platform.SurfaceEvent{Kind: kind, Key: k, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat})
+	taken := s.send(platform.SurfaceEvent{Kind: kind, Key: k, PhysicalKey: physical, Code: code, Mods: mods, Repeat: repeat})
+	if !taken && kind == platform.KeyPressed && len(s.w.roleKeys) > 0 {
+		// The key stops here, so the shortcuts of items with a role,
+		// which are in the bubble phase, never see it: a key the content
+		// leaves runs its item, as under a web view (cbWebViewKey).
+		s.w.roleKey(keyval, keycode, state)
+	}
 	return true
 }
 

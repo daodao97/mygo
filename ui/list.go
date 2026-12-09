@@ -46,7 +46,7 @@ func NewSet[K comparable](keys ...K) *Set[K] { return reactive.NewSet(keys...) }
 // function makes, as wide as the list, rounded as it shows chosen.
 var (
 	listStyle    = &lazyStyle{make: func() style.Attr { return style.Overflow(style.Scroll) }}
-	listRowStyle = &lazyStyle{make: func() style.Attr { return style.Radius(6) }}
+	listRowStyle = &lazyStyle{make: func() style.Attr { return themedRadius(6) }}
 	// Chosen in a collection without the focus, and with it.
 	chosenDim   = &lazyStyle{make: func() style.Attr { return style.Background(style.Palette.SurfacePressed) }}
 	chosenFocus = &lazyStyle{make: func() style.Attr {
@@ -205,7 +205,7 @@ func List[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(
 		row(r.item, ListRow{r})
 	}
 	l.Role(RoleList)
-	bindItems(items, l.setItems)
+	bindItems(l.Valid, items, l.setItems)
 	return l
 }
 
@@ -213,7 +213,9 @@ func List[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(
 func newList[T any, K comparable](c *Context, key func(T) K, style, rowStyle style.Attr) *ListElement[T, K] {
 	key = hashableKey(key)
 	v, el := newVirtual(c, key, style)
-	l := &ListElement[T, K]{Element: el, v: v, focus: NewSignal(false), rowStyle: rowStyle}
+	// focus is the list's own state, which it writes as it is set up
+	// (KeepAccent, KeepFocus) as well as when the focus moves.
+	l := &ListElement[T, K]{Element: el, v: v, focus: NewSignal(false).OwnedWrite(), rowStyle: rowStyle}
 	v.same = sameItem[T]()
 	v.at = func(i int) T { return l.items[i] }
 	l.ch = &choice[K]{
@@ -221,6 +223,7 @@ func newList[T any, K comparable](c *Context, key func(T) K, style, rowStyle sty
 		owner: el.id,
 		count: func() int { return len(l.items) },
 		key:   func(i int) K { return key(l.items[i]) },
+		gen:   func() uint32 { return v.gen },
 		show: func(i int) {
 			v.show(i, 0)
 			v.noteUser()
@@ -433,7 +436,9 @@ func (l *ListElement[T, K]) setItems(list []T) {
 
 // bindItems calls set with items now and as they change: every time
 // what gives them runs, as a slice changed in place is the same slice.
-func bindItems[T any, V ListValue[T]](items V, set func([]T)) {
+// Once alive reports the element they show in gone, it stops: the
+// element's id may be another's by then (#3045).
+func bindItems[T any, V ListValue[T]](alive func() bool, items V, set func([]T)) {
 	var get func() []T
 	switch x := any(items).(type) {
 	case []T:
@@ -448,13 +453,13 @@ func bindItems[T any, V ListValue[T]](items V, set func([]T)) {
 	default:
 		get, _ = asyncRead(x).(func() []T)
 	}
-	reactive.NewWatch(get, func(list, _ []T) { set(list) }, nil)
+	watchWhile(alive, get, func(list, _ []T) { set(list) }, nil)
 }
 
 // RowHeight gives every row the height h, which spares measuring them:
 // the way to show millions of rows.
 func (l *ListElement[T, K]) RowHeight(h float32) *ListElement[T, K] {
-	l.v.fixed = max(h, 0)
+	l.v.fixed, l.v.spaced = max(h, 0), 0
 	l.c.e.mark(l.id, dirtyLayout)
 	return l
 }
@@ -643,6 +648,7 @@ func (l *ListElement[T, K]) Reveal(i int, y, h float32) {
 		v := l.v
 		v.held = nil
 		v.want, v.wantPart, v.wantY, v.wantH = i, true, y, h
+		v.takeOver()
 		v.e.mark(v.id, dirtyWindow|dirtyPaint|dirtyAccess)
 	}
 }
@@ -651,7 +657,24 @@ func (l *ListElement[T, K]) Reveal(i int, y, h float32) {
 // wheel does, as far as its rows go, and reports whether it moved: a view
 // that scrolls on its own, as a feed following what comes in.
 func (l *ListElement[T, K]) ScrollBy(dy float32) bool {
-	return l.Valid() && l.v.scrollBy(float64(dy))
+	if !l.Valid() {
+		return false
+	}
+	l.v.takeOver()
+	return l.v.scrollBy(float64(dy))
+}
+
+// KeepOffset keeps the list where it is scrolled as its items change,
+// while v is true, rather than with the item at its top: for rows sorted
+// again as they change, as a process monitor's, which the list would
+// otherwise scroll along with the item at its top, or for a list showing
+// the newest first, kept at its top as new items come above. The state
+// of a row, the choice and the row Shift chooses from still follow their
+// items. v is read as the items change: a signal true only while the
+// list shows its top keeps it there.
+func (l *ListElement[T, K]) KeepOffset[V BoolValue](v V) *ListElement[T, K] {
+	bindBool(v, func(keep bool) { l.v.keepOffset = keep })
+	return l
 }
 
 // Keep makes the rows of the indexes rows returns, and keeps them, whether

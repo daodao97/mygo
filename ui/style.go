@@ -79,6 +79,10 @@ type cstyle struct {
 	// shows, an Image's picture's, which give way to the app's insets on
 	// both sides of an axis as an auto size does (composeStyle).
 	natural bool
+	// themeRadius says the widget's corners are made for a theme Radius
+	// of 6 and follow the theme's (composeStyle): Radius and Corners move
+	// by what the theme's Radius differs from 6, to no less than 0.
+	themeRadius bool
 	// AspectRatio makes the element's height its width divided by it, or
 	// its width its height times it when only the height is known, as
 	// CSS's aspect-ratio: 16.0 / 9 for a video. With neither set, a column
@@ -338,6 +342,13 @@ type cstyle struct {
 	Transition  TransitionValue
 	Enter, Exit *cstyle
 
+	// AutoRows and AutoColumns size implicitly created grid rows and columns;
+	// AutoFlow controls grid auto-placement (FlowRow, FlowColumn, dense);
+	// Order sets flex/grid layout order among siblings.
+	AutoRows, AutoColumns style.TrackList
+	AutoFlow              style.GridFlow
+	Order                 int16
+
 	// set marks the units the attributes set (styleattr.Mask).
 	set [sa.MaskWords]uint64
 }
@@ -426,6 +437,9 @@ type styleTable struct {
 	ids  map[uint64]uint32
 	same []uint32
 	list []cstyle
+	// meta holds a compact precomputed layout summary for each slot of list,
+	// avoiding scattered reads across cstyle during hot layout passes.
+	meta []layMeta
 	// hashes are the hashes of the slots' styles, once hashed is
 	// hashKnown: sweeps hash a style once. A style fresh made is hashed by
 	// the second sweep that keeps it (hashYoung, then hashOld): one made
@@ -466,9 +480,9 @@ type styleTable struct {
 	// pairs are merges (merged), compositions (engine.composeStyle) and
 	// diffs (diff) of two ids, by the two: what a thousand rows each make
 	// again. Sweeps empty it, and a change of the theme's spacing
-	// (composedAt) its compositions.
-	pairs      *[256]stylePair
-	composedAt float32
+	// (composedAt) or radius (composedRadius) its compositions.
+	pairs                      *[256]stylePair
+	composedAt, composedRadius float32
 	// scratch are styles attributes are decoded into, taken (take) up to
 	// taken.
 	scratch []*cstyle
@@ -503,7 +517,7 @@ var styleTables atomic.Uint64
 func newStyleTable() styleTable {
 	var empty cstyle
 	return styleTable{serial: styleTables.Add(1) & (1<<32 - 1), ids: map[uint64]uint32{empty.hash(): 1}, same: []uint32{0}, list: []cstyle{empty},
-		hashes: []uint64{empty.hash()}, hashed: []uint8{hashKnown}, gens: []uint16{0}, pinned: []bool{true}, next: styleSweepAt, resolved: map[uint64]uint32{}, pairs: new([256]stylePair), composedAt: 1}
+		meta: []layMeta{{}}, hashes: []uint64{empty.hash()}, hashed: []uint8{hashKnown}, gens: []uint16{0}, pinned: []bool{true}, next: styleSweepAt, resolved: map[uint64]uint32{}, pairs: new([256]stylePair), composedAt: 1}
 }
 
 // merge copies the units o sets over s, the styles of its states joined
@@ -680,6 +694,7 @@ func (t *styleTable) reserve() uint32 {
 		panic("ui: more than 4M distinct styles in a window")
 	}
 	t.list = append(t.list, cstyle{})
+	t.meta = append(t.meta, layMeta{})
 	t.same = append(t.same, 0)
 	t.hashes = append(t.hashes, 0)
 	t.hashed = append(t.hashed, hashYoung)
@@ -692,6 +707,7 @@ func (t *styleTable) reserve() uint32 {
 // of it was given out.
 func (t *styleTable) unreserve(slot uint32) {
 	t.list[slot] = cstyle{}
+	t.meta[slot] = layMeta{}
 	t.free = append(t.free, slot)
 }
 
@@ -701,6 +717,7 @@ func (t *styleTable) commit(slot, same uint32) uint32 {
 	if !t.logical && t.list[slot].anyLogical() {
 		t.logical = true
 	}
+	t.updateMeta(slot)
 	t.same[slot], t.pinned[slot], t.hashed[slot] = same, false, hashYoung
 	t.grown++
 	return slot | uint32(t.gens[slot])<<styleSlotBits
@@ -724,13 +741,17 @@ func (t *styleTable) fresh(s *cstyle) uint32 {
 // styles to sweep.
 func (t *styleTable) own(id uint32, s *cstyle) uint32 {
 	if id != 0 && t.valid(id) && t.hashed[id&styleSlotMask] == hashOwn {
-		o := &t.list[id&styleSlotMask]
+		slot := id & styleSlotMask
+		o := &t.list[slot]
 		if mo, ms := sa.Mask(o.p()), sa.Mask(s.p()); *mo == *ms && !sa.HasStates(s.p()) {
 			// The same units, the only bytes either holds (an attribute
 			// writes the units it marks), and no states: those alone
 			// compared and copied, not all of a style.
-			if setUnits(o, s, ms) && !t.logical && o.logical() {
-				t.logical = true
+			if setUnits(o, s, ms) {
+				if !t.logical && o.logical() {
+					t.logical = true
+				}
+				t.updateMeta(slot)
 			}
 			return id
 		}
@@ -740,6 +761,7 @@ func (t *styleTable) own(id uint32, s *cstyle) uint32 {
 			if !t.logical && o.anyLogical() {
 				t.logical = true
 			}
+			t.updateMeta(slot)
 		}
 		return id
 	}
@@ -838,6 +860,7 @@ func (t *styleTable) sweep(held func(keep func(id uint32))) {
 			continue
 		case !live[slot]:
 			t.list[slot] = cstyle{} // drops what it points to
+			t.meta[slot] = layMeta{}
 			// A new generation now, so that ids of it kept (a bundle's,
 			// bundleID) name no style.
 			t.gens[slot] = (t.gens[slot] + 1) & styleGenMask
@@ -1213,7 +1236,8 @@ func styleDiff(a, b *cstyle) uint32 {
 		a.MinWidth != b.MinWidth || a.MinHeight != b.MinHeight || a.MaxWidth != b.MaxWidth ||
 		a.MaxHeight != b.MaxHeight || a.Padding != b.Padding || a.Gap != b.Gap || a.Grow != b.Grow || a.yieldGrow != b.yieldGrow ||
 		a.GapX != b.GapX || a.GapY != b.GapY || a.Wrap != b.Wrap || a.AlignContent != b.AlignContent ||
-		a.Columns != b.Columns || a.Rows != b.Rows || a.JustifyItems != b.JustifyItems ||
+		a.Columns != b.Columns || a.Rows != b.Rows || a.AutoRows != b.AutoRows || a.AutoColumns != b.AutoColumns ||
+		a.AutoFlow != b.AutoFlow || a.Order != b.Order || a.JustifyItems != b.JustifyItems ||
 		a.JustifySelf != b.JustifySelf || a.ColumnStart != b.ColumnStart || a.RowStart != b.RowStart ||
 		a.ColumnSpan != b.ColumnSpan || a.RowSpan != b.RowSpan ||
 		a.NoShrink != b.NoShrink || a.Basis != b.Basis || a.Shrink != b.Shrink || a.Align != b.Align || a.Justify != b.Justify ||

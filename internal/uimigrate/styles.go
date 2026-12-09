@@ -14,39 +14,6 @@ import (
 // spread, an unknown count), leaving the call to a TODO.
 var styleMethods = map[string]func(m *migration, args []ast.Expr) []field{}
 
-// styleMethodHint gives the 1.0 attribute(s) for 0.x fluent style methods
-// whose 1.0 attribute is not s.<Name>(…).
-var styleMethodHint = map[string]string{
-	"AlignItems":     "s.Align(…)",
-	"Fill":           "s.Width(s.Fill), s.Height(s.Fill)",
-	"FillWidth":      "s.Width(s.Fill)",
-	"FillHeight":     "s.Height(s.Fill)",
-	"Center":         "s.Align(s.Center), s.Justify(s.Center)",
-	"Row":            "s.Direction(s.Horizontal)",
-	"Column":         "s.Direction(s.Vertical)",
-	"Absolute":       "s.Position(s.Absolute)",
-	"Sticky":         "s.Position(s.Sticky)",
-	"Clip":           "s.Overflow(s.Clip)",
-	"ClipX":          "s.Overflow(s.ClipX)",
-	"ClipY":          "s.Overflow(s.ClipY)",
-	"Bold":           "s.FontWeight(s.Bold)",
-	"Size":           "s.Width(…), s.Height(…)",
-	"Border":         "s.BorderWidth(…), s.BorderColor(…)",
-	"Grid":           "s.Columns(…)",
-	"GridRows":       "s.Rows(…)",
-	"ColumnTracks":   "s.Columns(s.Tracks(…))",
-	"RowTracks":      "s.Rows(s.Tracks(…))",
-	"Gradient":       "ui.GradientFill(ui.LinearGradient{…})",
-	"LinearGradient": "ui.GradientFill(…)",
-	"RadialGradient": "ui.GradientFill(…)",
-	"ConicGradient":  "ui.GradientFill(…)",
-	"InsetShadow":    "s.Shadow(s.BoxShadow{…, Inset: true})",
-	"NoShadow":       "s.Shadow(s.BoxShadow{})",
-	"TextStroke":     "ui.TextStroke(…)",
-	"TextShadow":     "ui.TextShadow(…)",
-	"Transition":     "ui.Animate(&ui.Transition{…})",
-}
-
 // field is a field of a ui.Style literal.
 type field struct {
 	name  string
@@ -513,7 +480,7 @@ func (m *migration) styleChain(call *ast.CallExpr) ast.Expr {
 	}
 	for _, a := range call.Args {
 		if m.changing(a, 0) {
-			attr := styleMethodHint[name]
+			attr := strings.ReplaceAll(strings.Join(m.styleAttrs(name, len(call.Args)), ", "), "(…)", "(func() … {…})")
 			if attr == "" {
 				attr = "s." + name + "(func() … {…})"
 			}
@@ -808,15 +775,18 @@ func replaceValue(v reflect.Value, fn func(ast.Expr) ast.Expr) {
 // the view is made, go into the element's Style all the same.
 var paintStyles = map[string]bool{"Opacity": true}
 
-// isMethod reports whether .name on the chain x is a method of 1.0: of
-// the element the chain's function makes, for a name some elements have
-// a method of and others take as a style (stylesElsewhere).
-func (m *migration) isMethod(name string, x ast.Expr, nargs int) bool {
-	if paintStyles[name] {
+// readerStyles are methods of 1.0's elements that take no arguments
+// (readers), named as 0.x's style methods that took some: el.Size()
+// reads the element's size, el.Size(w, h) set it.
+var readerStyles = map[string]bool{"Size": true}
+
+// isMethod reports whether .name, called with n arguments on the chain x,
+// is a method of 1.0: of the element the chain's function makes, for a
+// name some elements have a method of and others take as a style
+// (stylesElsewhere).
+func (m *migration) isMethod(name string, x ast.Expr, n int) bool {
+	if paintStyles[name] || readerStyles[name] && n > 0 {
 		return false
-	}
-	if name == "Size" && nargs == 2 {
-		return false // 0.x's .Size(w, h) style, not 1.0's 0-arg Element.Size()
 	}
 	if makers, ok := stylesElsewhere[name]; ok {
 		return makers[m.rootName(x)]
@@ -1071,5 +1041,89 @@ func (m *migration) elementTransition(e ast.Expr) *ast.CompositeLit {
 		}
 	}
 	out.Elts = append(out.Elts, rest...)
+	return out
+}
+
+// attrHint is the TODO at a style method left on an element the
+// migration cannot style in place (kept in a variable, a parameter or a
+// field): the attributes of 1.0 setting what it set, named as the
+// migration of a chain writes them.
+func (m *migration) attrHint(name string, args []ast.Expr) string {
+	const tail = " in the element's Style, given a signal or a function of the state"
+	head := "." + name + " is an attribute now: put "
+	switch name {
+	case "Shadow", "InsetShadow":
+		inset := ""
+		if name == "InsetShadow" {
+			inset = ", Inset: true"
+		}
+		return head + "s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color" + inset + "})" + tail +
+			"; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order"
+	case "NoShadow":
+		return head + "s.Shadow(s.BoxShadow{}), no shadow," + tail
+	}
+	attrs := m.styleAttrs(name, len(args))
+	if len(attrs) == 0 {
+		return "." + name + "() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid"
+	}
+	return head + strings.Join(attrs, ", ") + tail
+}
+
+// styleAttrs are the attributes that the style method name, called with
+// n arguments, sets: s.Width(…), or s.FontWeight(s.Bold) for a method
+// taking none.
+func (m *migration) styleAttrs(name string, n int) []string {
+	conv := styleMethods[name]
+	if conv == nil {
+		return nil
+	}
+	// The conversion names package style as the file does, and notes
+	// what the file must import: neither, for a TODO's text.
+	style, styleUsed, timeUsed := m.style, m.styleUsed, m.timeUsed
+	m.style = "s"
+	defer func() { m.style, m.styleUsed, m.timeUsed = style, styleUsed, timeUsed }()
+	var fields []field
+	if n == 0 {
+		fields = conv(m, nil)
+	}
+	valued := fields != nil
+	for _, k := range []int{n, 1, 2, 3, 4, 5} {
+		if fields != nil {
+			break
+		}
+		args := make([]ast.Expr, k)
+		for i := range args {
+			args[i] = ast.NewIdent("x")
+		}
+		fields = conv(m, args)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, f := range fields {
+		attr := "s." + f.name
+		if a, ok := attrNames[f.name]; ok {
+			attr = "s." + a
+		}
+		switch f.name {
+		case "Shadows":
+			attr = "s.Shadow"
+		case "Gradient":
+			attr = "ui.GradientFill"
+		case "Transition":
+			attr = "ui.Animate"
+		case "TextStroke", "TextShadow", "BorderGradient":
+			attr = "ui." + f.name
+		}
+		if seen[attr] {
+			continue
+		}
+		seen[attr] = true
+		if valued {
+			attr += "(" + exprString(f.value) + ")"
+		} else {
+			attr += "(…)"
+		}
+		out = append(out, attr)
+	}
 	return out
 }

@@ -1278,6 +1278,50 @@ public struct SetTabTitleCall {
     }
 }
 
+public struct PresentSheetCall {
+    public var parent: Int = 0
+    public var child: Int = 0
+    public var detents: [Double] = []
+    public var noGrabber: Bool = false
+    public var noDismiss: Bool = false
+    public var cornerRadius: Double = 0
+    public var undimmedUpTo: Double = 0
+    public var animated: Bool = false
+    public init() {}
+    init(_ r: inout WireReader) {
+        parent = r.int()
+        child = r.int()
+        detents = r.floats()
+        noGrabber = r.bool()
+        noDismiss = r.bool()
+        cornerRadius = r.float()
+        undimmedUpTo = r.float()
+        animated = r.bool()
+    }
+}
+
+public struct DismissSheetCall {
+    public var id: Int = 0
+    public var animated: Bool = false
+    public init() {}
+    init(_ r: inout WireReader) {
+        id = r.int()
+        animated = r.bool()
+    }
+}
+
+public struct SetSheetDetentCall {
+    public var id: Int = 0
+    public var index: Int = 0
+    public var animated: Bool = false
+    public init() {}
+    init(_ r: inout WireReader) {
+        id = r.int()
+        index = r.int()
+        animated = r.bool()
+    }
+}
+
 public struct SetAppBadgeCall {
     public var count: Int = 0
     public init() {}
@@ -1427,6 +1471,12 @@ public protocol HostCalls: AnyObject {
     func setFrameRate(_ c: SetFrameRateCall)
     /// a tab's title, which the bar shows
     func setTabTitle(_ c: SetTabTitleCall)
+    /// shows Child modally over Parent as a native sheet, resting at Detents (fractions in (0, 1], opening at Detents[0])
+    func presentSheet(_ c: PresentSheetCall)
+    /// takes a window presented as a native sheet away; SheetDismissed answers
+    func dismissSheet(_ c: DismissSheetCall)
+    /// moves a presented sheet to Detents[Index]
+    func setSheetDetent(_ c: SetSheetDetentCall)
     /// the count on the app's icon (iOS) or launcher (Android); zero clears it. Not shown unless the person allows badges
     func setAppBadge(_ c: SetAppBadgeCall)
 }
@@ -1704,6 +1754,15 @@ public func dispatchCall(_ h: HostCalls, _ buf: UnsafeRawBufferPointer) -> [UInt
         h.setTabTitle(SetTabTitleCall(&r))
         return nil
     case 90:
+        h.presentSheet(PresentSheetCall(&r))
+        return nil
+    case 91:
+        h.dismissSheet(DismissSheetCall(&r))
+        return nil
+    case 92:
+        h.setSheetDetent(SetSheetDetentCall(&r))
+        return nil
+    case 93:
         h.setAppBadge(SetAppBadgeCall(&r))
         return nil
     default:
@@ -2221,6 +2280,31 @@ public enum Event {
         w.string(action)
         return w.buf
     }
+    /// the sheet left the screen: dragged away, tapped outside, back, or DismissSheet
+    public static func sheetDismissed(id: Int) -> [UInt8] {
+        var w = WireWriter()
+        w.uvarint(63)
+        w.int(id)
+        return w.buf
+    }
+    /// the user moved a sheet to Detents[Index]
+    public static func sheetDetent(id: Int, index: Int) -> [UInt8] {
+        var w = WireWriter()
+        w.uvarint(64)
+        w.int(id)
+        w.int(index)
+        return w.buf
+    }
+    /// whether the content of window ID takes a vertical finger drag at (X, Y) in direction DY (> 0 down, < 0 up)
+    public static func scrollsAt(id: Int, x: Double, y: Double, dy: Double) -> [UInt8] {
+        var w = WireWriter()
+        w.uvarint(65)
+        w.int(id)
+        w.float(x)
+        w.float(y)
+        w.float(dy)
+        return w.buf
+    }
 }
 
 public struct BackgroundReply {
@@ -2398,5 +2482,13 @@ public struct AccessibilityActionReply {
     public init() {}
     init(_ r: inout WireReader) {
         handled = r.bool()
+    }
+}
+
+public struct ScrollsAtReply {
+    public var taken: Bool = false
+    public init() {}
+    init(_ r: inout WireReader) {
+        taken = r.bool()
     }
 }

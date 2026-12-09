@@ -293,7 +293,7 @@ func TestComposeOverNothing(t *testing.T) {
 		style.Of(style.Shadow(style.BoxShadow{Y: 2, Blur: 8}), style.Radius(6), style.MinWidth(40), style.NoShrink(true)),
 	} {
 		app := e.styles.styleID(a)
-		if got := e.compose(0, app, 1); got != app {
+		if got := e.compose(0, app, 1, 0); got != app {
 			t.Errorf("%s over nothing is style %d, not the app's %d", describeAttr(a), got, app)
 		}
 	}

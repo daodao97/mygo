@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/style"
@@ -215,5 +216,107 @@ func TestToggleGroupFillEqually(t *testing.T) {
 	}
 	if end := b.X + b.W; g.X+g.W-end > 4 {
 		t.Errorf("the last toggle ends at %v, the group at %v", end, g.X+g.W)
+	}
+}
+
+// TestToolbarOverflowMenuBase: a MenuBase a toolbar has no room for is an
+// item of its overflow menu, and choosing it opens the app's menu below
+// the overflow button, which stays open until an item is chosen, as a
+// menu button's opened in 0.11 (#3071); so does one in a box the toolbar
+// hid, whose menu is made in the box.
+func TestToolbarOverflowMenuBase(t *testing.T) {
+	for _, boxed := range []bool{false, true} {
+		open := NewSignal(false)
+		chose := 0
+		menuBase := func() {
+			m := MenuBase(open)
+			m.Trigger.Label("Extra").Style(style.Width(80)).Children(func() { Text("Extra") })
+			m.Popup(func(panel Element) {
+				panel.Label("Extra menu").Style(style.Padding(4))
+				m.Item().Label("Item").OnClick(func() { chose++ }).Children(func() { Text("Item") })
+			})
+		}
+		tt := NewTester(func() {
+			Toolbar(func() {
+				for range 6 {
+					Button("Action").Style(style.Width(80))
+				}
+				if boxed {
+					Box().Children(menuBase)
+				} else {
+					menuBase()
+				}
+			}).Style(style.Width(320))
+		}, 600, 400)
+		if _, ok := tt.Find("Extra"); ok {
+			t.Fatal("Extra shows in a toolbar too narrow for it")
+		}
+		if err := tt.Click("More"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.ChooseMenuItem("Extra"); err != nil {
+			t.Fatalf("the overflow menu is %q: %v", tt.Menu(), err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if !open.Peek() {
+			t.Fatalf("boxed %v: choosing Extra in the overflow menu opened no menu, or it closed at once", boxed)
+		}
+		more, menu := box(t, tt, "More"), box(t, tt, "Extra menu")
+		if menu.Y < more.Y+more.H || menu.X > more.X+more.W || menu.X+menu.W < more.X {
+			t.Errorf("boxed %v: the menu at %v is not below the overflow button at %v", boxed, menu, more)
+		}
+		if err := tt.Click("Item"); err != nil {
+			t.Fatalf("boxed %v: %v", boxed, err)
+		}
+		tt.Frame()
+		if chose != 1 || open.Peek() {
+			t.Errorf("boxed %v: choosing Item ran it %d times, the menu open: %v", boxed, chose, open.Peek())
+		}
+		if !tt.Focused("More") {
+			t.Errorf("boxed %v: the focus is not back on the overflow button as the menu closes", boxed)
+		}
+	}
+}
+
+// TestToolbarHiddenButtonFace: a button hidden as the toolbar is made,
+// or made later by a Show or a For in it, takes the toolbar's look all
+// the same, flat and as tall as the others once it shows, as one hidden
+// in a toggle group takes a segment's (#3108).
+func TestToolbarHiddenButtonFace(t *testing.T) {
+	shown := NewSignal(false)
+	more := NewSignalFunc([]string{"One"}, slices.Equal[[]string])
+	tt := NewTester(func() {
+		Column().Children(func() {
+			Toolbar(func() {
+				Button("Always")
+				Button("Later").Hidden(func() bool { return !shown.Get() })
+				Show(shown, func() { Button("Shown") })
+				For(more, func(s string) string { return s }, func(s string) { Button(s) })
+			})
+			ToggleGroup(func() {
+				Button("First")
+				Button("Second").Hidden(func() bool { return !shown.Get() })
+			})
+		})
+	}, 600, 120)
+	shown.Set(true)
+	more.Set([]string{"One", "Two"})
+	tt.Advance(50 * time.Millisecond)
+	always := tt.e.style(tt.find("Always"))
+	for _, name := range []string{"Later", "Shown", "One", "Two"} {
+		later := tt.e.style(tt.find(name))
+		if bg := tt.e.theme.Resolve(later.Background); bg.A != 0 || later.BorderWidth != 0 {
+			t.Errorf("%s has a face %+v and a border %+v", name, bg, later.BorderWidth)
+		}
+		if later.Padding != always.Padding {
+			t.Errorf("%s is padded %+v, the others %+v", name, later.Padding, always.Padding)
+		}
+		if a, l := box(t, tt, "Always"), box(t, tt, name); a.H != l.H {
+			t.Errorf("%s is %v tall, the others %v", name, l.H, a.H)
+		}
+	}
+	if first, second := tt.e.n(tt.find("First")).base, tt.e.n(tt.find("Second")).base; first != second {
+		t.Error("the toggle group's button shown later is not a segment")
 	}
 }

@@ -82,7 +82,7 @@ func (e *engine) updateTextInput() {
 // inputStyle is the look of text inputs and text areas.
 var inputStyle = &lazyStyle{make: func() style.Attr {
 	return style.Of(
-		style.Padding(6, 10), style.MinHeight(28), style.MinWidth(80), style.Radius(6), style.Overflow(style.Clip),
+		style.Padding(6, 10), style.MinHeight(28), style.MinWidth(80), themedRadius(6), style.Overflow(style.Clip),
 		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Cursor(style.CursorText),
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
@@ -335,7 +335,7 @@ func (ed *textEdit) bindPlaceholder[V StringValue](el Element, v V) {
 // setPlaceholder shows s in the empty input, and names it.
 func (ed *textEdit) setPlaceholder(s string) {
 	// The name the last placeholder gave, not one the app gave, follows.
-	if x := ed.e.x(ed.id); x.label == "" || x.label == ed.placeholder {
+	if x := ed.e.x(ed.id); !x.named {
 		x.label = s
 	}
 	ed.placeholder = s

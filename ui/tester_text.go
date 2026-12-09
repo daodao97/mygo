@@ -181,6 +181,13 @@ func (t *Tester) KeyPress(mods Modifiers, key Key) {
 	t.Frame()
 }
 
+// KeyRepeat sends key's auto-repeat with mods, as a key KeyPress holds
+// sends it until KeyRelease (KeyEvent.Repeat, Context.ShortcutRepeated).
+func (t *Tester) KeyRepeat(mods Modifiers, key Key) {
+	t.e.event(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.Key(key), PhysicalKey: platform.Key(key), Mods: platform.Modifiers(mods), Repeat: true})
+	t.Frame()
+}
+
 // KeyRelease lets go of key, by its place on the keyboard too.
 func (t *Tester) KeyRelease(mods Modifiers, key Key) {
 	t.e.event(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.Key(key), PhysicalKey: platform.Key(key), Mods: platform.Modifiers(mods)})

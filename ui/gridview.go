@@ -20,7 +20,7 @@ var (
 		return style.Of(style.Overflow(style.Scroll), style.Padding(8), style.Gap(8))
 	}}
 	gridCellStyle = &lazyStyle{make: func() style.Attr {
-		return style.Of(style.Grow(1), style.Width(0), style.Radius(6), style.Padding(6), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip))
+		return style.Of(style.Grow(1), style.Width(0), themedRadius(6), style.Padding(6), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip))
 	}}
 )
 
@@ -157,6 +157,7 @@ func GridView[T any, K comparable, V ListValue[T]](items V, key func(T) K, cell 
 		owner: el.id,
 		count: func() int { return len(g.items) },
 		key:   func(i int) K { return key(g.items[i]) },
+		gen:   func() uint32 { return g.gen },
 		show:  func(i int) { v.show(i/g.cols, 0) },
 		step:  g.step,
 	}
@@ -167,7 +168,7 @@ func GridView[T any, K comparable, V ListValue[T]](items V, key func(T) K, cell 
 	if e.rowMenu == nil {
 		e.rowMenu = chosenRowMenu
 	}
-	bindItems(items, func(list []T) {
+	bindItems(el.Valid, items, func(list []T) {
 		g.items = list
 		g.gen++
 		v.setItems(g.rows())

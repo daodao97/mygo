@@ -2,6 +2,7 @@ package editor
 
 import (
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/internal/reactive"
@@ -38,7 +39,8 @@ type parts struct {
 	// scroll bar's.
 	findBox, goBox                        ui.Element
 	barPad                                *ui.Signal[float32]
-	queryIn, goIn                         ui.Element
+	queryIn                               *ui.TextInputElement
+	goIn                                  ui.Element
 	caretAnchor, hoverAnchor, popupAnchor ui.Element
 	popupPanel                            ui.Element
 	focusGoTo                             bool
@@ -360,9 +362,12 @@ func (ed *editor) placeParts(w, h float32) {
 	p.barPad.Set(ed.trackWidth() + 8)
 	if ed.find.open {
 		p.findBox.Place(0, top, w, vh)
-		if ed.find.focusQuery && p.queryIn.Valid() {
+		if ed.find.focusQuery && p.queryIn != nil && p.queryIn.Valid() {
+			// With the query selected, ready to type over, as
+			// ui.FindBar's.
 			ed.find.focusQuery = false
 			p.queryIn.Focus()
+			p.queryIn.SetTextSelection(0, utf8.RuneCountInString(ed.find.query))
 		}
 	} else {
 		p.findBox.Place(0, 0, 0, 0)
@@ -543,11 +548,12 @@ func (f *FindBar) do(fn func()) {
 	f.ed.update()
 }
 
-// QueryInput makes in the field of the query: it takes the focus as the
-// bar opens, Enter goes to the next match, Shift+Enter to the previous,
-// Alt+Enter selects them all, and Escape closes the bar. It returns in.
+// QueryInput makes in the field of the query: it takes the focus with
+// the query selected as the bar opens, Enter goes to the next match,
+// Shift+Enter to the previous, Alt+Enter selects them all, and Escape
+// closes the bar. It returns in.
 func (f *FindBar) QueryInput(in *ui.TextInputElement) *ui.TextInputElement {
-	f.ed.parts.queryIn = in.Element
+	f.ed.parts.queryIn = in
 	return in.OnSubmit(func() {
 		mods := f.c.Modifiers()
 		switch {
@@ -609,6 +615,13 @@ var (
 	partStatus = style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MinWidth(64))
 )
 
+// themeRadius rounds a bar's corners by the window theme's Radius, as
+// the controls in it are.
+func themeRadius() style.Attr {
+	c := ui.Current()
+	return style.Radius(func() float32 { return max(c.Theme().Radius, 0) })
+}
+
 // DefaultFindBar fills bar with the editor's own find bar: the query and
 // its options, the count of matches and the buttons going through them,
 // and the replacement below it while replacing. In a narrow editor it
@@ -616,7 +629,7 @@ var (
 // hiding the replacement and the close button.
 func DefaultFindBar(bar ui.Element, f *FindBar) {
 	tx := f.ed.texts
-	bar.Style(partPanel)
+	bar.Style(partPanel, themeRadius())
 	size := f.Size()
 	button := func(label, tip string, fn func()) ui.Element {
 		return ui.Button(label).Label(tip).Tooltip(tip).Style(partButton).OnClick(fn)
@@ -721,7 +734,7 @@ func (g *GoToLineBar) Close() {
 // field, and where the caret is.
 func DefaultGoToLine(bar ui.Element, g *GoToLineBar) {
 	tx := g.ed.texts
-	bar.Style(partPanel, style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8))
+	bar.Style(partPanel, themeRadius(), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8))
 	g.Input(ui.TextInput(g.Text()).Placeholder(g.Range().Peek())).Label(tx.GoToLine()).Style(partField)
 	ui.Text(g.Status()).Style(partStatus)
 }

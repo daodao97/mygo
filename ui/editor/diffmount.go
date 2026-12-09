@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/internal/l10n"
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,11 +34,17 @@ func DiffView(d *DiffState) ui.Element {
 			}
 		})
 	})
+	// A viewer made again while it shows, by a Dynamic, whose cleanup
+	// runs once the new one is made: it is this one's now.
+	d.mounts++
+	mount := d.mounts
 	d.ensure()
 	tx := l10n.In(c.Locale())
 	d.endMark = "  " + tx.NoNewlineAtEnd()
 	d.c = c
 	d.elems = map[string]*elemNode{}
+	// What the parts make as they come into view is made under it.
+	d.owner = reactive.CurrentOwner()
 	if diffMountHook != nil {
 		diffMountHook(d)
 	}
@@ -68,6 +75,9 @@ func DiffView(d *DiffState) ui.Element {
 		// again over the separators, which span the sides, as the line
 		// crosses them. The line comes between the sides, for Tab.
 		if d.Layout == DiffUnified {
+			// No editor of the old text, as there was in a split view
+			// this one is made in place of.
+			d.eds[0].detach()
 			d.oldView.setBuffer(d.Old)
 			d.oldView.sync(nil)
 		} else {
@@ -124,12 +134,16 @@ func DiffView(d *DiffState) ui.Element {
 		return d.eds[1].onScroll(dx, dy)
 	})
 	ui.OnCleanup(func() {
+		if d.mounts != mount {
+			return
+		}
 		if d.unwatch != nil {
 			d.unwatch()
 			d.unwatch = nil
 		}
 		d.c, d.root = nil, ui.Element{}
-		d.elems = nil
+		// The parts' owners go with the one they were made under.
+		d.elems, d.owner = nil, nil
 	})
 	return root
 }
@@ -408,7 +422,7 @@ func (d *DiffState) placeParts() {
 	d.placeGutterButton(ed, newX, DiffNew)
 	for k, n := range d.elems {
 		if n.pass != d.partsPass {
-			n.el.Remove()
+			n.drop()
 			delete(d.elems, k)
 			if d.pointerPart.key == k {
 				d.pointerPart = overPart{}
@@ -445,11 +459,13 @@ func (d *DiffState) hold(e ui.Element, part overPart) {
 func (d *DiffState) elem(key string, fill func(e ui.Element)) *elemNode {
 	n := d.elems[key]
 	if n == nil {
-		n = &elemNode{}
-		d.over.Children(func() {
-			n.el = ui.Box()
-			// What fill makes goes into the element.
-			n.el.Children(func() { fill(n.el) })
+		n = newElemNode(d.owner, func() (el ui.Element) {
+			d.over.Children(func() {
+				el = ui.Box()
+				// What fill makes goes into the element.
+				el.Children(func() { fill(el) })
+			})
+			return el
 		})
 		d.elems[key] = n
 	}

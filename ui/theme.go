@@ -71,8 +71,12 @@ type Theme struct {
 	// Text and Background.
 	Inverse     style.Color
 	InverseText style.Color
-	// Radius rounds the corners of controls, FontSize sizes text, and Font
-	// is its family ("" is the system's).
+	// Radius rounds the corners of the built-in controls in the theme: 6
+	// in LightTheme and DarkTheme, which their corners are made for, so
+	// that those rounder or squarer than a button's (a menu's 8, a
+	// segment's 4) move with it, to no less than 0; a radius the app sets
+	// on an element stays. FontSize sizes text, and Font is its family
+	// ("" is the system's).
 	Radius   float32
 	FontSize float32
 	Font     string

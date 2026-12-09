@@ -16,17 +16,17 @@ func choiceLooksOf() *choiceLooks {
 		return &choiceLooks{
 			tabList: style.Of(style.Direction(style.Horizontal), style.Align(style.Stretch), style.Gap(4), style.NoShrink(true)),
 			tab: style.Of(
-				style.Direction(style.Horizontal), style.Align(style.Center), style.Padding(8, 12), style.Radius(6), style.NoShrink(true),
+				style.Direction(style.Horizontal), style.Align(style.Center), style.Padding(8, 12), themedRadius(6), style.NoShrink(true),
 				style.TextColor(style.Palette.TextMuted),
 				style.Hover(style.TextColor(style.Palette.Text)),
 				style.Checked(style.TextColor(style.Palette.Text), style.FontWeight(style.Semibold)),
 			),
 			segmented: style.Of(
-				style.Direction(style.Horizontal), style.Align(style.Stretch), style.Padding(2), style.Gap(2), style.Radius(6), style.NoShrink(true),
+				style.Direction(style.Horizontal), style.Align(style.Stretch), style.Padding(2), style.Gap(2), themedRadius(6), style.NoShrink(true),
 				style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border),
 			),
 			segment: style.Of(
-				style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center), style.Padding(4, 12), style.Radius(4),
+				style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Center), style.Padding(4, 12), themedRadius(4),
 				style.NoShrink(true),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
 				style.Pressed(style.Background(style.Palette.SurfacePressed)),

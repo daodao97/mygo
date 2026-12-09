@@ -55,11 +55,18 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 	if mountHook != nil && st != nil {
 		mountHook(st)
 	}
+	// The editor of a State made again while it shows, by a Dynamic,
+	// whose cleanup runs once the new one is made: it is this one's now.
+	ed.detach()
+	ed.mounts++
+	mount := ed.mounts
 	ed.c, ed.st, ed.opts = c, st, opts
+	ed.owner = reactive.CurrentOwner()
 	ed.view.sys = c.TextSystem()
 	ed.texts = l10n.In(c.Locale())
-	ed.uiTheme = c.Theme()
-	ed.init(buf, opts(), c.Theme())
+	// The theme as the editor is made, which followOptions follows.
+	ed.uiTheme = ui.Untrack(c.Theme)
+	ed.init(buf, opts(), ed.uiTheme)
 	ed.sync()
 	ed.rows = map[int]*rowNode{}
 	ed.frameNow = c.Now()
@@ -103,15 +110,23 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 	root.Placer(ed)
 	ed.unwatch = buf.watch(ed.watchBuffer)
 	ui.OnCleanup(func() {
-		if ed.unwatch != nil {
-			ed.unwatch()
-			ed.unwatch = nil
+		if ed.mounts == mount {
+			ed.detach()
 		}
-		ed.stopBlink()
-		ed.root, ed.content, ed.overlay, ed.c = ui.Element{}, ui.Element{}, ui.Element{}, nil
-		ed.rows = nil
 	})
 	return root
+}
+
+// detach lets go of the elements the editor was last made of, as they
+// go: it stops following its buffer and blinking.
+func (ed *editor) detach() {
+	if ed.unwatch != nil {
+		ed.unwatch()
+		ed.unwatch = nil
+	}
+	ed.stopBlink()
+	ed.root, ed.content, ed.overlay, ed.c = ui.Element{}, ui.Element{}, ui.Element{}, nil
+	ed.rows = nil
 }
 
 // watchBuffer hears of the buffer's edits, from any goroutine, and of
@@ -151,10 +166,11 @@ func (ed *editor) update() {
 }
 
 // track has a binding reading the editor's text or selections follow
-// them (State.Version, CursorPos, Selections).
+// them (State.Version, CursorPos, Selections). Reading them may notify
+// of the app's edit while the binding runs, a write the graph expects.
 func (ed *editor) track() {
 	if ed.changes == nil {
-		ed.changes = reactive.NewSignal(uint64(0))
+		ed.changes = reactive.NewSignal(uint64(0)).OwnedWrite()
 	}
 	ed.changes.Get()
 }

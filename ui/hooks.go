@@ -221,6 +221,9 @@ func (e *engine) commanderOf(id nodeID) commander {
 	if sc := e.scopeOfText(id); sc != nil {
 		return sc // a text of a Selectable container, which copies
 	}
+	if sc := x.selecting(); sc != nil {
+		return sc // a Selectable container with a widget of its own
+	}
 	var cm commander
 	switch ed := x.widget.(type) {
 	case textClient:
@@ -264,10 +267,12 @@ func (e *engine) command(name string, run bool) bool {
 	return took
 }
 
-// commandKeys are the keys of the Edit menu's commands.
+// commandKeys are the keys of the Edit menu's commands, and of the View
+// menu's zoom, which native UI has no page for.
 var commandKeys = map[string]KeyEvent{
 	"copy": {Mods: Cmd, Key: KeyC}, "cut": {Mods: Cmd, Key: KeyX}, "paste": {Mods: Cmd, Key: KeyV},
 	"selectAll": {Mods: Cmd, Key: KeyA}, "undo": {Mods: Cmd, Key: KeyZ}, "redo": {Mods: Cmd | Shift, Key: KeyZ},
+	"zoomIn": {Mods: Cmd, Key: KeyEqual}, "zoomOut": {Mods: Cmd, Key: KeyMinus}, "resetZoom": {Mods: Cmd, Key: Key0},
 }
 
 // commandKey has an Edit menu's command that the focus does not take go
@@ -413,6 +418,7 @@ func (p *Painter) Decorate(l *text.Layout, x, y float32, from, to int, c style.C
 // ShapeText lays text out in a style, wrapping at width (0 for none),
 // outside any window, in the system's font unless the style names one:
 // for what an app sizes before it shows, as a chip drawn in a rich text.
+// The style's MaxLines or SingleLine cut it with "…", as a text's.
 // Paint it with Painter.Text.
 func ShapeText(s string, attrs style.Attr, width float32) *text.Layout {
 	st := resolved(attrs)
@@ -420,7 +426,7 @@ func ShapeText(s string, attrs style.Attr, width float32) *text.Layout {
 	if size == 0 {
 		size = defaultFontSize()
 	}
-	return text.Shared().Layout(text.Params{Text: s, Style: shapeStyle(st, st.Font, size), Width: width})
+	return text.Shared().Layout(shapeParams(s, st, st.Font, size, width))
 }
 
 // ScrollEvent is the wheel or a touchpad scrolling over an element.
@@ -447,7 +453,9 @@ func (ev ScrollEvent) Distance() (dx, dy float32) { return ev.DX, ev.DY }
 func (el Element) OnScroll(fn func(ScrollEvent) bool) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e
-		e.x(id).onScroll = func(dx, dy float32) bool {
+		x := e.x(id)
+		x.appScroll = true
+		x.onScroll = func(dx, dy float32) bool {
 			ev := e.wheel
 			r := e.absRect(id)
 			ev.X -= r.X
@@ -535,7 +543,7 @@ func (el Element) OnKeyUp(fn func(KeyEvent) bool) Element {
 //		app.choose(item)
 //	})
 func (c *Context) Modifiers() Modifiers {
-	readChanges(&c.e.modsSig)
+	readWindowValue(&c.e.modsSig)
 	if c.e.clicking {
 		return c.e.clickMods
 	}

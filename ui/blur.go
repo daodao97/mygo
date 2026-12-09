@@ -1,7 +1,8 @@
 package ui
 
-// s.Blur, painted by the motion engine: the element renders with its
-// children into a layer (as Element.Blur's does), drawn blurred.
+// s.Blur: the element renders with its children into a layer (as
+// Element.Blur's does), drawn blurred, in any window, with transitions or
+// without.
 
 // paintBlur paints id at (x, y) blurred, and reports whether it did: one
 // too large for a layer paints as it is.
@@ -14,8 +15,10 @@ func (p *Painter) paintBlur(id nodeID, x, y float32) bool {
 		m.blur = st
 	}
 	st.blur = e.paintStyle(id).Blur
+	own := st
+	st = p.copyLayer(st)
 	if !p.paintLayer(id, st, x, y) {
-		if st.blur <= 0 {
+		if own.blur <= 0 && !p.copying {
 			// Blurred no more: paintLayer had what painted into it paint
 			// anew, and the layer goes.
 			m.blur = nil

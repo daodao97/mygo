@@ -98,10 +98,14 @@ object HostImpl : HostCalls {
         root.setBackgroundColor(themeColor(android.R.attr.colorBackground))
         a.setContentView(root)
         ViewCompat.requestApplyInsets(root)
+        Navigation.attachActivity(a)
     }
 
     fun detach(a: Activity) {
-        if (activity === a) activity = null
+        if (activity === a) {
+            Navigation.detachActivity()
+            activity = null
+        }
     }
 
     /** Starts Go with no window to show, for what runs in the background. */
@@ -116,6 +120,13 @@ object HostImpl : HostCalls {
     fun startGo(a: Context, intent: Intent?) {
         if (started) return
         started = true
+        // The system keeps the night mode an app set from Android 12 on,
+        // past its process and a reboot, but Go starts following the
+        // system, as below 12 and elsewhere: Run applies what the app
+        // sets before it.
+        if (Build.VERSION.SDK_INT >= 31) {
+            (app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO)
+        }
         val files = a.filesDir.absolutePath
         val cache = a.cacheDir.absolutePath
         // Android sets none of these, which os.UserHomeDir, UserConfigDir,
@@ -166,15 +177,18 @@ object HostImpl : HostCalls {
     val density get() = app.resources.displayMetrics.density
 
     /** The window in front: the visible window highest on screen. */
-    fun front(): HostWindow? = windows.values.filter { it.view.isShown }.maxByOrNull { w ->
-        var depth = 0
-        var v: View? = w.view
-        while (v != null && v !== root) {
-            val parent = v.parent as? android.view.ViewGroup ?: break
-            depth = depth * 64 + parent.indexOfChild(v)
-            v = parent
+    fun front(): HostWindow? {
+        Navigation.topSheetWindow()?.let { return it }
+        return windows.values.filter { it.view.isShown }.maxByOrNull { w ->
+            var depth = 0
+            var v: View? = w.view
+            while (v != null && v !== root) {
+                val parent = v.parent as? android.view.ViewGroup ?: break
+                depth = depth * 64 + parent.indexOfChild(v)
+                v = parent
+            }
+            depth
         }
-        depth
     }
 
     /** Hears the system's back, while something in the app takes it. */
@@ -383,6 +397,18 @@ object HostImpl : HostCalls {
     override fun popWindow(c: PopWindowCall) {
         windows[c.id]?.let { Navigation.pop(it, c.animated) }
         updateBack()
+    }
+    override fun presentSheet(c: PresentSheetCall) {
+        val w = windows[c.child] ?: return
+        Navigation.presentSheet(w, c.detents, c.noGrabber, c.noDismiss, c.cornerRadius)
+        updateBack()
+    }
+    override fun dismissSheet(c: DismissSheetCall) {
+        windows[c.id]?.let { Navigation.dismissSheet(it, c.animated) }
+        updateBack()
+    }
+    override fun setSheetDetent(c: SetSheetDetentCall) {
+        windows[c.id]?.let { Navigation.setSheetDetent(it, c.index.toInt()) }
     }
 
     override fun setBackground(c: SetBackgroundCall) {

@@ -90,8 +90,13 @@ type engine struct {
 	laidW, laidH float32
 	// layClip is the active scroll-viewport clip in the local coordinates
 	// of the node being arranged, when layClipped is set.
+	// layWIndep and layHIndep report whether the node currently being arranged
+	// received a width/height independent of its own content (so stretched or
+	// percentage children can safely act as relayout boundaries).
 	layClip    Rect
 	layClipped bool
+	layWIndep  bool
+	layHIndep  bool
 	// tightDirty holds laid-out fixed-size boxes whose descendants became
 	// layout-dirty without needing their ancestors to re-run flex.
 	tightDirty []nodeID
@@ -102,6 +107,8 @@ type engine struct {
 	// language or theme changes, so plain text nodes can skip ancestor walks.
 	textStyleGen uint32
 	kidsBuf      []kid
+	fkBuf        []fastKid
+	oofBuf       []nodeID
 	// kidsIdle counts frames since flex needed more than 64 entries in
 	// kidsBuf, so an oversized scratch buffer is released once settled.
 	kidsIdle uint8
@@ -347,6 +354,9 @@ type engine struct {
 	// instant says the changes until the next frame is laid out go to
 	// their targets at once (Context.DisableAnimations).
 	instant bool
+	// themeFades are the elements whose colors the theme's change began
+	// cross-fading since the last frame, which DisableAnimations settles.
+	themeFades []nodeID
 	// langInBody says a body of the view read the language, which a
 	// change of the language makes the view anew for (mount).
 	langInBody bool
@@ -404,8 +414,9 @@ type engine struct {
 	corners func() float64
 	cornerR float32
 	// escape does what an Escape nothing took does to the window
-	// (surface.Conn.Escape): a flyout closes.
-	escape func()
+	// (surface.Conn.Escape): a flyout closes. It reports whether it did
+	// anything.
+	escape func() bool
 	// web is the window's web views and views of the platform, a
 	// *webViews (webview.go); drop its drop targets, a *drops (drop.go);
 	// touches its fingers, a *touches (touches.go); glass its system's
@@ -427,6 +438,10 @@ type engine struct {
 	// *transitionings (transitioning.go), and sizes those telling their
 	// size, a *sizeWatches (elsize.go).
 	matches, inViews, truncs, pacing, repaints, inMotion, sizes any
+	// unpace has the display refresh at its own rate again, for a frame
+	// asked for while the drawings asking for a rate had it refresh less
+	// often (framerate.go); nil until one asks.
+	unpace func()
 	// spanPaint is what Painter.TextSpans paints a layout's runs with,
 	// kept from one call to the next: a *textNode, which a field of its
 	// type would link the painting of rich text into every app.
@@ -570,6 +585,10 @@ type engine struct {
 	beforeLayout []func()
 	groupKeys    func(k KeyEvent) bool
 	overlayKeys  func(k KeyEvent) bool
+	// madeIn hears a Show, For or Dynamic make its elements anew, in the
+	// group it gives (Toolbar, which styles its buttons): nil until a
+	// widget that needs it is made.
+	madeIn func(group nodeID)
 	// repeat says the key the shortcut running took came as the
 	// auto-repeat of a key held (ShortcutRepeated).
 	repeat bool
@@ -798,7 +817,18 @@ func (e *engine) mount(view func()) {
 // for the next as it ends if something is left to do (needsFrame), and
 // not for what it did itself.
 func (e *engine) wake() {
-	if e.asked || e.closed || e.closing || e.host == nil {
+	if e.closed || e.closing || e.host == nil {
+		return
+	}
+	if e.unpace != nil && !e.inFrame {
+		// What asked, as a key or the wheel, would wait for the display's
+		// next refresh at the lower rate (a fifth of a second at 5 frames
+		// a second), even with a frame already asked for: the frame comes
+		// at the display's rate, and the drawings tell theirs again as
+		// they paint (engine.pace).
+		e.unpace()
+	}
+	if e.asked {
 		return
 	}
 	e.asked = true
@@ -874,9 +904,11 @@ func (e *engine) outOfSight() bool {
 	return ok && h.occluded()
 }
 
-// dirty reports whether the next frame has anything to lay out or paint.
+// dirty reports whether the next frame has anything to lay out or paint:
+// a fixed-size box to lay out anew in place (tightDirty) too, which marks
+// nothing above it.
 func (e *engine) dirty() bool {
-	return e.n(e.root).dirty&workBits != 0 || e.width != e.laidW || e.height != e.laidH || e.layersDirty()
+	return e.n(e.root).dirty&workBits != 0 || len(e.tightDirty) > 0 || e.width != e.laidW || e.height != e.laidH || e.layersDirty()
 }
 
 // frame lays out and paints what changed, and presents it.
@@ -950,6 +982,7 @@ func (e *engine) frame(now time.Time) {
 		e.updateTextInput()
 		// DisableAnimations lasts until the next frame, this one.
 		e.instant = false
+		e.themeFades = e.themeFades[:0]
 		return
 	}
 	e.fstats.lap(phaseAnimate)
@@ -995,6 +1028,7 @@ func (e *engine) frame(now time.Time) {
 		}
 	}
 	e.instant = false
+	e.themeFades = e.themeFades[:0]
 	if e.moved != e.hoverMoved {
 		// What moved, as a list scrolling, brought another element under
 		// the pointer: the frame paints it hovering, not the one it left.
@@ -1206,6 +1240,7 @@ func (e *engine) setTheme(t *Theme) {
 	if t = e.drawnTheme(t); t != e.theme {
 		text := t.Font != e.theme.Font || t.FontSize != e.theme.FontSize
 		spaced := t.Space(1) != e.theme.Space(1)
+		rounded := t.Radius != e.theme.Radius
 		old := e.theme
 		e.theme = t
 		e.bumpTextStyle()
@@ -1224,9 +1259,12 @@ func (e *engine) setTheme(t *Theme) {
 				}
 			}
 		}
-		if spaced {
-			// The widgets' metrics follow the Spacing (composeStyle).
+		if spaced || rounded {
+			// The widgets' metrics follow the Spacing, and their corners
+			// the Radius (composeStyle).
 			e.restyleAll()
+		}
+		if spaced {
 			bits |= dirtyLayout
 		}
 		e.markAll(bits)
@@ -1321,7 +1359,7 @@ func (e *engine) handle(fn func()) {
 // Theme returns the window's theme. A binding, memo or effect reading it
 // runs again when the theme changes; a view's body reads it as it is now.
 func (c *Context) Theme() *Theme {
-	readChanges(&c.e.themeSig)
+	readWindowValue(&c.e.themeSig)
 	if c.e.themed && c.parent != 0 {
 		// Inside a Themed, as its elements are made.
 		if t := c.e.scopedTheme(c.parent); t != nil {
@@ -1427,6 +1465,9 @@ func (c *Context) in(id, before nodeID, fn func()) {
 		reactive.ExitBody(u)
 	}()
 	fn()
+	if c.e.madeIn != nil && c.e.n(id).kind == kindGroup {
+		c.e.madeIn(id)
+	}
 }
 
 // madeOutside says which element was made outside a view, and what to do:
@@ -1504,14 +1545,21 @@ func (el Element) Children(fn func()) Element {
 }
 
 // Label names the element for assistive technology, and for Tester's
-// lookups.
+// lookups. The last call names it: a value an earlier call gave as a
+// function or a signal no longer does as it changes, as a Button's own
+// text, which names it, once the app calls Label.
 func (el Element) Label[V StringValue](v V) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e
+		x := e.x(id)
+		x.labelBy++
+		by := x.labelBy
 		bindString(v, func(s string) {
 			if el.node() != 0 {
-				e.x(id).label = s
-				e.mark(id, dirtyAccess)
+				if x := e.x(id); x.labelBy == by {
+					x.label, x.named = s, s != ""
+					e.mark(id, dirtyAccess)
+				}
 			}
 		})
 	}
@@ -1962,6 +2010,14 @@ func Column() Element { return here().add(kindBox) }
 // Row returns an element laying its children out side by side.
 func Row() Element {
 	return here().add(kindBox).baseStyle(style.Direction(style.Horizontal), style.Align(style.Center))
+}
+
+// ZStack returns an element overlaying its children on top of each other along
+// the Z axis, as SwiftUI's ZStack, centered in both axes and sized to its
+// largest child. Justify/JustifySelf align horizontally, Align/AlignSelf
+// vertically.
+func ZStack() Element {
+	return here().add(kindBox).baseStyle(style.Direction(style.Stacked), style.Align(style.Center), style.Justify(style.Center))
 }
 
 // Spacer returns an element taking the room left in its parent.

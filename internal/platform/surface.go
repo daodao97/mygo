@@ -689,6 +689,12 @@ const (
 	// lands, and leaves one that does to the system's mouse, whose press
 	// moves the window (Windows).
 	DragRegionAt
+	// SurfaceScrollsAt asks whether a finger dragging vertically at X, Y
+	// with motion DY (> 0 dragging down, < 0 dragging up) is taken by a
+	// scrollable or vertically draggable element of the content rather
+	// than an enclosing native sheet: WindowHandler.SurfaceEvent reports
+	// it, and changes nothing.
+	SurfaceScrollsAt
 )
 
 // DrawableSurface observes native drawable presentation (Metal on iOS).

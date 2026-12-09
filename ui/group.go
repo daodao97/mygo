@@ -43,6 +43,7 @@ func (p *Painter) paintGroup(id nodeID, x, y float32) bool {
 		st = &effectState{group: true}
 		xe.fading = st
 	}
+	st = p.copyLayer(st)
 	if st.apart {
 		// Flat, what is inside it anew, the layer let go of.
 		p.flatten(id, st)
@@ -50,7 +51,11 @@ func (p *Painter) paintGroup(id nodeID, x, y float32) bool {
 	}
 	m := p.groupMark()
 	if !p.paintLayer(id, st, x, y) {
-		p.dropGroup(id, xe)
+		if p.copying {
+			p.flatten(id, st)
+		} else {
+			p.dropGroup(id, xe)
+		}
 		return false
 	}
 	sc := st.img.Scene
@@ -93,7 +98,7 @@ func (p *Painter) checkGroup(id nodeID, x, y float32, m groupMark) {
 	if over, flat := overlapping(s, s.Ops[m.ops:], scene.Rect{X: c.X * sc, Y: c.Y * sc, W: c.W * sc, H: c.H * sc}); !over || flat {
 		return
 	}
-	st := p.e.x(id).fading
+	st := p.copyLayer(p.e.x(id).fading)
 	end := p.groupMark()
 	if !p.paintLayer(id, st, x, y) {
 		return // too large for a layer: as it is

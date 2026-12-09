@@ -52,7 +52,10 @@ type window struct {
 	// keys and modifiers (menu.go). menuSpec is the menu the bar shows.
 	roleShortcuts ptr
 	roleKeys      map[[2]uint32]ptr
-	menuSpec      *platform.Menu
+	// rolePlaces are the same actions by the place of their key on a US
+	// keyboard and their modifiers, for a layout that types no US key.
+	rolePlaces map[rolePlace]ptr
+	menuSpec   *platform.Menu
 	// menuKeys reveals a menu bar that hides; revealed are the popovers
 	// of its menus whose closing hides it again.
 	menuKeys ptr
@@ -936,6 +939,7 @@ func (w *window) willShow() {
 		inside := w.opts.UseContentSize || w.seenFrame
 		w.requested, w.requestFrame, w.requestInside = &b, w.frameExtents(), inside
 		w.previous = [2]int32{w.width, w.height}
+		w.asked = w.asked[:0]
 	}
 }
 
@@ -1927,7 +1931,7 @@ func (w *window) laidOut() {
 			}
 		case width == w.previous[0] && height == w.previous[1]:
 			// A layout from before the window manager took the request.
-		case slices.Contains(w.asked[:len(w.asked)-1], [2]int32{width, height}):
+		case len(w.asked) > 1 && slices.Contains(w.asked[:len(w.asked)-1], [2]int32{width, height}):
 			// A size asked for before the last, which GTK keeps as its
 			// default size as it lays the window out: the last again.
 			gtkWindowSetDefaultSize(w.win, rw, rh)

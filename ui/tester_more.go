@@ -16,7 +16,7 @@ type TesterOptions struct {
 	// Dark starts in the dark appearance (SetDark).
 	Dark bool
 	// ReduceMotion starts with the desktop asking for less motion
-	// (SetReduceMotion).
+	// (SetReduceMotion), as Preferences.ReduceMotion does: either asks.
 	ReduceMotion bool
 	// Now is the time the Tester's clock starts at, which only Advance
 	// moves: the same in every run, so that a drawing that reads the time
@@ -31,25 +31,7 @@ type TesterOptions struct {
 //
 //	tt := ui.NewTesterWith(view, 400, 300, ui.TesterOptions{Dark: true})
 func NewTesterWith(view func(), width, height float32, o TesterOptions) *Tester {
-	watchGraph()
-	h := &testHost{native: true}
-	e := newEngine(h)
-	e.width, e.height = width, height
-	t := &Tester{e: e, h: h, now: time.Unix(1_000_000, 0), from: len(untrackedReads), writesFrom: len(ownedWrites), staticFrom: len(staticEffects), storeFrom: len(storeWrites)}
-	if !o.Now.IsZero() {
-		t.now = o.Now
-	}
-	h.clock = t.now
-	if o.Preferences != (Preferences{}) {
-		e.setPreferences(o.Preferences)
-	}
-	if o.Dark {
-		e.setTheme(darkTheme)
-	}
-	e.reduceMotion = o.ReduceMotion
-	mountTester(e, view)
-	t.Frame()
-	return t
+	return newTester(nil, view, width, height, o)
 }
 
 // pev sends a pointer event of the mouse, or of the device UsePointer

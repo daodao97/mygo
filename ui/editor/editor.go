@@ -284,6 +284,9 @@ type editor struct {
 	// rowX is the left of the row painting.
 	rowX    float32
 	unwatch func()
+	// mounts counts the editor's mounts: a cleanup leaves the editor to
+	// a mount made after its own (detach).
+	mounts int
 	// caretsOn says the carets show, as they blink; blinkGen counts the
 	// blinks started, blinkCancel stops the one running; noCursor is
 	// whether the options last said CursorNone.
@@ -345,6 +348,9 @@ type editor struct {
 	// elems are the elements of the app's replacements and blocks in
 	// view, by what they show (elements.go).
 	elems map[elemKey]*elemNode
+	// owner is what the view was made in, which those elements' owners
+	// are made under.
+	owner *reactive.Owner
 	// parts are the signals and elements of the parts (parts.go), and
 	// what of the completions they show.
 	parts            parts

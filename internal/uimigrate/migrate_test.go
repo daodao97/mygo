@@ -1,9 +1,14 @@
 package uimigrate
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -310,7 +315,37 @@ func TestOtherCode(t *testing.T) {
 		name, src string
 		want      []string
 		notes     []string
+		not       []string // what the result must not have
 	}{
+		{
+			// A function taking one of ui's events is a handler's, by
+			// name: the focus it gives, it gives once.
+			name: "focus from a handler by name",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\n" +
+				"func key(ctx *ui.Context, root ui.Element, ev ui.KeyEvent) bool {\n\tif ctx.FocusTakesText() {\n\t\treturn false\n\t}\n\troot.Focus()\n\treturn true\n}\n\n" +
+				"func view(ctx *ui.Context) {\n\troot := ui.Column()\n\troot.OnKey(func(ev ui.KeyEvent) bool { return key(ctx, root, ev) })\n}\n",
+			want: []string{"func key(root ui.Element, ev ui.KeyEvent) bool {", "root.Focus()", "return key(root, ev) })"},
+			not:  []string{"TODO"},
+		},
+		{
+			// What 1.0 runs outside the frame, and the old ui had not:
+			// an effect, a watch's, a dynamic's part.
+			name: "focus from an effect",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype app struct{ ask, mode *ui.Signal[int] }\n\n" +
+				"func (a *app) title(c *ui.Context) { ui.Text(c, \"x\") }\n\n" +
+				"func (a *app) view() {\n\tin := ui.TextInput(nil)\n\tui.Effect(func() {\n\t\tif a.ask.Get() > 0 {\n\t\t\tin.Focus()\n\t\t}\n\t})\n" +
+				"\tui.Watch(a.ask.Get, func(int, int) { in.Focus() })\n\tui.DynamicOn(a.mode.Get, func(int) { in.Focus() })\n}\n",
+			want: []string{"func (a *app) title() {", "in.Focus()"},
+			not:  []string{"TODO"},
+		},
+		{
+			// The old ui's view gave it every frame.
+			name: "focus in an old view",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\n" +
+				"func view(c *ui.Context, open bool) {\n\tin := ui.TextInput(c, nil)\n\tui.Column(c).Children(func() { in.Focus() })\n}\n",
+			want:  []string{"func view(open bool) {"},
+			notes: []string{".Focus() gives the focus once"},
+		},
 		{
 			name: "renamed import",
 			src: "package app\n\nimport native \"github.com/egoist/mygo/ui\"\n\nfunc view(c *native.Context, v *bool) {\n" +
@@ -347,6 +382,71 @@ func TestOtherCode(t *testing.T) {
 			want:  []string{`if ui.Checkbox(a.checked, "Field").Changed() {`, "a.save()"},
 			notes: []string{"Changed() is gone"},
 		},
+		{
+			// 1.0 code: a scroll state, shaping in attributes, and a With
+			// of another type are left as they are, with no TODO.
+			name: "1.0 scroll state",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype view struct{ scroll *ui.ScrollState }\n\n" +
+				"func newView() *view {\n\tv := &view{scroll: ui.NewScrollState()}\n\tui.ScrollView().TrackScroll(v.scroll)\n\treturn v\n}\n",
+		},
+		{
+			// A file half migrated: a function still takes the context,
+			// but its scroll state is made with 1.0's ui.NewScrollState,
+			// which the old ui did not have.
+			name: "1.0 scroll state beside a context",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype view struct{ scroll *ui.ScrollState }\n\n" +
+				"func newView() *view { return &view{scroll: ui.NewScrollState()} }\n\n" +
+				"func (v *view) body(c *ui.Context) {\n\tui.ScrollView().TrackScroll(v.scroll)\n}\n",
+			want: []string{"func (v *view) body() {", "ui.ScrollView().TrackScroll(v.scroll)"},
+			not:  []string{"TODO"},
+		},
+		{
+			name: "0.11 scroll state",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype view struct{ scroll ui.ScrollState }\n\n" +
+				"func (v *view) body(c *ui.Context) {\n\tui.ScrollView(c).TrackScroll(&v.scroll)\n}\n",
+			want:  []string{"func (v *view) body() {"},
+			notes: []string{"ui.NewScrollState()"},
+		},
+		{
+			name: "1.0 shaping",
+			src: "package app\n\nimport (\n\ts \"github.com/egoist/mygo/style\"\n\t\"github.com/egoist/mygo/ui\"\n)\n\n" +
+				"func font() s.Attr { return s.Of(s.FontSize(14)) }\n\n" +
+				"func shape(spans []ui.Span) int {\n\treturn len(ui.ShapeRichTextWith(spans, font(), ui.TextShape{}).Runes)\n}\n",
+		},
+		{
+			name: "a With of another type",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype Modifiers uint8\n\n" +
+				"type chord struct{ mods Modifiers }\n\n" +
+				"func normalize(m Modifiers, c chord) Modifiers {\n\tvar out Modifiers\n\tif ui.Cmd == ui.Super {\n\t\tout = out.With(1)\n\t\tout = m.With(2)\n\t\tout = c.mods.With(3)\n\t}\n\treturn out\n}\n",
+		},
+		{
+			// 1.0 code: what an element's reader returns is not the
+			// element (Rect's Contains), and a field named as an element's
+			// field of another struct holds something else.
+			name: "1.0 element readers and fields",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype values struct{ edge *ui.Signal[float32] }\n\n" +
+				"type app struct {\n\tinput, edge ui.Element\n\tsh          values\n}\n\n" +
+				"func (a *app) on(p ui.Point) bool {\n\tvar st ui.Element\n\treturn a.input.Bounds().Contains(p) || st.Bounds().Contains(p) || a.sh.edge.Get() > 0\n}\n",
+		},
+		{
+			// 1.0 code: the parts of a base whose name goes on after
+			// Base, as ui.SelectBaseOpen, have the methods of its parts.
+			name: "1.0 bases named past Base",
+			src: "package app\n\nimport \"github.com/egoist/mygo/ui\"\n\n" +
+				"func open(value *ui.Signal[string], shown *ui.Signal[bool]) ui.Element {\n\tsel := ui.SelectBaseOpen(value, shown)\n\tsel.Popup(func(panel ui.Element) {\n\t\tsel.Item(\"a\").Label(\"A\")\n\t})\n\treturn sel.Trigger\n}\n\n" +
+				"func multi(values *ui.Signal[[]string]) ui.Element {\n\tsel := ui.SelectBaseMultiple(values)\n\tsel.Popup(func(panel ui.Element) {\n\t\tsel.Item(\"a\").Label(\"A\")\n\t})\n\treturn sel.Trigger\n}\n",
+		},
+		{
+			// 1.0 code: a pointer given a function that takes one, as
+			// ui.Animate its transition, and an element's reader kept in a
+			// variable read with Get, are as they should be, with no TODO.
+			name: "1.0 pointers and readers",
+			src: "package app\n\nimport (\n\t\"github.com/egoist/mygo/style\"\n\t\"github.com/egoist/mygo/ui\"\n)\n\n" +
+				"var fade ui.Transition\n\ntype app struct {\n\tbuf    ui.TextBuffer\n\tlevels ui.MeterLevels\n}\n\n" +
+				"func (a *app) view() {\n\tui.Box().Style(ui.Animate(&fade), style.Enter(style.Opacity(0)))\n\tui.TextInputBuffer(&a.buf)\n\tui.Meter(0.5, 0, 1, &a.levels)\n" +
+				"\tname := ui.Text(\"x\")\n\tcut, moving := name.Truncated(), name.Transitioning()\n\tvar shown = name.Truncated()\n" +
+				"\tui.Text(func() string {\n\t\tif cut.Get() || moving.Get() || shown.Peek() {\n\t\t\treturn \"…\"\n\t\t}\n\t\treturn \"\"\n\t})\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := File("app.go", []byte(tc.src))
@@ -359,6 +459,11 @@ func TestOtherCode(t *testing.T) {
 			for _, want := range tc.want {
 				if !strings.Contains(string(got.Source), want) {
 					t.Errorf("missing %s in:\n%s", want, got.Source)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(string(got.Source), not) {
+					t.Errorf("%s in:\n%s", not, got.Source)
 				}
 			}
 			notes := strings.Join(got.Notes, "\n")
@@ -387,6 +492,61 @@ func TestOtherCode(t *testing.T) {
 	}
 	if a := string(got["a.go"].Source); !strings.Contains(a, "func header(title string) ui.Element {") {
 		t.Errorf("a.go:\n%s", a)
+	}
+
+	// Its calls lose the context whatever gives it, as in 1.0's code,
+	// where it is ui.Current()'s: a call left with it would not build.
+	// A method of another type, taking other arguments, keeps its own.
+	files := map[string][]byte{
+		"a.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype app struct{}\n\n" +
+			"func (a *app) shellIn(c *ui.Context) string { return c.Theme().Name }\n\nfunc header(c *ui.Context, title string) {}\n"),
+		"b.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype other struct{}\n\nfunc (other) header(v any) {}\n\n" +
+			"func (a *app) view() {\n\tc := ui.Current()\n\tui.Text(func() string { return a.shellIn(c) })\n\theader(ui.Current(), \"x\")\n\theader(c, \"y\")\n\tother{}.header(c)\n}\n\n" +
+			"func (a *app) bar() {\n\tc := ui.Current()\n\theader(c, \"z\")\n}\n\n" +
+			"func (a *app) kept(run func(func())) {\n\tvar c *ui.Context\n\trun(func() { c = ui.Current() })\n\theader(c, \"w\")\n}\n\n" +
+			// Declared with var, and in the cases of a switch and a select.
+			"func (a *app) declared() {\n\tvar c = ui.Current()\n\theader(c, \"v\")\n}\n\n" +
+			"func (a *app) cases(x int, ch chan int) {\n\tswitch x {\n\tcase 1:\n\t\tc := ui.Current()\n\t\theader(c, \"s\")\n\t}\n" +
+			"\tselect {\n\tcase <-ch:\n\t\tc := ui.Current()\n\t\theader(c, \"t\")\n\t}\n}\n"),
+	}
+	got, err = Files(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := string(got["b.go"].Source)
+	for _, want := range []string{"return a.shellIn() })", `header("x")`, `header("y")`, "other{}.header(c)", "func (a *app) bar() {\n\theader(\"z\")\n}",
+		"\trun(func() {})\n\t// TODO(mygo 1.0): header reads ui.Current() itself in 1.0"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("b.go has no %q:\n%s", want, b)
+		}
+	}
+	if strings.Count(b, "TODO") != 1 || strings.Contains(b, "var c") || strings.Count(b, "c := ui.Current()") != 1 {
+		t.Errorf("b.go wants one TODO, at the call given a context taken elsewhere, and no c left:\n%s", b)
+	}
+	if a := string(got["a.go"].Source); !strings.Contains(a, "func (a *app) shellIn() string {") {
+		t.Errorf("a.go:\n%s", a)
+	}
+	files["a.go"], files["b.go"] = got["a.go"].Source, got["b.go"].Source
+	if again, err := Files(files); err != nil || again["a.go"].Changed || again["b.go"].Changed {
+		t.Errorf("a second migration changed them (%v):\n%s\n%s", err, again["a.go"].Source, again["b.go"].Source)
+	}
+
+	// A field named as an element's of another struct, in a file of the
+	// package that does not import ui, holds something else: what is
+	// called on it is its own.
+	files = map[string][]byte{
+		"a.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\ntype row struct{ el ui.Element }\n\n" +
+			"func version(d doc) uint64 { return d.el.Changes().Get() }\n"),
+		"doc.go": []byte("package app\n\nimport \"example.com/page\"\n\ntype doc struct{ el *page.Element }\n"),
+	}
+	got, err = Files(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range files {
+		if r := got[name]; r.Changed || string(r.Source) != string(src) || len(r.Notes) != 0 {
+			t.Errorf("%s changed:\n%s\n%q", name, r.Source, r.Notes)
+		}
 	}
 }
 
@@ -543,6 +703,98 @@ func view(c *ui.Context, q *ui.Signal[string], img *ui.Bitmap, sh ui.TextShadow,
 	}
 }
 
+// TestMultilineTODO checks a TODO quoting code the printer puts on
+// several lines, a func literal called in place (#3169): the TODO stays
+// one line comment, so the migrated file parses.
+func TestMultilineTODO(t *testing.T) {
+	src := []byte(`package p
+
+import "github.com/egoist/mygo/ui"
+
+func view(c *ui.Context) {
+	ui.Box(c).MarginStart(func() float32 { return 4 }())
+	ui.Box(c).MarginEnd(func() float32 { x := 2; return x * 2 }())
+}
+`)
+	got, err := File("p.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(got.Source)
+	if _, err := parser.ParseFile(token.NewFileSet(), "p.go", got.Source, 0); err != nil {
+		t.Fatalf("migrated file does not parse: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"// TODO(mygo 1.0): .MarginStart(func() float32 { return 4 }()) became",
+		"// TODO(mygo 1.0): .MarginEnd(func() float32 { x := 2; return x * 2 }()) became",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if len(got.Notes) != 2 {
+		t.Errorf("notes = %q, want 2", got.Notes)
+	}
+	again, err := File("p.go", got.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Changed {
+		t.Errorf("a second migration changed it:\n%s", again.Source)
+	}
+}
+
+// TestAttrHints checks that the TODO at each style method the migration
+// leaves names attributes and values that packages style and ui have
+// (#3002: s.InsetShadow, which style has not).
+func TestAttrHints(t *testing.T) {
+	// The exported names of a package, true for those that can be
+	// called: functions and types.
+	exported := func(dir string) map[string]bool {
+		names := map[string]bool{}
+		pkgs, err := parser.ParseDir(token.NewFileSet(), dir, func(fi fs.FileInfo) bool {
+			return !strings.HasSuffix(fi.Name(), "_test.go")
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pkgs {
+			for _, f := range p.Files {
+				for name, obj := range f.Scope.Objects {
+					if ast.IsExported(name) {
+						names[name] = names[name] || obj.Kind == ast.Fun || obj.Kind == ast.Typ
+					}
+				}
+			}
+		}
+		return names
+	}
+	pkgs := map[string]map[string]bool{"s": exported("../../style"), "ui": exported("../../ui")}
+	f, err := parser.ParseFile(token.NewFileSet(), "a.go", "package a\n\nimport \"github.com/egoist/mygo/ui\"\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newMigration(token.NewFileSet(), f, "ui", nil)
+	name := regexp.MustCompile(`\b(s|ui)\.([A-Za-z]+)(\(?)`)
+	for method := range styleMethods {
+		if methodHints[method] != "" {
+			continue
+		}
+		for n := range 6 {
+			hint := m.attrHint(method, make([]ast.Expr, n))
+			for _, sub := range name.FindAllStringSubmatch(hint, -1) {
+				callable, ok := pkgs[sub[1]][sub[2]]
+				if !ok || sub[3] != "" && !callable {
+					t.Errorf("the TODO at .%s with %d arguments names %s.%s%s, which is not there: %s", method, n, sub[1], sub[2], sub[3], hint)
+				}
+			}
+		}
+	}
+	if m.styleUsed || m.timeUsed {
+		t.Error("a TODO's text made the file import package style or time")
+	}
+}
+
 func TestMigrateRealWorldFixes(t *testing.T) {
 	src := []byte(`package p
 
@@ -644,4 +896,3 @@ func view(c *ui.Context, tab *ui.Signal[int], active *bool) {
 		t.Errorf("second pass changed output:\n%s", again.Source)
 	}
 }
-
