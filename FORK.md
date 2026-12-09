@@ -2,11 +2,11 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-07）
+## 快照（2026-12-09）
 
-- fork `main` 已合并 `upstream/main` 到 `a110e00b4`（含 `v1.0.0-beta.4`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
+- fork `main` 已合并 `upstream/main` 到 `8ee5e65f5`（含 `v1.0.0-beta.9`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- fork 独有 202 个非合并提交，与上游的增删差异约 33,800 行。
+- fork 独有 203 个非合并提交，与上游的增删差异约 33,800 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
 - 2026-11-09 同步了上游 39 个提交（到 `6a730f12`）。冲突：`docs/architecture.md` 两边都保留（fork 的 iOS 段落、上游的 `ffi`）；`ui/runtime.go` 两边都保留（fork 的帧计时、上游的 `sweepVideos`）；`ui/layoutcache_test.go` 字段清单取并集；`internal/gpu/gl/load_linux.go` 只取上游新增的 `uploadElement`，`setShaderSource`/`shaderLog`/`programLog`/`infoLog` 在 fork 已移到 `load_common.go`（与 Android 共用）；终端 `urlPattern` 按规则 1 改用上游 #1481（URL 在第一个非 ASCII 字符处结束），fork 的写法删除；shader 二进制取上游后重新 `go generate`。上游 #1476 给 `platform.Clipboard.WriteData` 加了 `concealed` 参数，iOS/Android 后端已跟上签名，但还没有标记机密内容（iOS 的 `UIPasteboard` localOnly、Android 的 `EXTRA_IS_SENSITIVE`）。
   合并后对照上游这批新增（`RowClicked`、`WindowDoubleClicked`、`ui/video` 与 `Bitmap.UpdateYUV`、`Power.KeepRunning`、`App.ChosenLocale`、`ClipboardOptions.Concealed`、`ffi`/native modules、文本框的 `ReadOnly`/`Multiline` 无障碍状态、新的 landmark/tabpanel 角色）检查了 fork 新增代码，没有按规则 1 需要删除的重复实现。容易误判的两处：fork 的 `platform` 文本输入状态里的 `ReadOnly`/`Multiline` 是移动端键盘和原生选区的配置，上游 #1493 的是无障碍状态（`AccessReadOnly`/`AccessMultiline`），两者不同层；`ui/text_input_client.go` 的 `TextInputClient` 是上游的，fork 只在其上加了 UTF-16 适配。`desktopcontrol` 用 `purego.Dlopen` 加载的是系统框架，不属于 `ffi` 规定的应用自带库。iOS 还没有为新的 landmark/tabpanel 角色单独映射（落到默认处理）。
@@ -181,6 +181,13 @@
     | Windows | 10,496,512 → 9,756,672（-739,840） | 9,837,568 → 9,847,808（+10,240） |
 
 - 2026-12-07 续同步 2 个提交（`763afc08..a110e00b4`，#2996、#3016），无合并冲突。菜单浅色高亮下的次要文字对比度修正和菜单分隔线测试在 fork 中没有重复实现。macOS/Linux/Windows 的 `CGO_ENABLED=0 go build ./...`、macOS `go vet . ./ui`，以及根包、`ui`、`internal/uimigrate`、移动后端、键盘栏、加载动画和终端插件的测试通过。macOS arm64 的 `counter-native` 和 `hello` 发布体积分别为 9,489,170 和 9,971,474 字节，续同步前后相同。
+- 2026-12-09 同步上游 123 个提交（`a110e00b4..8ee5e65f5`，含 `v1.0.0-beta.5`～`v1.0.0-beta.9`）。冲突 7 个文件：
+  - `README.md` 保留 fork 版本。
+  - `internal/mobile/wire/gen/spec.go` 保留上游新增的 `PresentSheet` / `DismissSheet` / `SetSheetDetent`（#3176 手机原生 sheet 与 detents）在前，fork 的 `SetAppBadge` 仍排在最后；`msgs.go`、`Wire.swift`、`Wire.kt` 由 `go generate ./internal/mobile/wire` 重新生成。
+  - `ui/combobox.go` 保留 fork 的 `!cb.inline` 判断，并合入上游的 `showed := cb.shows() && !cb.blank()` 返回逻辑。
+  - `internal/uimigrate/uiapi.go` 通过 `go test ./internal/uimigrate -update` 重新生成。
+
+  验证：macOS/Linux/Windows 的 `CGO_ENABLED=0 go build ./...`，核心 `go vet`，iOS（Xcode iphoneos SDK）与 Android（NDK）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet，根包、`ui`、`ui/markdown/...`、`internal/uimigrate`、`internal/mobile/...`、`plugins/keyboardbar`、`plugins/loading`、`plugins/terminal` 与 `plugins/terminal/internal/vt` 的单元测试，以及 `../miya` 的 `go build ./...` 全部通过。
 
 ## 规则
 
