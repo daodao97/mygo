@@ -78,7 +78,7 @@ type State struct {
 	// NoFolding hides the fold markers of the gutter and turns folding
 	// off.
 	NoFolding bool
-	// NoActiveLine stops highlighting the lines with a caret.
+	// NoActiveLine stops highlighting the text area of lines with a caret.
 	NoActiveLine bool
 	// CursorShape is the shape of the carets: bars by default, blocks
 	// over the character after them, as Vim's normal mode has,
@@ -455,17 +455,31 @@ func (st *State) LineTop(line int) float64 {
 	return st.ed.view.heights.top(line)
 }
 
-// TextX returns where the text starts in the editor's box, right of the
-// gutter, in DIPs, as the last frame laid it out. Unlike a Rect, it stays
+// TextX returns where the text starts in the editor's content box, right
+// of the gutter, in DIPs, as the last frame laid it out. Unlike a Rect, it stays
 // as the text scrolls sideways: what belongs to a line rather than to a
 // place in it, as a mark beside its number, is drawn left of TextX at the
 // Y of the line's Rect.
 func (st *State) TextX() float32 { return st.ed.textX }
 
+// GutterWidth returns the gutter's width in DIPs as the last frame laid
+// it out. The gutter starts at the left edge of the editor's content box,
+// inside its border and padding. It stays fixed during horizontal
+// scrolling. The width is zero without a gutter.
+func (st *State) GutterWidth() float32 { return st.ed.gutterW }
+
+// ColumnX returns the x coordinate of a zero-based guide column, in DIPs
+// from the left edge of the editor's content box, inside its border and
+// padding. It gives the scrolled position before pixel rounding. Use
+// Rect for the position of a byte offset.
+func (st *State) ColumnX(col int) float32 {
+	return st.ed.columnX(st.TextX()-st.ScrollX(), col)
+}
+
 // Rect returns where the caret at byte offset off shows, in DIPs from the
-// top left of the editor's box, as the last frame laid it out, and whether
-// its line shows: a line a fold hides doesn't. It is as high as a row; the
-// row of off, with SoftWrap. A hosted frame around text draws its edges
+// top left of the editor's content box, as the last frame laid it out, and
+// whether its line shows: a line a fold hides doesn't. It is as high as
+// the row containing off. A hosted frame around text draws its edges
 // from the Rect of its first and last offsets, in an element's DrawOver.
 // For a line far from the view with SoftWrap, Y may be an estimate for a
 // few frames, as LineTop's is.
@@ -481,9 +495,10 @@ func (st *State) Rect(off int) (ui.Rect, bool) {
 	return r, true
 }
 
-// OffsetAt returns the offset of the text at p, in the coordinates of
-// Rect and of OnInput's events, and whether p is over the text: Rect's
-// inverse, for gestures of the app's own in OnInput.
+// OffsetAt returns the byte offset at p and whether p is over the text.
+// Like Rect, it uses DIPs from the top left of the editor's content box.
+// OnInput pointer events use the outer box. Subtract the editor's left
+// border and padding from X and its top border and padding from Y.
 func (st *State) OffsetAt(p ui.Point) (int, bool) {
 	st.ensure()
 	ed := &st.ed

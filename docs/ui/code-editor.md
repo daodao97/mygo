@@ -204,6 +204,11 @@ st.OnInput = func(ev editor.InputEvent) bool {
   `GutterDigits` (3 when zero), `GutterPadding` (the space between the
   gutter and the text: 4 DIPs with a gutter and 8 without when zero, none
   when negative), `GutterMarks`, and `OnGutterClick`.
+- In `View`, `Theme.ActiveLineGutter` fills the gutter on lines with a caret,
+  including wrapped rows. `DiffView` uses its diff gutter styling even when
+  `DiffState.Editable` is enabled. `Theme.GutterBorder` draws a separator
+  inside the gutter's right edge in place of the outermost indent guide. Both
+  colors default to transparent.
 - `LineBackgrounds` and `TextBackgrounds` fill lines or byte ranges under the
   text and selections; recompute them when `st.Version()` changes.
 - `TabSize` and `Indent` (`IndentAuto`, `IndentSpaces`, `IndentTabs`,
@@ -323,7 +328,12 @@ st.SetDiagnostics(buf.Version(), lsp.Diagnostics())
   `offset` (handle keys on `panel.OnKey`); Escape, an outside press, an edit,
   or `ClosePopup` closes it and returns focus to the editor.
 - `Rect(offset)`, `TextX()`, and `OffsetAt(p)` convert between byte offsets
-  and coordinates in the editor's box.
+  and coordinates in the editor's content box.
+- For overlays, measure x in DIPs from the left edge of the editor's content
+  box, inside its border and padding.
+  `GutterWidth()` gives the gutter's right edge, fixed during horizontal
+  scrolling. `ColumnX(col)` gives the scrolled x of a zero-based guide column
+  before pixel rounding.
 
 ## Replacing ranges
 

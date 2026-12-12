@@ -135,7 +135,8 @@ st.OnInput = func(ev editor.InputEvent) bool {
 ## 选项
 
 - `SoftWrap` 在编辑器的宽度或 `WrapColumn` 处换行；CJK 换行遵守开标点和闭标点的规则。
-- `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterMarks` 和 `OnGutterClick`。
+- `LineNumbers`（`LineNumbersOn`、`LineNumbersRelative`、`LineNumbersOff`）、`GutterDigits`（为零时取 3）、`GutterPadding`（行号栏与文本之间的间距：为零时有行号栏取 4 DIP、没有时取 8 DIP，为负时没有间距）、`GutterMarks` 和 `OnGutterClick`。
+- 在 `View` 中，`Theme.ActiveLineGutter` 为光标所在行及其折行的行号栏填充背景。即使启用 `DiffState.Editable`，`DiffView` 也使用差异视图的行号栏样式。`Theme.GutterBorder` 沿行号栏右边缘的内侧绘制分隔线，取代最外层缩进引导线。两种颜色默认透明。
 - `LineBackgrounds` 和 `TextBackgrounds` 在文本和选区下方填充整行或字节区段；`st.Version()` 变化时重新计算它们。
 - `TabSize` 和 `Indent`（`IndentAuto`、`IndentSpaces`、`IndentTabs`、`IndentDetect`，以及独立的 `DetectIndent`）。
 - `Whitespace`（`WhitespaceSelection`、`WhitespaceNone`、`WhitespaceAll`、`WhitespaceTrailing`、`WhitespaceBoundary`）。
@@ -222,7 +223,8 @@ st.SetDiagnostics(buf.Version(), lsp.Diagnostics())
 - `SetInlays` 显示内嵌提示；`SetSuggestion` 显示可按 Tab 接受的幽灵文本。
 - `OnDefinition` 在 Cmd+单击（`MultiCursorModifier` 为 `ui.Cmd` 时是 Alt+单击）和 F12 时运行；`NoDefinitionClick` 和 `NoDefinitionLink` 用于自定义链接行为。
 - `ShowPopup(offset, func(panel ui.Element))` 在 `offset` 下方打开一个可获得焦点的面板（在 `panel.OnKey` 上处理按键）；Escape、在外部按下、一次编辑或 `ClosePopup` 会关闭它，并把焦点还给编辑器。
-- `Rect(offset)`、`TextX()` 和 `OffsetAt(p)` 在字节偏移量与编辑器盒子中的坐标之间转换。
+- `Rect(offset)`、`TextX()` 和 `OffsetAt(p)` 在字节偏移量与编辑器内容盒中的坐标之间转换。
+- 绘制覆盖层时，以编辑器内容盒的左边缘为 x 坐标原点，单位为 DIP。内容盒位于边框和内边距的内侧。`GutterWidth()` 给出行号栏的右边缘，横向滚动时保持固定。`ColumnX(col)` 给出从 0 开始的引导列在横向滚动后、像素取整前的 x 坐标。
 
 ## 替换区段
 

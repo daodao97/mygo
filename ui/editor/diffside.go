@@ -176,7 +176,7 @@ func (s *diffSide) paintBlock(p *ui.Painter, ed *editor, b *block, r ui.Rect, to
 			if st := s.lineStyle(b.line); st.bg.A != 0 {
 				p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}, st.bg, 0)
 				if st.gutter.A != 0 {
-					p.Fill(ui.Rect{X: r.X, Y: r.Y, W: ed.gutterW, H: r.H}, st.gutter, 0)
+					ed.fillGutter(p, ui.Rect{X: r.X, Y: r.Y, W: ed.gutterW, H: r.H}, st.gutter)
 				}
 			}
 		}
@@ -260,7 +260,7 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 			p.Fill(ui.Rect{X: text.X, Y: pl.y, W: text.W, H: pl.h}, look.bg, 0)
 		}
 		if look.gutter.A != 0 {
-			p.Fill(ui.Rect{X: r.X, Y: pl.y, W: ed.gutterW, H: pl.h}, look.gutter, 0)
+			ed.fillGutter(p, ui.Rect{X: r.X, Y: pl.y, W: ed.gutterW, H: pl.h}, look.gutter)
 		}
 		if !d.NoLineNumbers {
 			n := pl.line + 1

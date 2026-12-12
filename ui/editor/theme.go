@@ -18,6 +18,14 @@ type Theme struct {
 	ActiveLineNumber style.Color
 	// ActiveLine highlights the lines with a caret.
 	ActiveLine style.Color
+	// ActiveLineGutter fills the gutter of each line with a caret in View.
+	// DiffView keeps its diff gutter styling. NoActiveLine controls the text
+	// area separately. Zero leaves the gutter unfilled.
+	ActiveLineGutter style.Color
+	// GutterBorder draws a one-DIP separator inside the gutter's right edge
+	// in place of the outermost indent guide. It is at least one device
+	// pixel wide. Zero hides it.
+	GutterBorder style.Color
 	// Selection highlights selected text while the editor has the focus,
 	// InactiveSelection while it does not.
 	Selection         style.Color
@@ -154,6 +162,8 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.LineNumber, def.LineNumber)
 	fill(&out.ActiveLineNumber, def.ActiveLineNumber)
 	fill(&out.ActiveLine, def.ActiveLine)
+	out.ActiveLineGutter = t.Resolve(out.ActiveLineGutter)
+	out.GutterBorder = t.Resolve(out.GutterBorder)
 	fill(&out.Selection, def.Selection)
 	fill(&out.InactiveSelection, def.InactiveSelection)
 	fill(&out.Cursor, def.Cursor)
