@@ -49,10 +49,12 @@ the nearest element that sets one gives it, `false` and `0` too:
 - `s.NoWrap`: keeps text on a single line per paragraph, breaking only at
   newlines.
 - `s.FixedLineHeight`: the height of a line in DIPs, whatever the font
-  size, over `LineHeight`: rows of text that line up with a grid. A line
-  is never shorter than its font's ascent and descent, and a run that falls
-  back to a taller font, as Urdu's Nastaliq beside a Latin font, doesn't
-  make it taller: its ink reaches past the line.
+  size, over `LineHeight`: rows of text that line up with a grid, or a
+  display title set tight. As CSS's `line-height` in px, a line takes that
+  height even under its font's ascent and descent, with the font's box
+  centred on it, and a run that falls back to a taller font, as Urdu's
+  Nastaliq beside a Latin font, doesn't make it taller: their ink reaches
+  past the line. Inline elements still make room for themselves.
 - `s.WavyUnderline` and `s.DottedUnderline`: an underline in a wave, as spell
   checkers mark a word, or in dots. `s.DecorationColor`,
   `s.DecorationThickness` and `s.UnderlineOffset` set the color, the
