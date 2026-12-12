@@ -497,6 +497,12 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	case platform.AccessibilityOn:
 		e.access, e.live = true, nil
 		e.retellAccess()
+		if e.laidW > 0 && !e.dirty() {
+			// The last frame shows what the window does: tell its tree at
+			// once (platform.AccessibilityOn), as the platform returns
+			// the elements it asked for after this, rather than none.
+			e.tellAccess()
+		}
 	case platform.AccessAction:
 		e.accessAction(ev)
 	case platform.SurfaceCommand, platform.SurfaceCommandEnabled:
