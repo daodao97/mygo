@@ -69,6 +69,20 @@ methods to configure how the panes share space:
   ui.Split(sidebarWidth, filesPane, editorPane).Gap(8).Style(s.Width(s.Fill), s.Height(s.Fill))
   ```
 
+- `Collapsed(v)` hides the measured pane (the first, or the second with
+  `Second()`) and the divider while `v` is true, for a sidebar or an
+  inspector the user toggles: the other pane takes all the room, and
+  the size signal keeps its value for when the pane shows again. `v` is
+  a `bool` or a signal, function or memo giving one. The hidden pane is
+  not remade: its scroll positions and state stay, and the focus inside
+  it moves out.
+
+  ```go
+  sidebarHidden := ui.NewSignal(false)
+
+  ui.Split(sidebarWidth, filesPane, editorPane).Collapsed(sidebarHidden).Style(s.Width(s.Fill), s.Height(s.Fill))
+  ```
+
 Keep the size signal in your app's state and save it to restore the
 layout on the next launch. The pointer shows a resize cursor over the
 divider, and Left/Right (or Up/Down) move it in 10 DIP steps while it

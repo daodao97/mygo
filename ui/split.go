@@ -63,6 +63,7 @@ type splitState struct {
 	second                bool
 	gap                   float32
 	gapSet                bool
+	collapsed             bool
 	lim                   SplitLimits
 	reset                 float32
 	resetSet              bool
@@ -91,7 +92,8 @@ const (
 // and Second makes size the width of second instead, as a panel at the
 // end of a window takes. Gap spaces the panes apart without drawing the
 // divider's line, and Limits gives either pane a minimum and a maximum
-// size. Dragging the divider lays out the two panes, and what in them
+// size; Collapsed hides first, and the divider, while second takes all
+// the room. Dragging the divider lays out the two panes, and what in them
 // follows their size.
 //
 //	ui.Split(app.sidebarWidth, app.files, app.editor).Style(s.Width(s.Fill), s.Height(s.Fill))
@@ -129,8 +131,45 @@ func (sp *SplitElement) Reset(v float32) *SplitElement {
 // window: the first pane then takes the rest of the room.
 func (sp *SplitElement) Second() *SplitElement {
 	sp.s.second = true
+	if sp.s.collapsed {
+		sp.s.hide(sp.c)
+	}
 	sp.s.layout()
 	return sp
+}
+
+// Collapsed hides the pane the size measures, and the divider, while v is
+// true, as a sidebar or an inspector the user hides: the other pane takes
+// all the room, and the size stays for when it shows again. The pane
+// hidden keeps what is in it, as Hidden does: its scroll positions, what
+// it measured, its state; the focus inside it moves out. With Second, it
+// is the second pane that collapses.
+//
+//	ui.Split(app.sidebarWidth, app.files, app.editor).Collapsed(app.sidebarHidden)
+func (sp *SplitElement) Collapsed[V BoolValue](v V) *SplitElement {
+	s := sp.s
+	bindBool(v, func(on bool) {
+		if sp.node() == 0 || s.collapsed == on {
+			return
+		}
+		s.collapsed = on
+		s.hide(sp.c)
+		s.layout()
+	})
+	return sp
+}
+
+// hide hides the pane the size measures and the divider while the split
+// is collapsed, and shows the other pane.
+func (s *splitState) hide(c *Context) {
+	sized, rest := s.a, s.b
+	if s.second {
+		sized, rest = s.b, s.a
+	}
+	el := func(id nodeID) Element { return Element{c: c, id: id, gen: s.e.n(id).gen} }
+	el(rest).Hidden(false)
+	el(sized).Hidden(s.collapsed)
+	el(s.div).Hidden(s.collapsed)
 }
 
 // Gap spaces the two panes apart by v DIPs without drawing the 1 DIP line
@@ -296,6 +335,11 @@ func (s *splitState) fit(iw, ih float32) {
 	sized, rest := s.a, s.b
 	if s.second {
 		sized, rest = s.b, s.a
+	}
+	if s.collapsed {
+		// The pane shown takes all the room, the other hidden.
+		s.size1(rest, s.along(room))
+		return
 	}
 	s.size1(sized, s.along(at))
 	s.size1(rest, s.along(s.rest(at, room)))

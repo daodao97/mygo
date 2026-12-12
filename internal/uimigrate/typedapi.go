@@ -13,6 +13,7 @@ var typedMethods = map[string]map[string]bool{
 	"Autofill":         set("Autocomplete", "Combobox", "SearchField", "TextArea", "TextAreaBase", "TextAreaBuffer", "TextAreaBufferBase", "TextInput", "TextInputBase", "TextInputBuffer", "TextInputBufferBase"),
 	"Capitalize":       set("Autocomplete", "Combobox", "SearchField", "TextArea", "TextAreaBase", "TextAreaBuffer", "TextAreaBufferBase", "TextInput", "TextInputBase", "TextInputBuffer", "TextInputBufferBase"),
 	"Choice":           set("Segmented", "Tabs", "ToggleGroup"),
+	"Collapsed":        set("Split", "SplitPercent", "SplitVertical", "SplitVerticalPercent"),
 	"Composing":        set("Autocomplete", "Combobox", "SearchField", "TextArea", "TextAreaBase", "TextAreaBuffer", "TextAreaBufferBase", "TextInput", "TextInputBase", "TextInputBuffer", "TextInputBufferBase"),
 	"FillEqually":      set("Segmented", "Tabs", "ToggleGroup"),
 	"Fit":              set("Image", "Video"),
