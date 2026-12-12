@@ -646,7 +646,8 @@ func (v *view) update(now time.Time, all bool) {
 		v.rows0.Set(0)
 		return
 	}
-	t.viewResize(gridSize{v.cols, v.rows, v.cellW, v.cellH})
+	size := gridSize{v.cols, v.rows, v.cellW, v.cellH}
+	onResize := t.viewResize(size)
 	if v.ticking && v.gesture != nil {
 		v.autoscroll()
 	}
@@ -708,6 +709,17 @@ func (v *view) update(now time.Time, all bool) {
 	v.updateRows(rs, prev, every, cols, rows)
 	rs.Clean()
 	t.rmu.Unlock()
+	// Close takes both locks. If the callback closed the terminal, its
+	// redraw will clear the view. Don't report a link from the old grid.
+	if onResize != nil {
+		onResize(size.cols, size.rows)
+		t.mu.Lock()
+		closed := t.closed
+		t.mu.Unlock()
+		if closed {
+			return
+		}
+	}
 
 	// The rows' elements: as many as the rows, which paint again where
 	// they changed.

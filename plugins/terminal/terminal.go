@@ -228,6 +228,13 @@ type Options struct {
 	// parsing, on the terminal's reader goroutine or within Feed. Calls to
 	// the terminal are safe in it.
 	OnDirChange func(dir string)
+	// OnResize reports changes to the columns or rows returned by Size.
+	// It runs synchronously on the main thread for a view, or in the
+	// caller of Resize or ResizePixels, with the terminal unlocked.
+	// Calls may nest or run concurrently and arrive out of order.
+	// The arguments give the size at the change. Size may already
+	// differ. Close does not wait for calls from earlier changes.
+	OnResize func(cols, rows int)
 	// OnPasteStatus tells how a paste goes that a program reads itself
 	// (mode 5522, see PasteData), on a goroutine of the terminal: offered,
 	// then sending as the program reads, then sent; or not taken when the
@@ -1168,9 +1175,7 @@ func (t *Terminal) Text() string {
 // shows, as one a server keeps for a session while no window does: a view
 // sets the size of the terminal it shows.
 func (t *Terminal) Resize(cols, rows int) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.resize(gridSize{max(cols, 1), max(rows, 1), t.size.cellW, t.size.cellH})
+	t.ResizePixels(cols, rows, 0, 0)
 }
 
 // ResizePixels is Resize with the size of a cell in pixels, for a terminal
@@ -1180,11 +1185,15 @@ func (t *Terminal) Resize(cols, rows int) {
 // cell size keeps the one before.
 func (t *Terminal) ResizePixels(cols, rows, cellWidth, cellHeight int) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if cellWidth <= 0 || cellHeight <= 0 {
 		cellWidth, cellHeight = t.size.cellW, t.size.cellH
 	}
-	t.resize(gridSize{max(cols, 1), max(rows, 1), cellWidth, cellHeight})
+	s := gridSize{max(cols, 1), max(rows, 1), cellWidth, cellHeight}
+	onResize := t.resize(s)
+	t.mu.Unlock()
+	if onResize != nil {
+		onResize(s.cols, s.rows)
+	}
 }
 
 // Snapshot returns what the terminal shows as escape sequences: its
@@ -1381,10 +1390,11 @@ func (t *Terminal) tellConn(c any) {
 	}()
 }
 
-// resize sets the size of the screen, from the view; t.mu is held.
-func (t *Terminal) resize(s gridSize) {
+// resize sets the size of the screen with t.mu held and returns the
+// callback to run after unlocking if the columns or rows changed.
+func (t *Terminal) resize(s gridSize) func(int, int) {
 	if t.term == nil {
-		return
+		return nil
 	}
 	if o := t.launch; o != nil {
 		t.launch = nil
@@ -1392,7 +1402,7 @@ func (t *Terminal) resize(s gridSize) {
 		defer func() { go t.start(o) }() // at this size
 	}
 	if s == t.size {
-		return
+		return nil
 	}
 	// zsh redraws its prompt on SIGWINCH. Clear it at the old width first:
 	// reflowing right-prompt padding would otherwise create extra prompt rows
@@ -1406,6 +1416,7 @@ func (t *Terminal) resize(s gridSize) {
 		}
 		t.term.Resize(t.size.cols, rows, s.cellW, s.cellH)
 	}
+	changed := s.cols != t.size.cols || s.rows != t.size.rows
 	t.size = s
 	t.term.Resize(s.cols, s.rows, s.cellW, s.cellH)
 	switch src := t.src.(type) {
@@ -1416,18 +1427,21 @@ func (t *Terminal) resize(s gridSize) {
 			t.resizeConn(src, s)
 		}
 	}
+	if changed && !t.closed {
+		return t.opts.OnResize
+	}
+	return nil
 }
 
 // viewResize gives the screen the size the view fits, s, or with
 // Options.ResizeByConn asks Conn for it, the screen keeping its size and
 // taking the cells' new metrics only; t.mu is held.
-func (t *Terminal) viewResize(s gridSize) {
+func (t *Terminal) viewResize(s gridSize) func(int, int) {
 	if !t.opts.ResizeByConn || !sizedConn(t.src) {
-		t.resize(s)
-		return
+		return t.resize(s)
 	}
 	if t.term == nil {
-		return
+		return nil
 	}
 	if s.cellW != t.size.cellW || s.cellH != t.size.cellH {
 		t.size.cellW, t.size.cellH = s.cellW, s.cellH
@@ -1439,6 +1453,7 @@ func (t *Terminal) viewResize(s gridSize) {
 		t.asked = s
 		t.resizeConn(t.src, s)
 	}
+	return nil
 }
 
 // renderHold starts or ends a program's synchronized update, during which
