@@ -1834,6 +1834,9 @@ func (w *window) SetVibrancy(material string) {
 	backdrop := backdropFor(material)
 	w.extendGlass(true)
 	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)
+	if w.opts.Flyout != nil && material != "" {
+		activateMenuFrame(w.hwnd, true) // as flyoutMessage keeps it
+	}
 	if material == "" && w.captionless() && w.shadow {
 		w.SetHasShadow(true)
 	}
