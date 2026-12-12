@@ -157,6 +157,14 @@ type window struct {
 	// placedAt where the window manager had placed it (shownElsewhere).
 	placeAgain, movedAgain bool
 	placedAt               [][2]int32
+	// moveSerial is the serial of the move SetBounds asked the X server
+	// for last (askMove), and answered tells that an X configure notify
+	// came after the window manager took it: once the window has the size
+	// asked for, where it is then is the window manager's choice, which a
+	// window manager that places windows itself (Sway centers floating
+	// X11 windows) makes elsewhere than asked (placedByWM).
+	moveSerial uint64
+	answered   bool
 	// relayout tells that the window asks for its default size again once
 	// GTK has laid it out.
 	relayout bool
@@ -640,7 +648,7 @@ func (w *window) setBounds(r platform.Rect, inside bool) {
 	gtkWindowSetDefaultSize(w.win, width, height)
 	w.relayout = gtkWidgetGetWidth(w.win) == 0
 	if id := w.xid(); id != 0 {
-		xMove(id, int32(r.X), int32(r.Y))
+		w.askMove(id, int32(r.X), int32(r.Y))
 	}
 	if width == w.width && height == w.height && (!w.b.onX11 || w.atRequested()) {
 		w.requested = nil // there already
@@ -1279,11 +1287,15 @@ func (w *window) Center() {
 	b := w.Bounds()
 	area := platform.PrimaryWorkArea(screen{}.Displays())
 	x, y := area.X+(area.Width-b.Width)/2, area.Y+(area.Height-b.Height)/2
+	w.x, w.y = int32(x), int32(y)
 	if w.requested != nil {
 		// Bounds that GTK has not confirmed yet move with it.
 		w.requested.X, w.requested.Y = x, y
+		if id := w.xid(); id != 0 && !w.placeAgain {
+			w.askMove(id, int32(x), int32(y))
+			return
+		}
 	}
-	w.x, w.y = int32(x), int32(y)
 	if id := w.xid(); id != 0 {
 		xMove(id, int32(x), int32(y))
 	}
@@ -1939,8 +1951,12 @@ func (w *window) laidOut() {
 		rw, rh := int32(r.Width)-f.left-f.right, int32(r.Height)-f.top-f.bottom
 		switch {
 		case width == rw && height == rh:
-			if !w.b.onX11 || w.atRequested() {
+			switch {
+			case !w.b.onX11 || w.atRequested():
 				w.requested = nil
+			case w.placedByWM():
+				w.requested = nil
+				w.xMoved()
 			}
 		case width == w.previous[0] && height == w.previous[1]:
 			// A layout from before the window manager took the request.
@@ -1999,12 +2015,31 @@ func (w *window) shownElsewhere(x, y int32) {
 	}
 }
 
+// askMove asks X to move the window to (x, y) for the bounds requested
+// holds, and notes the request's serial (see moveSerial).
+func (w *window) askMove(id uint64, x, y int32) {
+	w.moveSerial, w.answered = xMove(id, x, y), false
+}
+
+// placedByWM reports whether the window manager placed a window that has
+// the size SetBounds asked for where it is, elsewhere than asked: it
+// answered the move, and a window manager that takes the move takes it
+// at the latest with the size, which X asks it for after the move.
+// Bounds then tells where the window is, as GTK 3 and Chromium take the
+// window manager's configure notify for the window's bounds.
+func (w *window) placedByWM() bool {
+	return w.b.onX11 && w.answered && !w.placeAgain
+}
+
 // xConfigured takes an X11 configure notify of the window, the window
 // manager's own (synthetic) once it framed and moved the window, or a
-// change of its frame.
-func (w *window) xConfigured(synthetic bool) {
+// change of its frame; serial is the notify's, 0 for a frame's change.
+func (w *window) xConfigured(synthetic bool, serial uint64) {
 	if synthetic {
 		w.framed = true
+	}
+	if serial != 0 && w.moveSerial != 0 && serial >= w.moveSerial {
+		w.answered = true
 	}
 	if r := w.requested; r != nil {
 		f := w.frameExtents()
@@ -2037,11 +2072,21 @@ func (w *window) xConfigured(synthetic bool) {
 					w.shownElsewhere(x, y)
 				}
 			}
+		case w.width == rw && w.height == rh && w.placedByWM():
+			// Moved alone: a size GTK lays the window out at comes in
+			// laidOut.
+			w.requested = nil
 		}
 	}
 	if w.requested != nil {
 		return
 	}
+	w.xMoved()
+}
+
+// xMoved takes where X has the window, which no request holds: a move
+// tells it.
+func (w *window) xMoved() {
 	b := w.Bounds()
 	if int32(b.X) != w.x || int32(b.Y) != w.y {
 		w.x, w.y = int32(b.X), int32(b.Y)
