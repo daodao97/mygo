@@ -808,6 +808,9 @@ func (tn *textNode) paintAll(p *Painter, l *text.Layout, x, y float32, ts *textS
 	if len(tn.spans) > 0 {
 		tn.paintBackgrounds(p, l, x, y)
 	}
+	if tn.e.marks != nil {
+		tn.e.marks.paint(p, tn.id, l, x, y, tn.selParts)
+	}
 	tn.paintSelection(p, l, x, y, ts)
 	if len(tn.spans) == 0 {
 		t := *ts

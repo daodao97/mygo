@@ -338,6 +338,9 @@ type engine struct {
 	// (previewcard.go): both hear the hover move.
 	tips  tipper
 	cards hoverer
+	// marks marks the matches of TextHighlights, once an element has one
+	// (texthighlight.go).
+	marks textMarker
 	// fmts are the regional formats of the controls showing dates and
 	// times, once one shows (formats.go), which localeChanged tells of a
 	// change of the language or the formats.
@@ -1077,6 +1080,10 @@ func (e *engine) frame(now time.Time) {
 			e.reveal(e.focused)
 			e.layout()
 		}
+	}
+	if e.marks != nil && e.marks.laid() {
+		// It scrolled to the current match.
+		e.layout()
 	}
 	e.instant = false
 	e.themeFades = e.themeFades[:0]

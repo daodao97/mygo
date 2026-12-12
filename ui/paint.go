@@ -1326,6 +1326,9 @@ func (p *Painter) paintText(id nodeID, l2 *text.Layout, x, y float32, ts *textSt
 			return
 		}
 	}
+	if e.marks != nil {
+		e.marks.paint(p, id, l2, x, y, nil)
+	}
 	if !ts.plain() {
 		p.styledText(l2, x, y, ts)
 		return

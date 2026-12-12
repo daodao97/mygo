@@ -150,6 +150,23 @@ msg = ui.Column().Selectable().CopyData(markdown.CopyData).
 	})
 ```
 
+### Finding in a view
+
+`HighlightText` marks what a [`ui.TextHighlight`](find-bar.md#finding-in-texts)
+finds in what the view shows, not in its source: in paragraphs, headings,
+lists, quotes, tables and code blocks alike, under the glyphs, leaving the
+source and what Copy and Copy as Markdown copy as they are. It follows a
+reply as it streams in. With `ui.FindBar`, it is a find in the document:
+
+```go
+found := &ui.TextHighlight{
+	Terms:   func() []string { return []string{query.Get()} },
+	Current: func() int { return match.Get() },
+}
+ui.FindBar(finding, query, found.Count, match)
+markdown.View(doc, nil).HighlightText(found)
+```
+
 ## Links, mentions, and images
 
 By default, links to `http`, `https`, and `mailto` addresses open in the

@@ -75,6 +75,19 @@ CommonMark 把段落中的单个换行读作空格，因此逐行写成短句的
 
 `ShareSelection` 把选区交给视图周围的 `Selectable` 容器，例如跨越聊天各条消息的一个选区。在另一个视图中共享选区的视图（例如 `Code` 钩子由一段 Markdown 代码块生成的视图）共享那个视图的选区，那个视图的 Copy as Markdown 会把它的文本复制为它自己源文本的 Markdown。
 
+### 在视图中查找
+
+`HighlightText` 在视图显示的内容中（而不是在其源码中）标记 [`ui.TextHighlight`](find-bar.md#在文本中查找) 找到的内容：段落、标题、列表、引用、表格和代码块都一样，标记绘制在字形之下，源码以及“拷贝”和“拷贝为 Markdown”拷贝的内容保持不变。它会跟随流式输入的回复。配合 `ui.FindBar`，就是文档中的查找：
+
+```go
+found := &ui.TextHighlight{
+	Terms:   func() []string { return []string{query.Get()} },
+	Current: func() int { return match.Get() },
+}
+ui.FindBar(finding, query, found.Count, match)
+markdown.View(doc, nil).HighlightText(found)
+```
+
 ## 链接、提及和图像
 
 默认情况下，指向 `http`、`https` 和 `mailto` 地址的链接在系统浏览器中打开，其他协议的链接（例如 `javascript:`）不做任何事。`OnLink` 改为处理每一次链接单击：
