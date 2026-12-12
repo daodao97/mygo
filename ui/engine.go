@@ -516,10 +516,10 @@ type engine struct {
 	// which it takes once it shows, unless the focus moved meanwhile.
 	focusAfter *heldFocus
 	// zoom is the content's zoom and the window's own size (zoom.go), nil
-	// until the view zooms; sizeSig is Context.Size's signal, nil until a
-	// view reads it.
-	zoom    *zoomState
-	sizeSig *reactive.Signal[Size]
+	// until the view zooms. Size and Scale make their signals on first read.
+	zoom     *zoomState
+	sizeSig  windowSignal[Size]
+	scaleSig windowSignal[float32]
 	// themeSig, prefsSig, zoomSig, localeSig, modsSig and dirSig are what
 	// the Context's getters of them read, so that a binding reading one
 	// follows its changes (tracked.go): nil until one is read.
