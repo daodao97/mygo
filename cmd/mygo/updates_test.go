@@ -311,6 +311,18 @@ func TestKeygen(t *testing.T) {
 	}
 }
 
+// Local service discovery can send HEAD / to any listening port. Keep those
+// probes out of the download counts and the scripted retry responses.
+func newUpdateTestServer(serve http.HandlerFunc) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead && r.URL.Path == "/" {
+			http.NotFound(w, r)
+			return
+		}
+		serve(w, r)
+	}))
+}
+
 // TestUpdateEndToEnd builds and publishes two versions of an app on a
 // local server, installs the first and lets it update itself to the second
 // with the delta update of the second, reading the notes of a skipped
@@ -360,12 +372,12 @@ func main() {
 	var mu sync.Mutex
 	var requests []string
 	files := http.FileServer(http.Dir(serve))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newUpdateTestServer(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		requests = append(requests, r.URL.Path)
 		mu.Unlock()
 		files.ServeHTTP(w, r)
-	}))
+	})
 	defer srv.Close()
 
 	goos, goarch := runtime.GOOS, runtime.GOARCH
@@ -715,12 +727,12 @@ func TestWriteDeltas(t *testing.T) {
 	var mu sync.Mutex
 	var requests []string
 	files := http.FileServer(http.Dir(serve))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newUpdateTestServer(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		requests = append(requests, r.URL.Path)
 		mu.Unlock()
 		files.ServeHTTP(w, r)
-	}))
+	})
 	defer srv.Close()
 	// Published: 1.1.0, and before it 1.0.0, a 2.0.0 that cannot be, and
 	// 0.9.0, whose archive is signed with another key.
@@ -910,7 +922,7 @@ func TestFetchSignedRetry(t *testing.T) {
 		responses []string
 		requests  int
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newUpdateTestServer(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		response := responses[min(requests, len(responses)-1)]
 		requests++
@@ -935,7 +947,7 @@ func TestFetchSignedRetry(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}
 		<-r.Context().Done() // stall
-	}))
+	})
 	defer srv.Close()
 	get := (&Config{Updates: &Updates{URL: srv.URL}}).archiveGetter()
 	for _, tc := range []struct {
