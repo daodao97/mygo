@@ -42,6 +42,83 @@ func TestListRowsShowBelowThePinnedHeader(t *testing.T) {
 	}
 }
 
+// Page Down and Page Up go through a list with sections a view at a time,
+// over the headers at its ends, and pass no row under the pinned one.
+func TestListPagesBelowThePinnedHeader(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		n           int
+		header      func(i int) bool
+		first, last int
+	}{
+		{"a header first", 60, func(i int) bool { return i%20 == 0 }, 1, 59},
+		{"a header last", 61, func(i int) bool { return i%20 == 0 }, 1, 59},
+		{"two headers in a row", 60, func(i int) bool { return i < 2 || i == 30 || i == 31 || i > 57 }, 2, 57},
+	} {
+		for _, rowHeight := range []float32{0, 24} {
+			sel := NewSignal(c.first)
+			var l *ListElement[int, int]
+			tt := NewTester(func() {
+				l = List(ints(c.n), self, func(i int, r ListRow) {
+					Box().Style(style.Height(24))
+				}).Header(c.header).Select(sel).Style(laFlat).RowStyle(laFlat)
+				if rowHeight > 0 {
+					l.RowHeight(rowHeight)
+				}
+			}, 300, 240)
+			tt.e.setFocus(l.id, true)
+			// 9 rows show below the header: 7 pages or so are the whole list.
+			page := func(k Key, end int) {
+				t.Helper()
+				seen := map[int]bool{}
+				for range 10 {
+					for i := range c.n {
+						if r, ok := rowBox(l, i); ok && r.Y >= 23.5 && r.Y+r.H <= 240.5 {
+							seen[i] = true
+						}
+					}
+					tt.Key(0, k)
+					tt.Frame()
+				}
+				var passed []int
+				for i := range c.n {
+					if !c.header(i) && !seen[i] {
+						passed = append(passed, i)
+					}
+				}
+				if len(passed) > 0 {
+					t.Errorf("%s, rows %v high: key %v passed rows %v unseen", c.name, rowHeight, k, passed)
+				}
+				if !macKeys && sel.Peek() != end {
+					t.Errorf("%s, rows %v high: key %v chose %d at the end, want %d", c.name, rowHeight, k, sel.Peek(), end)
+				}
+			}
+			page(KeyPageDown, c.last)
+			page(KeyPageUp, c.first)
+		}
+	}
+}
+
+// Page Down goes on past a row taller than the list.
+func TestListPagesPastATallRow(t *testing.T) {
+	if macKeys {
+		t.Skip("Page Down scrolls on macOS")
+	}
+	sel := NewSignal(0)
+	var l *ListElement[int, int]
+	tt := NewTester(func() {
+		l = List(ints(5), self, func(i int, r ListRow) {
+			Box().Style(style.Height(500))
+		}).Select(sel).Style(laFlat).RowStyle(laFlat)
+	}, 300, 240)
+	tt.e.setFocus(l.id, true)
+	for want := 1; want < 5; want++ {
+		if tt.Key(0, KeyPageDown); sel.Peek() != want {
+			t.Fatalf("Page Down chose %d, want %d", sel.Peek(), want)
+		}
+	}
+}
+
 // A click on the pinned header reaches it once, though rows come every
 // frame.
 func TestListPinnedHeaderHandlesAClickOnce(t *testing.T) {

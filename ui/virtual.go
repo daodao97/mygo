@@ -2156,13 +2156,37 @@ func (v *virtual[T, K]) page(i, d int) int {
 	if v.n == 0 {
 		return 0
 	}
+	first, h := v.first, v.pageHeight()
+	if pin := float64(v.h) - h; pin > 0 {
+		// The first below the pinned header, half a DIP in for rounding.
+		first = v.rowAt(v.top(v.anchor) + v.off + pin + 0.5)
+		for first < v.last-1 && v.header(first) {
+			first++
+		}
+	}
 	switch {
 	case d > 0 && i >= v.first && i < v.last-1:
 		return v.last - 1
-	case d < 0 && i > v.first && i < v.last:
-		return v.first
+	case d < 0 && i > first && i < v.last:
+		return first
 	}
-	return v.rowAt(max(0, v.top(i)+float64(d)*float64(v.h)))
+	if d > 0 {
+		// Past a row taller than that, too.
+		return max(v.rowAt(v.top(i)+h), min(i+1, v.n-1))
+	}
+	return v.rowAt(max(0, v.top(i)-h))
+}
+
+// pageHeight is how much of the view a page moves by: what the header
+// pinned at its top (Header) leaves of it, unless that is less than half.
+func (v *virtual[T, K]) pageHeight() float64 {
+	h := float64(v.h)
+	if v.stuck != nil && v.stuck.i < v.n {
+		if pin := v.height(v.stuck.i); pin < h/2 {
+			h -= pin
+		}
+	}
+	return h
 }
 
 // pageKeys scrolls a list a page, as Page Up and Page Down do on macOS,
@@ -2173,9 +2197,9 @@ func (v *virtual[T, K]) pageKeys(k KeyEvent) bool {
 	}
 	switch k.Key {
 	case KeyPageDown:
-		v.scrollBy(float64(v.h))
+		v.scrollBy(v.pageHeight())
 	case KeyPageUp:
-		v.scrollBy(-float64(v.h))
+		v.scrollBy(-v.pageHeight())
 	default:
 		return false
 	}
