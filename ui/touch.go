@@ -679,13 +679,21 @@ func (f *fingers) releaseCaught(was *touchPan) {
 	f.caught = f.caught[:0]
 }
 
+func isTextPointerWidget(w any) bool {
+	switch w.(type) {
+	case *selScope, *textNode:
+		return true
+	}
+	return false
+}
+
 // overScroller reports whether a finger at x, y is on what scrolls, whose
 // press waits for pressDelay, rather than on what follows it itself, as a
 // slider, which it presses at once.
 func (f *fingers) overScroller(x, y float32) bool {
 	e := f.e
 	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
-		if xe := e.ext[id]; xe != nil && (xe.onPointer != nil || xe.touch != nil && xe.touch.touchPointer) && e.n(id).flags&flagDisabled == 0 {
+		if xe := e.ext[id]; xe != nil && ((xe.onPointer != nil && !isTextPointerWidget(xe.widget)) || xe.touch != nil && xe.touch.touchPointer) && e.n(id).flags&flagDisabled == 0 {
 			return false
 		}
 		if v, h := f.scrollsAlong(id); v || h {
@@ -770,7 +778,7 @@ func (f *fingers) dragsPress(axis panAxes) bool {
 		return false
 	}
 	xe := e.ext[p]
-	if xe == nil || (xe.onPointer == nil && (xe.touch == nil || !xe.touch.touchPointer)) {
+	if xe == nil || ((xe.onPointer == nil || isTextPointerWidget(xe.widget)) && (xe.touch == nil || !xe.touch.touchPointer)) {
 		return false
 	}
 	if xe.touch != nil && xe.touch.touchPointer {
