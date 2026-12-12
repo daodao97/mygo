@@ -156,9 +156,12 @@ type GlassPlacement struct {
 
 // ViewSurface is a Surface that shows views of the platform's own under
 // it, as it shows web views: those of native modules (package native),
-// shown with ui.NativeView. macOS's surfaces are.
+// shown with ui.NativeView. macOS's and Windows' surfaces are.
 type ViewSurface interface {
-	// EmbedView puts view, an NSView on macOS, under the surface, hidden
+	// EmbedView puts view, an NSView on macOS, or on Windows content
+	// IDCompositionVisual::SetContent takes (an IDXGISwapChain1 made with
+	// CreateSwapChainForComposition, scaled to the element, or an
+	// IDCompositionSurface), under the surface, hidden
 	// until PlaceWebViews shows it as it shows a web view. The WebView it
 	// returns stands for it there; of its Page, only what concerns a view
 	// applies (Focus, TabInto, Close, which takes the view out of the
@@ -281,6 +284,29 @@ type TouchSurface interface {
 	SetBackAvailable(on bool)
 }
 
+// PictureInPictureSurface shows system players in picture in picture.
+type PictureInPictureSurface interface {
+	// SetPictureInPicture readies player, whose video shows at frame,
+	// starting it in the background if auto; h hears it on the main thread.
+	SetPictureInPicture(player uintptr, frame RectF, auto bool, h PictureInPictureHandler)
+	// ReleasePictureInPicture lets go of player, stopping it.
+	ReleasePictureInPicture(player uintptr)
+	// TogglePictureInPicture moves player's video in or out.
+	TogglePictureInPicture(player uintptr)
+	// PictureInPictureRestored lets the system finish a restore, once the
+	// window shows the video again.
+	PictureInPictureRestored(player uintptr)
+}
+
+// PictureInPictureHandler hears a video's picture in picture.
+type PictureInPictureHandler interface {
+	// PictureInPictureChanged reports that it started or stopped.
+	PictureInPictureChanged(active bool)
+	// PictureInPictureRestore asks the app to show the video again, after
+	// which it calls PictureInPictureRestored.
+	PictureInPictureRestore()
+}
+
 // StackSurface is a Surface whose window can show the pages of a Router as
 // the system's own stack of screens, as phones have: a navigation bar at
 // the top with the title of the page shown and a back button, and on iOS
@@ -306,6 +332,18 @@ type StackSurface interface {
 	// StackShown tells that the content presented the page the stack shows
 	// last, after SetStack or SurfaceStackPopped.
 	StackShown()
+}
+
+// TitleScrollSurface is a Surface whose host's bars follow the page's
+// vertical scroll, as iOS's navigation bar collapses its large title as the
+// page scrolls under it. The page's scroll views then start under the top
+// inset, their content below it, and slide under the bars.
+type TitleScrollSurface interface {
+	// TitleScrolls reports whether the bars follow the page (iOS's do;
+	// Android's, which nothing covers the page with, don't).
+	TitleScrolls() bool
+	// SetTitleScroll tells the host how far the page is scrolled down.
+	SetTitleScroll(y float64)
 }
 
 // StackScreen is a screen of a StackSurface's stack: a page of a Router,
@@ -412,8 +450,10 @@ type TextInputState struct {
 	ShowKeyboard uint32
 }
 
-// TextTraits describe a text input to on-screen keyboards, as phones have.
-// Other platforms ignore them. Zero values are the keyboard's defaults.
+// TextTraits describe a text input to on-screen keyboards. On macOS and
+// Windows, ASCII keyboard kinds also start the input in alphanumeric mode
+// while leaving the input method available. Zero values are the keyboard's
+// defaults.
 type TextTraits struct {
 	Keyboard    KeyboardKind
 	ReturnKey   ReturnKeyKind
@@ -435,10 +475,20 @@ const (
 	KeyboardPhone
 	KeyboardURL
 	KeyboardSearch
-	// KeyboardASCII is a keyboard of ASCII letters only, as for a
-	// terminal: the fork's (FORK.md).
+	// KeyboardASCII requests a keyboard capable of entering ASCII characters.
 	KeyboardASCII
 )
+
+// ASCII reports whether the kind starts in alphanumeric mode on desktops
+// that support it.
+func (k KeyboardKind) ASCII() bool {
+	switch k {
+	case KeyboardASCII, KeyboardEmail, KeyboardURL, KeyboardNumber, KeyboardDecimal, KeyboardPhone:
+		return true
+	default:
+		return false
+	}
+}
 
 // ReturnKeyKind is what the return key of an on-screen keyboard says.
 type ReturnKeyKind uint8
@@ -794,6 +844,10 @@ type SurfaceEvent struct {
 	// has no hover: a drag of one pans what scrolls under it, and no
 	// pointer stays over the content after it lifts.
 	Touch bool
+	// TouchTime is when the finger was where the event says, in seconds
+	// of the host's monotonic clock (iOS's and Android's event times), or 0
+	// where the host gives none.
+	TouchTime float64
 	// Paced marks a SurfaceFrame of frames following each other at the
 	// display's refreshes (PacedSurface): the content may draw it later,
 	// once the display can take it, which it tells by returning true from

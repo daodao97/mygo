@@ -7,12 +7,15 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/internal/linux"
 	"github.com/egoist/mygo/internal/wait"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
 )
 
 // x11Clipboard reads the clipboard as an X client apart from GTK does: its
@@ -68,5 +71,33 @@ func TestClipboardReadEndsWithQuit(t *testing.T) {
 	mygo.RunOnMain(linux.TestEndModals)
 	if png := wait.For(t, "the read ended", read); png != nil {
 		t.Errorf("read %d bytes from an owner that sends none", len(png))
+	}
+}
+
+func TestPrimarySelectionX11(t *testing.T) {
+	var frames atomic.Int32
+	w := newWindow(t, mygo.WindowOptions{
+		Width: 400, Height: 200,
+		Content: ui.View(func() {
+			ui.Column().Selectable().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(20)).Draw(countFrames(&frames)).Children(func() {
+				ui.Text("MyGo PRIMARY").Style(style.Width(style.Fill), style.Height(30))
+				ui.Text("Unicode 世🙂").Style(style.Width(style.Fill), style.Height(30))
+			})
+		}),
+	})
+	preserveClipboard(t)
+	const clip = "ordinary clipboard"
+	mygo.Clipboard.WriteText(clip)
+	w.Focus()
+	eventually(t, "a frame", func() bool { return frames.Load() > 0 })
+	if !click(w, 24, 28) || !pressKeys("Control_L", "a") {
+		t.Skip("X11 input automation unavailable")
+	}
+	eventually(t, "the selected text offered through X11 PRIMARY", func() bool {
+		text, ok := linux.TestX11Primary()
+		return ok && string(text) == "MyGo PRIMARY\nUnicode 世🙂"
+	})
+	if got := mygo.Clipboard.ReadText(); got != clip {
+		t.Fatalf("selection changed CLIPBOARD to %q", got)
 	}
 }

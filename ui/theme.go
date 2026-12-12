@@ -17,6 +17,10 @@ type Theme struct {
 	// sets it shows being disabled in styles of its own (s.Disabled);
 	// input, focus and accessibility still follow the disabled state.
 	DisableAutoDimming bool
+	// DisabledOpacity is the share of their opacity disabled elements
+	// show at, as a design system's disabled controls fade to 0.64: half
+	// when zero or outside (0, 1].
+	DisabledOpacity float32
 	// Background fills the window.
 	Background style.Color
 	// Surface is the face of buttons, inputs and other controls;
@@ -341,4 +345,13 @@ func (t *Theme) follow(p Preferences) *Theme {
 		u.FontSize *= s
 	}
 	return u
+}
+
+// disabledOpacity returns the share of their opacity disabled elements
+// show at (DisabledOpacity).
+func (t *Theme) disabledOpacity() float32 {
+	if o := t.DisabledOpacity; o > 0 && o <= 1 {
+		return o
+	}
+	return 0.5
 }

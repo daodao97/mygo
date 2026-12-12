@@ -360,6 +360,14 @@ func TestOtherCode(t *testing.T) {
 			},
 		},
 		{
+			name: "terminal view and unrelated views",
+			src: "package app\n\nimport (\n\t\"github.com/egoist/mygo/ui\"\n\t\"github.com/egoist/mygo/plugins/terminal\"\n\t\"example.org/other\"\n)\n\n" +
+				"func pane(c *ui.Context, t *terminal.Terminal) {\n\te := terminal.View(c, t)\n\te.Fill()\n\tother.View().Fill()\n}\n\n" +
+				"func render(terminal other.Widget) { terminal.View().Fill() }\n",
+			want:  []string{"e := terminal.View(t)", "other.View().Fill()", "terminal.View().Fill()"},
+			notes: []string{".Fill is an attribute now"},
+		},
+		{
 			name: "another ui",
 			src:  "package app\n\nimport ui \"example.org/other/ui\"\n\nfunc render(c *ui.Context) *ui.Element { return ui.Column(c).Padding(4) }\n",
 		},
@@ -547,6 +555,30 @@ func TestOtherCode(t *testing.T) {
 		if r := got[name]; r.Changed || string(r.Source) != string(src) || len(r.Notes) != 0 {
 			t.Errorf("%s changed:\n%s\n%q", name, r.Source, r.Notes)
 		}
+	}
+}
+
+// TestNotesOnceUIGone lists the TODOs of a file the migration left
+// without ui's import again on a second run.
+func TestNotesOnceUIGone(t *testing.T) {
+	src := map[string][]byte{
+		"a.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\nfunc btn(c *ui.Context, label string) ui.Element { return ui.Button(c, label) }\n"),
+		"b.go": []byte("package app\n\nimport \"github.com/egoist/mygo/ui\"\n\nfunc row(c *ui.Context, k string) {\n\tbtn(c.Key(k), \"x\")\n}\n"),
+	}
+	first, err := Files(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := first["b.go"]
+	if strings.Contains(string(b.Source), "mygo/ui") || len(b.Notes) == 0 {
+		t.Fatalf("b.go should lose ui's import and keep a TODO (%q):\n%s", b.Notes, b.Source)
+	}
+	again, err := Files(map[string][]byte{"a.go": first["a.go"].Source, "b.go": b.Source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(again["b.go"].Notes, "\n"); got != strings.Join(b.Notes, "\n") {
+		t.Errorf("notes the second time: %q, want %q", again["b.go"].Notes, b.Notes)
 	}
 }
 

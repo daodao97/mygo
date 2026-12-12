@@ -118,7 +118,8 @@ func Files(sources map[string][]byte) (map[string]Result, error) {
 		alias := importName(f, uiPath)
 		if alias == "" || alias == "_" {
 			if !moved {
-				results[name] = Result{Source: sources[name]}
+				// The TODOs of a file a run before left without ui.
+				results[name] = Result{Source: sources[name], Notes: collectNotes(sources[name])}
 				continue
 			}
 			var buf bytes.Buffer
@@ -409,9 +410,8 @@ type migration struct {
 	// transforms are the selectors ui.Transform renamed ui.Matrix, whose
 	// empty literal was the identity.
 	transforms map[*ast.SelectorExpr]bool
-	// richtext and glass are the names the file imports those packages
-	// with, or "".
-	richtext, glass string
+	// Names the file imports these packages with, or "".
+	richtext, glass, terminal string
 	// mygo is the name the file imports package mygo with, or "".
 	mygo string
 }
@@ -431,6 +431,7 @@ func newMigration(fs *token.FileSet, f *ast.File, alias string, facts *packageFa
 	}
 	m.richtext = importName(f, uiPath+"/richtext")
 	m.glass = importName(f, "github.com/egoist/mygo/plugins/glass")
+	m.terminal = importName(f, "github.com/egoist/mygo/plugins/terminal")
 	m.mygo = importName(f, "github.com/egoist/mygo")
 	m.style = importName(f, stylePath)
 	m.usedBefore = importUses(f)
@@ -642,6 +643,15 @@ func (m *migration) isUI(e ast.Expr, name string) bool {
 	}
 	id, ok := sel.X.(*ast.Ident)
 	return ok && id.Name == m.ui && id.Obj == nil && (name == "" || sel.Sel.Name == name)
+}
+
+func (m *migration) isTerminalView(e ast.Expr) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "View" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Obj == nil && id.Name == m.terminal
 }
 
 // isContext reports whether e is a removed context parameter.
@@ -1243,7 +1253,7 @@ func (m *migration) isElementMaker(name string) bool {
 		return true
 	}
 	switch name {
-	case "ScrollBoth", "ScrollHorizontal", "Outline", "Modal", "ToastBase":
+	case "ScrollBoth", "ScrollHorizontal", "Outline", "Modal", "ToastBase", "terminal.View":
 		return true
 	}
 	return false
@@ -1283,6 +1293,43 @@ func (m *migration) dropThemes() {
 		b.List = kept
 		return true
 	})
+}
+
+// textf turns ui.Text(fmt.Sprintf(f, args...)) into ui.Textf(f, args...).
+func textf(call *ast.CallExpr) {
+	if len(call.Args) != 1 {
+		return
+	}
+	inner, ok := call.Args[0].(*ast.CallExpr)
+	if !ok || len(inner.Args) == 0 || inner.Ellipsis.IsValid() {
+		return
+	}
+	if s, ok := inner.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "Sprintf" {
+		if id, ok := s.X.(*ast.Ident); ok && id.Name == "fmt" && id.Obj == nil {
+			sel := call.Fun.(*ast.SelectorExpr)
+			sel.Sel = &ast.Ident{Name: "Textf", NamePos: sel.Sel.Pos()}
+			call.Args = inner.Args
+		}
+	}
+}
+
+// fromCurrent reports whether e is a variable declared as ui.Current(),
+// as the migration declares one in place of a context parameter.
+func (m *migration) fromCurrent(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	if !ok || id.Obj == nil {
+		return false
+	}
+	as, ok := id.Obj.Decl.(*ast.AssignStmt)
+	if !ok || len(as.Lhs) != len(as.Rhs) {
+		return false
+	}
+	for i, l := range as.Lhs {
+		if l, ok := l.(*ast.Ident); ok && l.Obj == id.Obj {
+			return m.isCurrent(as.Rhs[i])
+		}
+	}
+	return false
 }
 
 // isCurrent reports whether e is ui.Current().
@@ -1521,8 +1568,9 @@ func (m *migration) rewriteCall(call *ast.CallExpr) (out ast.Expr) {
 	if ix, ok := fun.(*ast.IndexExpr); ok {
 		fun = ix.X
 	}
-	// A function of ui: drop the context argument.
-	if m.isUI(fun, "") && len(call.Args) > 0 {
+	// Drop the context, keeping its key on the element.
+	ui := m.isUI(fun, "")
+	if len(call.Args) > 0 && (ui || m.isTerminalView(fun)) {
 		first := call.Args[0]
 		switch {
 		case m.isContext(first):
@@ -1538,20 +1586,15 @@ func (m *migration) rewriteCall(call *ast.CallExpr) (out ast.Expr) {
 				}
 			}()
 		}
+		if !ui {
+			return call
+		}
 		name := fun.(*ast.SelectorExpr).Sel.Name
 		if name == "RichText" {
 			return m.richText(call)
 		}
-		// ui.Text(fmt.Sprintf(f, args...)) → ui.Textf(f, args...).
-		if name == "Text" && len(call.Args) == 1 {
-			if inner, ok := call.Args[0].(*ast.CallExpr); ok && len(inner.Args) > 0 && !inner.Ellipsis.IsValid() {
-				if s, ok := inner.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "Sprintf" {
-					if id, ok := s.X.(*ast.Ident); ok && id.Name == "fmt" && id.Obj == nil {
-						fun.(*ast.SelectorExpr).Sel = &ast.Ident{Name: "Textf", NamePos: fun.(*ast.SelectorExpr).Sel.Pos()}
-						call.Args = inner.Args
-					}
-				}
-			}
+		if name == "Text" {
+			textf(call)
 		}
 		m.pointerArgs(call)
 		if (name == "ShapeText" || name == "ShapeRichText" || name == "ShapeRichTextWith") && len(call.Args) >= 2 {
@@ -1958,7 +2001,7 @@ func (m *migration) changedCall(call *ast.CallExpr) {
 		}
 		return
 	}
-	if name == "Invalidate" && len(call.Args) == 0 && m.old && m.mygo != "" && !m.rootedAtUI(sel.X) {
+	if name == "Invalidate" && len(call.Args) == 0 && m.old && m.mygo != "" && !m.rootedAtUI(sel.X) && !m.fromCurrent(sel.X) {
 		// Most likely a *mygo.Window's, which ran the view again before
 		// 1.0 and only repaints now.
 		m.todoOnce(call, "w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)")

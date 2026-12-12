@@ -1931,7 +1931,7 @@ func TestUprightSpans(t *testing.T) {
 }
 
 func TestEncodeSpans(t *testing.T) {
-	spans := []Span{{End: 3, Family: "A, B", Size: 1.5, Weight: 600, Italic: true, LetterSpacing: -0.5, Features: "tnum", Lang: "ja"}, {End: 5, BaselineShift: -2.5}, {End: 7, SpacingSet: true, PaddingX: 3}, {End: 8, PaddingStart: 16}, {End: 9, PaddingX: 2, Slice: true, OpenEnd: true}, {End: 10, PaddingX: 2, Slice: true, OpenStart: true}, {End: 11, Weight: 700, Upright: true}, {End: 12, Upright: true}}
+	spans := []Span{{End: 3, Family: "A, B", Size: 1.5, Weight: 600, Italic: true, LetterSpacing: -0.5, Features: "tnum", Lang: "ja"}, {End: 5, BaselineShift: -2.5}, {End: 7, SpacingSet: true, PaddingX: 3}, {End: 8, PaddingStart: 16}, {End: 9, PaddingX: 2, Slice: true, OpenEnd: true}, {End: 10, PaddingX: 2, Slice: true, OpenStart: true}, {End: 11, Weight: 700, Upright: true}, {End: 12, Upright: true}, {End: 13, MarginLeft: 2.5, MarginRight: 1, MarginLogical: true}, {End: 14, MarginRight: 3, Italic: true}}
 	if got := DecodeSpans(EncodeSpans(spans)); !slices.Equal(got, spans) {
 		t.Errorf("decoded %+v, want %+v", got, spans)
 	}
@@ -3121,3 +3121,87 @@ func TestLayoutFromIgnoresOwnedLayout(t *testing.T) {
 	}
 }
 
+// TestSpanMargin checks the horizontal margins of spans (#3429): room
+// between a span and what is beside it on its line, which moves the text
+// after it on and which lines break to fit, but none at the start or end
+// of a line, and none between spans of one box.
+func TestSpanMargin(t *testing.T) {
+	s := newSystem()
+	const text = "See Ctrl K now"
+	const m = 5
+	lay := func(width float32, spans ...Span) *Layout {
+		return s.Layout(Params{Text: text, Style: Style{Size: 14}, Width: width, Spans: EncodeSpans(spans)})
+	}
+	x := func(l *Layout, r int) float32 {
+		for _, line := range l.Lines {
+			for _, g := range line.Glyphs {
+				if g.Cluster == r {
+					return g.X
+				}
+			}
+		}
+		t.Fatalf("no glyph of rune %d", r)
+		return 0
+	}
+	moves := func(name string, l, plain *Layout, want map[int]float32) {
+		t.Helper()
+		for r, by := range want {
+			if d := x(l, r) - x(plain, r); math.Abs(float64(d-by)) > 0.01 {
+				t.Errorf("%s: rune %d moves %v, not %v", name, r, d, by)
+			}
+		}
+	}
+	plain := lay(0)
+	chip := []Span{{End: 4}, {End: 10, MarginLeft: m, MarginRight: m}, {End: 14}}
+	if got := DecodeSpans(EncodeSpans(chip)); got[1].MarginLeft != m || got[1].MarginRight != m || got[0].MarginLeft != 0 {
+		t.Errorf("margins read back as %+v", got)
+	}
+	l := lay(0, chip...)
+	if d := l.Width - plain.Width; math.Abs(float64(d-2*m)) > 0.01 {
+		t.Errorf("a span with margins widens the text by %v, not %v", d, 2*m)
+	}
+	moves("between words", l, plain, map[int]float32{0: 0, 3: 0, 4: m, 9: m, 10: 2 * m, 13: 2 * m})
+
+	// At the start and the end of the text, which are lines', none.
+	edges := []Span{{End: 3, MarginLeft: m, MarginRight: m}, {End: 11}, {End: 14, MarginLeft: m, MarginRight: m}}
+	l = lay(0, edges...)
+	if d := l.Width - plain.Width; math.Abs(float64(d-2*m)) > 0.01 {
+		t.Errorf("spans at the text's ends widen it by %v, not %v (their inner margins)", d, 2*m)
+	}
+	moves("at the ends", l, plain, map[int]float32{0: 0, 3: m, 11: 2 * m})
+
+	// Spans of one box have none between them: a margin at the box's
+	// ends alone.
+	box := []Span{{End: 4}, {End: 7, MarginLeft: m, Slice: true, OpenEnd: true}, {End: 10, MarginRight: m, Slice: true, OpenStart: true}, {End: 14}}
+	moves("one box", lay(0, box...), plain, map[int]float32{4: m, 7: m, 10: 2 * m})
+
+	// Wide enough for the text but not its margins, the line breaks
+	// before what does not fit, and the margin before the line's end
+	// goes with the line break.
+	fit := x(plain, 10) + 1
+	wrapped := lay(fit, chip...)
+	if len(wrapped.Lines) < 2 {
+		t.Fatalf("with margins at %v: %d lines", fit, len(wrapped.Lines))
+	}
+	for i, line := range wrapped.Lines {
+		if line.Width > fit+0.01 {
+			t.Errorf("line %d is %v wide, past %v", i, line.Width, fit)
+		}
+	}
+	// "Ctrl K" starting the second line: no margin before it.
+	at := x(plain, 4) + 1
+	broken := lay(at, chip...)
+	if len(broken.Lines) < 2 || broken.Lines[1].Start != 4 {
+		t.Fatalf("at %v: %d lines, the second from %d", at, len(broken.Lines), broken.Lines[1].Start)
+	}
+	if g := broken.Lines[1].Glyphs[0]; g.Cluster != 4 || math.Abs(float64(g.X)) > 0.01 {
+		t.Errorf("the span starting a line is at %v (rune %d), not 0", g.X, g.Cluster)
+	}
+
+	// Logical margins of a right-to-left paragraph: MarginLeft is at its
+	// start, the right.
+	rtl := s.Layout(Params{Text: "שלום עולם זה", Style: Style{Size: 14},
+		Spans: EncodeSpans([]Span{{End: 5}, {End: 9, MarginLeft: m, MarginLogical: true}, {End: 12}})})
+	rtlPlain := s.Layout(Params{Text: "שלום עולם זה", Style: Style{Size: 14}})
+	moves("right to left", rtl, rtlPlain, map[int]float32{11: 0, 8: 0, 5: 0, 4: m, 0: m})
+}

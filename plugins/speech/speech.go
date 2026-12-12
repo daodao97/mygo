@@ -1,7 +1,7 @@
 // Package speech turns speech into text as the user speaks: with iOS's
 // Speech framework (the "apple" provider), or with a provider the app
 // registers, such as a cloud service in Go capturing with
-// plugins/microphone. Elsewhere the "apple" provider reports
+// plugins/audiocapture. Elsewhere the "apple" provider reports
 // mygo.ErrUnsupported.
 //
 // It is the fork's (#940 has no counterpart), in the shape of #940's

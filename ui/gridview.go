@@ -182,7 +182,7 @@ func (g *GridElement[T, K]) rows() int { return (len(g.items) + g.cols - 1) / g.
 
 // cellOf returns the cell of node id, nil for none.
 func (g *GridElement[T, K]) cellOf(id nodeID) *gridCellRow[T] {
-	k, ok := g.c.e.x(id).key.(K)
+	k, ok := g.c.e.nodeKey(id).(K)
 	if !ok {
 		return nil
 	}
@@ -237,8 +237,8 @@ func (g *GridElement[T, K]) placeCell(c *Context, row nodeID, j int, same func(a
 			cr.owner.Run(func() { g.mountCell(c, cr, cell) })
 			ok = true
 		}()
-		x := e.x(cr.node)
-		x.owner, x.key = cr.owner, k
+		e.x(cr.node).owner = cr.owner
+		e.setNodeKey(cr.node, k)
 		cr.placed = g.gen
 		g.cells[k] = cr
 		return

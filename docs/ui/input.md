@@ -136,7 +136,9 @@ ui.Box().Style(s.Grow(1)).OnPointer(func(ev ui.PointerEvent) {
 Shift+Tab order. Moving focus with the keyboard draws the focus ring and
 scrolls enclosing scroll containers just enough to reveal the element.
 
-- `el.Focus()` moves keyboard focus to `el`.
+- `el.Focus()` moves keyboard focus to `el`. Its focus ring shows as the
+  last input left it, as with the web's `focus()`: after Tab or a key that
+  pressed a button, but not after a click.
 - `el.Focused()` reports whether `el` currently has focus; `el.FocusWithin()`
   reports whether `el` or a descendant has focus, and `el.FocusVisible()`
   whether `el` has it from the keyboard. Read in a binding, a memo or an
@@ -145,10 +147,16 @@ scrolls enclosing scroll containers just enough to reveal the element.
 - `el.OnFocus(func(in bool))` runs when `el` gains or loses focus.
 - `el.Disabled(v)` removes the element from focus and input while `v` is
   true.
-- Pressing Escape while an element has focus blurs it (if nothing handled
-  Escape first, such as an overlay closing).
+- An Escape that nothing handles (no overlay closes, no shortcut or
+  `OnKey` takes it) leaves the focus where it is, as in a browser, and
+  the next Tab goes on from it. To let go of the focus on Escape, as an
+  empty search field may, take Escape in its `OnKey` and set its
+  `FocusBind` signal to the zero value.
 - `el.Focus(ui.FocusOptions{PreventScroll: true})` moves the focus without
-  scrolling, as the web's `focus({preventScroll: true})`.
+  scrolling, as the web's `focus({preventScroll: true})`, and
+  `ui.FocusOptions{FocusVisible: true}` shows its ring even after a click,
+  as `focus({focusVisible: true})` does. Use it for focus that a gamepad or
+  a remote moved. The next click that moves the focus hides the ring.
 - `el.AutoFocus()` gives the element the focus once it shows, as HTML's
   `autofocus`: the first field of a form, the button of a dialog.
 - `el.TabStop(false)` takes the focus from a click or `Focus` while Tab
@@ -161,8 +169,9 @@ scrolls enclosing scroll containers just enough to reveal the element.
   its text, the completions of an editor. Only the primary button moves
   the focus; a press of another leaves it.
 - `c.FocusTakesText()` reports whether the focused element takes typed
-  text (a text field, an editor not read only), the guard of single-key
-  shortcuts.
+  text (a text field, an editor not read only). Shortcuts already leave
+  it the keys that type; it guards an `OnKey` taking letters, as a list's
+  type-ahead around a filter field.
 
 ```go
 var search ui.Element
@@ -172,10 +181,12 @@ ui.Shortcut(ui.Cmd, ui.KeyK, func() { search.Focus() })
 
 `FocusGroup(o)` makes the focusable elements inside an element one Tab
 stop, as a toolbar's, a radio group's or a tab list's: Tab enters at the
-one focused last (in a radio group or a tab list, the one checked), the
-arrows of `o` (`ui.Horizontal`, `ui.Vertical`, or both) move among them,
-Home and End to the ends. Elements that take the arrows themselves, as a
-text input or a slider, keep them:
+one focused last, else at the radio button or tab chosen (never at a
+check box or a toggle that is on), else at the first; in a radio group or
+a tab list at the one checked first, and in a toolbar never at the one
+chosen. The arrows of `o` (`ui.Horizontal`, `ui.Vertical`, or both) move
+among them, Home and End to the ends. Elements that take the arrows
+themselves, as a text input or a slider, keep them:
 
 ```go
 ui.Row().Role(ui.RoleToolbar).Label("Format").FocusGroup(ui.Horizontal).Children(func() {
@@ -216,6 +227,11 @@ ui.Shortcut(ui.Cmd, ui.KeyS, save)
   browser keys (handled automatically by [`ui.Router`](navigation.md)).
 - Focus comes first: if the focused element or an ancestor handles the key
   in `OnKey`, the shortcut does not run.
+- A field taking text takes the keys that type: `ui.Shortcut(0, ui.KeyJ, …)`
+  and `ui.Shortcut(ui.Shift, ui.KeyJ, …)` step aside while one has the
+  focus, as `Element.OnShortcut` of its ancestors does, so J types there.
+  Shortcuts with Cmd or Ctrl still run, and Alt ones too but on macOS and
+  in browsers on a Mac, where Option types.
 - Modal overlays (`ui.Dialog`, `ui.AlertDialog`) hold shortcuts registered
   outside them while open.
 - `ui.ShortcutText(mods, key)` formats a shortcut as the platform's menus

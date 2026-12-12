@@ -269,8 +269,8 @@ func TestStyleTableSweepShortcuts(t *testing.T) {
 // between fields.
 func stylePadding(off uintptr) bool {
 	for _, p := range styleLayout.pads {
-		if uintptr(p.i) == off/8 {
-			return p.keep>>(off%8*8)&0xff == 0
+		if uintptr(p.i) == off/styleWord {
+			return p.keep>>(off%styleWord*8)&0xff == 0
 		}
 	}
 	return false

@@ -71,6 +71,20 @@ if buf.MixedLineEndings() {
 }
 ```
 
+应用可以用 `Snapshot.LineEndingAt(i)` 读取每行原始的行尾。没有行尾时返回空字符串。`EditWithLineEndings` 保存替换文本 `Text` 中提供的行尾，字节偏移仍与 `Edit` 一样按统一成 LF 的文本计算。下面用两个替换交换带行尾的前两行，遇到空行时也能保持两个换行独立。
+
+```go
+s := buf.Snapshot()
+if s.LineEndingAt(1) != "" {
+	buf.EditWithLineEndings(
+		editor.Edit{Start: 0, End: s.LineStart(1), Text: s.Line(1) + s.LineEndingAt(1)},
+		editor.Edit{Start: s.LineStart(1), End: s.LineStart(2), Text: s.Line(0) + s.LineEndingAt(0)},
+	)
+}
+```
+
+显式提供的行尾会随文件保存，也可以撤销。即使只改了行尾，这条规则仍适用。`Edit` 和 `Set` 则和粘贴一样，按顺序沿用被替换的行尾，之后沿用编辑位置的行尾。
+
 缓冲区使用由文本块组成的持久化 rope；`Snapshot` 是一个不可变的版本，可以在任何 goroutine 中无锁读取。从另一个 goroutine 编辑时，调用 `c.Post`（或 `Window.Update`）。
 
 ## 编辑
@@ -127,6 +141,7 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `Whitespace`（`WhitespaceSelection`、`WhitespaceNone`、`WhitespaceAll`、`WhitespaceTrailing`、`WhitespaceBoundary`）。
 - `WrapGuides`（例如 `[]int{80, 100}`）和 `NoIndentGuides`。
 - `ReadOnly`、`Placeholder`、`Label`、`NoAutoClose`、`NoFolding`、`NoActiveLine`、`NoScrollPastEnd`、`ScrollMargin`（为零时取 3；负数表示去掉边距）。
+- `NoExtendCommentsAtEnd`：在行注释末尾按 Enter 会离开注释，新行保留缩进，不带注释符；在注释其余文字之前按 Enter，其余文字仍保留注释。
 - `FitContent` 让编辑器的高度等于其各行的高度，以便嵌入滚动视图中；查找栏和“转到行”栏会贴在可见区域的顶部。
 - `KeepScrollbars`、`NoScrollbars` 和 `Scrollbar`（`editor.ScrollbarStyle`）：
 

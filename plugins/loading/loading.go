@@ -44,11 +44,15 @@ type Options struct {
 	Duration time.Duration
 	// Paused stops the indicator where it is while it returns true, and
 	// it goes on from there once false again, as CSS's paused
-	// animation-play-state. It runs in an effect: it may follow signals.
+	// animation-play-state. It runs in an effect: it may read signals,
+	// which it then follows.
 	Paused func() bool
-	// FPS caps the frames a second the indicator is painted at when positive
-	// (Painter.AnimationFrameRate); 0 or negative paints at the display's rate.
-	FPS float32
+	// FrameRate, when above 0, is how many times a second the indicator
+	// paints again, as ui.Painter's AnimationFrameRate: one shown for
+	// hours, or a slow one, looks as smooth at 30 as at a display's 120,
+	// for a fraction of the work. The display's rate when 0. Other
+	// drawings of the window keep their own.
+	FrameRate float32
 	// Easing is how the indicators that turn (Arc, Atom, Clock, Comet,
 	// Dual, Orbit, Radar, Ring, Snake and Trace) turn: Linear by default.
 	Easing Easing
@@ -122,10 +126,6 @@ const (
 // DefaultSize is an indicator's height when Options.Size is 0.
 const DefaultSize = 20
 
-// DefaultFPS is the frames a second an indicator is painted at unless
-// Options.FPS says otherwise.
-const DefaultFPS = 30
-
 // A Spinner is one of the indicators, by name, as a gallery lists them.
 type Spinner struct {
 	// Name is the indicator's name, as loading.dev's: "Arc", "Bouncing dots".
@@ -187,7 +187,6 @@ func show(c *ui.Context, s *spec, opts []Options) ui.Element {
 	if o.Duration > 0 {
 		cycle = o.Duration
 	}
-	fps := o.FPS
 	// A progress indicator of unknown length.
 	e := ui.Box().BaseStyle(style.Width(size*s.aspect), style.Height(size), style.NoShrink(true)).Role(ui.RoleProgress)
 	k := &timer{start: c.Now()}
@@ -215,8 +214,8 @@ func show(c *ui.Context, s *spec, opts []Options) ui.Element {
 			ran := k.held
 			if !k.paused {
 				ran = p.Now().Sub(k.start)
-				if fps > 0 {
-					p.AnimationFrameRate(fps)
+				if o.FrameRate > 0 {
+					p.AnimationFrameRate(o.FrameRate)
 				} else {
 					p.AnimationFrame()
 				}

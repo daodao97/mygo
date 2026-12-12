@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/egoist/mygo/internal/accelerator"
@@ -346,6 +347,27 @@ var testFailWebViews int
 // TestFailWebViews makes the next n creations of webviews fail, as WebView2
 // reports a failure, when it would have created them; 0 lets them be.
 func TestFailWebViews(n int) { testFailWebViews = n }
+
+// TestPageController reports whether the controller of a window's page is
+// visible, and the page's MemoryUsageTargetLevel (ICoreWebView2_19), -1 on
+// runtimes older than it; ok is false until the web view is made.
+func TestPageController(hwnd uintptr) (visible bool, memoryTarget int, ok bool) {
+	w := theBackend.windows[hwnd]
+	if w == nil || w.controller == 0 || w.webview == 0 {
+		return false, 0, false
+	}
+	var v int32
+	comCall(w.controller, ctlGetIsVisible, uintptr(unsafe.Pointer(&v)))
+	memoryTarget = -1
+	if wv19 := queryInterface(w.webview, &iidICoreWebView2_19); wv19 != 0 {
+		var level int32
+		if !failed(comCall(wv19, wv19GetMemoryUsageTargetLevel, uintptr(unsafe.Pointer(&level)))) {
+			memoryTarget = int(level)
+		}
+		release(wv19)
+	}
+	return v != 0, memoryTarget, true
+}
 
 // TestTopNonClient returns how many pixels at the top of a window are not
 // its client area, and how many a hidden title bar keeps there on this
@@ -856,6 +878,13 @@ func TestMaximizeButton(hwnd uintptr, press bool) uintptr {
 // with the modifiers held, as the thread's keyboard state tells them while
 // it handles the messages: the window needs not be in front.
 func TestSurfaceKey(hwnd uintptr, vk byte, mods ...byte) bool {
+	return TestSurfaceTyping(hwnd, vk, 0, mods...)
+}
+
+// TestSurfaceTyping is TestSurfaceKey with the WM_CHAR of the character
+// char between the key's press and release, as TranslateMessage posts it
+// for a key that types: Ctrl+Space types a space. A char of 0 sends none.
+func TestSurfaceTyping(hwnd uintptr, vk byte, char rune, mods ...byte) bool {
 	w := theBackend.windows[hwnd]
 	if w == nil || w.surface == nil {
 		return false
@@ -869,11 +898,16 @@ func TestSurfaceKey(hwnd uintptr, vk byte, mods ...byte) bool {
 	}
 	setState.Call(uintptr(unsafe.Pointer(&state)))
 	defer setState.Call(uintptr(unsafe.Pointer(&saved)))
-	down, up := uint32(wmKeyDown), uint32(wmKeyUp)
+	down, chr, up := uint32(wmKeyDown), uint32(wmChar), uint32(wmKeyUp)
 	if state[vkMenu] != 0 {
-		down, up = wmSysKeyDown, wmSysKeyUp
+		down, chr, up = wmSysKeyDown, wmSysChar, wmSysKeyUp
 	}
 	procSendMessageW.Call(w.surface.hwnd, uintptr(down), uintptr(vk), 1)
+	if char != 0 {
+		for _, u := range utf16.Encode([]rune{char}) {
+			procSendMessageW.Call(w.surface.hwnd, uintptr(chr), uintptr(u), 1)
+		}
+	}
 	procSendMessageW.Call(w.surface.hwnd, uintptr(up), uintptr(vk), 1|3<<30)
 	return true
 }

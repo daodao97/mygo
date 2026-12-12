@@ -255,7 +255,7 @@ func (f *forStoreList[T, K]) newRow(k K, item T, i int) *forStoreRow[T, K] {
 	r.group = e.alloc(kindGroup)
 	r.gen = e.n(r.group).gen
 	e.insert(f.id, r.group, 0)
-	e.x(r.group).key = k
+	e.setNodeKey(r.group, k)
 	if f.src != nil {
 		r.at = func() *T { return f.at(r) }
 		r.node = reactive.NewElement(f.view, r.at, f.kind, func() { f.moved(r) })
@@ -292,8 +292,13 @@ func (f *forStoreList[T, K]) depart(r *forStoreRow[T, K]) bool {
 	if f.src != nil {
 		reactive.Detach(r.node, r.item)
 	}
-	f.e.x(r.group).owner = r.owner
-	return f.e.depart(r.group)
+	if f.e.motion != nil && (f.e.hasExit || f.e.matches != nil) {
+		f.e.x(r.group).owner = r.owner
+		return f.e.motion.leave(f.e, r.group)
+	}
+	f.e.remove(r.group)
+	r.owner.Dispose()
+	return false
 }
 
 // update keeps, moves, makes and removes the rows for list.
@@ -330,6 +335,9 @@ func (f *forStoreList[T, K]) update(list []T) {
 				// Back, from where it is.
 				e.ext[r.group].owner = nil
 				e.motion.revive(e, r.group)
+				if reactive.DisposedMemoDiagnostics && (reactive.DisposedDepended != nil || reactive.DisposedRead != nil) {
+					reactive.SetOwnerExiting(r.owner, false)
+				}
 				if r.at != nil {
 					reactive.Attach(r.node, r.at)
 				}

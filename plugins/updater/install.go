@@ -75,7 +75,7 @@ func (u *updater) installUpdate(ctx context.Context, version string) error {
 				err = errors.New("updater: release changed; check updates again")
 			}
 			if err != nil {
-				s.set(s.t.errorView(s.t.CheckError, err))
+				s.set(s.t.errorView(s.t.CheckError, u.detail(err)))
 				return
 			}
 			s.mu.Lock()
@@ -112,8 +112,8 @@ func (u *updater) installUpdate(ctx context.Context, version string) error {
 			return nil
 		}
 		v, changed := s.Current()
-		if v.Detail != "" {
-			return fmt.Errorf("updater: %s", v.Detail)
+		if err := installViewError(s.t, v); err != nil {
+			return err
 		}
 		if slices.ContainsFunc(v.Buttons, func(b button) bool { return b.Action == actionInstall && !b.Disabled }) {
 			s.Respond(v.Prompt, actionInstall, automatic)
@@ -129,14 +129,23 @@ func (u *updater) installUpdate(ctx context.Context, version string) error {
 				return nil
 			}
 			last, _ := s.Current()
-			if last.Detail != "" {
-				return fmt.Errorf("updater: %s", last.Detail)
+			if err := installViewError(s.t, last); err != nil {
+				return err
 			}
 			return errors.New("updater: update canceled")
 		case <-changed:
-			if v.Detail != "" {
-				return fmt.Errorf("updater: %s", v.Detail)
-			}
 		}
 	}
+}
+
+// A hidden detail line still signals failure to a remote installer. Do not
+// wait for someone to dismiss the window, or expose the suppressed detail.
+func installViewError(t *text, v view) error {
+	if v.Detail != "" {
+		return fmt.Errorf("updater: %s", v.Detail)
+	}
+	if v.Title == t.Error && (v.Message == t.CheckError || v.Message == t.InstallError) {
+		return fmt.Errorf("updater: %s", v.Message)
+	}
+	return nil
 }

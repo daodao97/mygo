@@ -119,7 +119,7 @@ case r.Match("/settings/{section...}"):
 
 ## 页面保留其状态
 
-路由器会让当前条目两侧各最多 10 个页面保持挂载（隐藏），因此后退时无需重建页面，就能恢复滚动位置、局部信号、键入的文本和焦点。
+路由器会让离当前条目最近的 10 个页面保持挂载（隐藏），历史的前后两侧合计计算，因此后退时无需重建页面，就能恢复滚动位置、局部信号、键入的文本和焦点。隐藏页面的绑定照常运行，它的布局则等到再次显示时才进行。
 
 导航到同一路径、但查询字符串不同时，会在新的历史条目中保留同一个已挂载的页面。在绑定或副作用中用 `r.Query("tab")` 以响应式方式读取查询参数，让页面就地更新。
 
@@ -130,6 +130,27 @@ case r.Match("/settings/{section...}"):
 ## 手机
 
 在手机上，手指可以让页面返回。在 iOS 上，从屏幕左边缘（从右到左的界面中是右边缘）滑动，当前页面会从前一页上移开，前一页显示在它下面：滑过一半或滑得快时松手就返回，否则页面滑回原处。Android 的预测性返回会随着手势把页面移动一部分，返回时页面从那里继续滑走。会滑动的页面（`ui.PageAuto`，且系统没有要求减少动态效果）跟随手指；其他页面在手指抬起时返回。移动的是返回键所返回的那个路由器的页面：页面里的路由器先于它外面的路由器；当打开的东西（例如面板或菜单）接收系统的返回时，页面不动。
+
+你自己的手势也能以同样的方式让页面返回，例如在触屏笔记本上或用鼠标从窗口边缘拖动，或在使用三键导航的 Android 上滑动：`r.BeginBack()` 把前一页显示在当前页面下方，`Update(progress)` 把页面从 0 到 1 地移离前一页，`Finish()` 后退一个条目，页面从那里继续滑走，`Cancel()` 让页面滑回原处。页面不滑动时（其他 `Transition`、要求减少动态效果、系统栈），`Update` 不移动任何东西，`Finish` 照样返回；没有前一页时它返回 `nil`，其方法什么也不做：
+
+```go
+var back *ui.BackGesture
+var from float32
+edge.OnPointer(func(p ui.PointerEvent) {
+	switch p.Kind {
+	case ui.PointerPress:
+		back, from = router.BeginBack(), p.Window.X
+	case ui.PointerMove:
+		back.Update((p.Window.X - from) / width)
+	case ui.PointerRelease:
+		if p.Window.X-from > width/2 {
+			back.Finish()
+		} else {
+			back.Cancel()
+		}
+	}
+})
+```
 
 设置 `SystemStack` 后，手机会把路由器的页面显示为系统自己的屏幕栈，位于系统导航栏之下，导航栏显示每页的标题和返回按钮：在 iOS 上由 UIKit 移动页面，并带有它自己的边缘滑动；在 Android 上，Material 的工具栏显示在页面之上，由路由器滑动页面。请在路由器的 `View` 之前设置它，并只用于窗口的第一个路由器，其视图占满窗口；当 `InSystemStack` 报告为真时不要显示自己的栏。在桌面和浏览器中它不改变任何东西：
 

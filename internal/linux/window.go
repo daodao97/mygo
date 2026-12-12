@@ -149,6 +149,14 @@ type window struct {
 	requested     *platform.Rect
 	requestFrame  extents
 	requestInside bool
+	// placeAgain tells that requested holds where a window shown again
+	// was, which an X window manager may not keep: GDK sets the size hints
+	// anew without the position before it maps the window, and x11Mapped
+	// adds the position back only after the map. movedAgain tells that
+	// the window, mapped elsewhere, was asked to move there once more, and
+	// placedAt where the window manager had placed it (shownElsewhere).
+	placeAgain, movedAgain bool
+	placedAt               [][2]int32
 	// relayout tells that the window asks for its default size again once
 	// GTK has laid it out.
 	relayout bool
@@ -622,6 +630,7 @@ func (w *window) setBounds(r platform.Rect, inside bool) {
 		w.previous = [2]int32{w.width, w.height}
 		w.asked = w.asked[:0]
 	}
+	w.placeAgain = false
 	w.asked = append(w.asked, [2]int32{width, height})
 	w.requested, w.requestFrame, w.requestInside = &r, f, inside
 	// A window that shows takes a new default size, which GTK asks the
@@ -932,7 +941,10 @@ func (w *window) willShow() {
 		return
 	}
 	w.framed = false // until the window manager frames it again
-	if w.requested == nil && w.b.windowManager(w.win) {
+	if !w.b.windowManager(w.win) {
+		return
+	}
+	if w.requested == nil {
 		b := w.Bounds() // what GTK asks for, while the window does not show
 		// The size it was made with, or had, unless it was made with
 		// that of its frame.
@@ -941,6 +953,7 @@ func (w *window) willShow() {
 		w.previous = [2]int32{w.width, w.height}
 		w.asked = w.asked[:0]
 	}
+	w.placeAgain, w.movedAgain = true, false
 }
 
 func (w *window) Hide() {
@@ -1557,7 +1570,7 @@ func (w *window) undecorated() bool { return w.opts.Frameless || w.hiddenTitleBa
 func (w *window) useCSD() bool {
 	o := w.opts
 	return !w.b.onX11 && o.HasShadow && !o.Transparent && o.Flyout == nil && !o.Panel && !w.layer &&
-		!(w.hiddenTitleBar() && w.b.compositorDecorates)
+		!(w.hiddenTitleBar() && w.b.prefersServerDecorations())
 }
 
 // decorate has GTK decorate the window itself, before it is realized, with
@@ -1963,6 +1976,29 @@ func (w *window) atRequested() bool {
 	return ok && x-f.left == int32(r.X) && y-f.top == int32(r.Y)
 }
 
+// shownElsewhere takes the window manager's placing at x, y (its client's
+// origin) of a window shown again elsewhere than it was: the window is
+// asked once to move back, a move the window manager takes from a mapped
+// window. Until the window gets there, places the window manager gave it
+// before are its placing still; a place it never had is the user's, and
+// Bounds tells where the window is rather than where it never got.
+func (w *window) shownElsewhere(x, y int32) {
+	at := [2]int32{x, y}
+	switch {
+	case !w.movedAgain:
+		w.movedAgain = true
+		w.placedAt = append(w.placedAt[:0], at)
+		if id := w.xid(); id != 0 {
+			xMove(id, int32(w.requested.X), int32(w.requested.Y))
+		}
+	case slices.Contains(w.placedAt, at):
+	case len(w.placedAt) < 2:
+		w.placedAt = append(w.placedAt, at)
+	default:
+		w.requested, w.placeAgain = nil, false
+	}
+}
+
 // xConfigured takes an X11 configure notify of the window, the window
 // manager's own (synthetic) once it framed and moved the window, or a
 // change of its frame.
@@ -1989,8 +2025,18 @@ func (w *window) xConfigured(synthetic bool) {
 				gtkWindowSetDefaultSize(w.win, rw, rh)
 			}
 		}
-		if rw, rh := w.size(); w.width == rw && w.height == rh && w.atRequested() {
+		rw, rh := w.size()
+		switch at := w.atRequested(); {
+		case at && w.width == rw && w.height == rh:
 			w.requested = nil
+		case at:
+			w.placeAgain = false
+		case synthetic && w.placeAgain:
+			if id := w.xid(); id != 0 {
+				if x, y, ok := xOrigin(id); ok {
+					w.shownElsewhere(x, y)
+				}
+			}
 		}
 	}
 	if w.requested != nil {

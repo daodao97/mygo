@@ -75,12 +75,12 @@ ui.Box().Style(s.Grow(1)).OnPointer(func(ev ui.PointerEvent) {
 - `el.Focused()` 报告 `el` 当前是否具有焦点；`el.FocusWithin()` 报告 `el` 或其后代是否具有焦点，`el.FocusVisible()` 报告 `el` 的焦点是否来自键盘。在绑定、memo 或 effect 中读取时，它们会跟踪焦点：焦点到来或离开时它会重新运行。只为焦点设置样式时，使用属性 `s.Focused` 和 `s.FocusVisible`。
 - `el.OnFocus(func(in bool))` 在 `el` 获得或失去焦点时运行。
 - `el.Disabled(v)` 在 `v` 为 true 时让元素不再接收焦点和输入。
-- 元素具有焦点时按 Escape 会让它失去焦点（如果没有其他东西先处理 Escape，例如关闭浮层）。
+- 没有任何东西处理的 Escape（没有浮层关闭，也没有快捷键或 `OnKey` 接收它）会让焦点留在原处，与浏览器相同，下一次 Tab 从那里继续。要在按 Escape 时移走焦点（例如空的搜索框），在它的 `OnKey` 中接收 Escape，并把它的 `FocusBind` 信号设为零值。
 - `el.Focus(ui.FocusOptions{PreventScroll: true})` 移动焦点但不滚动，与 Web 的 `focus({preventScroll: true})` 相同。
 - `el.AutoFocus()` 在元素显示时把焦点交给它，与 HTML 的 `autofocus` 相同：表单的第一个字段、对话框的按钮。
 - `el.TabStop(false)` 让元素可以通过单击或 `Focus` 获得焦点，而 Tab 会跳过它，与 HTML 的 `tabindex="-1"` 相同。
 - `el.OnFocusLeave(func())` 在焦点离开元素及其内部（包括附着在它们上的浮层），或窗口失去键盘时运行：组合框关闭它的列表，行内编辑器提交。
-- `c.FocusTakesText()` 报告具有焦点的元素是否接收输入的文本（文本字段、非只读的编辑器），用来保护单键快捷键。
+- `c.FocusTakesText()` 报告具有焦点的元素是否接收输入的文本（文本字段、非只读的编辑器）。快捷键已经会把输入文字的键让给它；它用来保护接收字母的 `OnKey`，例如包含筛选字段的列表的按字母跳转。
 
 ```go
 var search ui.Element
@@ -88,7 +88,7 @@ ui.TextInput(query).Ref(&search).Placeholder("Search")
 ui.Shortcut(ui.Cmd, ui.KeyK, func() { search.Focus() })
 ```
 
-`FocusGroup(o)` 把元素内可获得焦点的元素变成 Tab 的一站，就像工具栏、单选组或标签列表那样：Tab 进入最后获得焦点的那个（在单选组或标签列表中是选中的那个），`o` 指定的方向键（`ui.Horizontal`、`ui.Vertical` 或两者）在它们之间移动，Home 和 End 移到两端。自己处理方向键的元素，如文本输入框或滑块，保留这些键：
+`FocusGroup(o)` 把元素内可获得焦点的元素变成 Tab 的一站，就像工具栏、单选组或标签列表那样：Tab 进入最后获得焦点的那个，否则进入选中的单选按钮或标签（从不进入已打开的复选框或开关），否则进入第一个；在单选组或标签列表中先进入选中的那个，在工具栏中从不进入选中的那个。`o` 指定的方向键（`ui.Horizontal`、`ui.Vertical` 或两者）在它们之间移动，Home 和 End 移到两端。自己处理方向键的元素，如文本输入框或滑块，保留这些键：
 
 ```go
 ui.Row().Role(ui.RoleToolbar).Label("Format").FocusGroup(ui.Horizontal).Children(func() {
@@ -122,6 +122,7 @@ ui.Shortcut(ui.Cmd, ui.KeyS, save)
 - `ui.Cmd` 在 macOS 和 iOS 上是 Command，在其他平台上是 Control。
 - `ui.KeyBack` 和 `ui.KeyForward` 匹配鼠标的后退/前进键和浏览器键（[`ui.Router`](navigation.md) 会自动处理）。
 - 焦点优先：如果具有焦点的元素或其祖先在 `OnKey` 中处理了该键，快捷键不会运行。
+- 接收文本的字段会接收输入文字的键：字段具有焦点时，`ui.Shortcut(0, ui.KeyJ, …)` 和 `ui.Shortcut(ui.Shift, ui.KeyJ, …)` 会让出该键，其祖先的 `Element.OnShortcut` 也一样，所以 J 会输入到字段中。带 Cmd 或 Ctrl 的快捷键照常运行；带 Alt 的也照常运行，但在 macOS 和 Mac 上的浏览器中除外，那里 Option 会输入文字。
 - 模态浮层（`ui.Dialog`、`ui.AlertDialog`）打开期间，会暂停在它们外部注册的快捷键。
 - `ui.ShortcutText(mods, key)` 按平台菜单的方式格式化快捷键（macOS 上为 `⌘K`、`⇧⌘Z`；其他平台为 `Ctrl+K`、`Ctrl+Shift+Z`）。
 - 在快捷键的处理器中，`c.ShortcutRepeated()` 报告该键是否被按住并在重复，用于不该重复的快捷键。

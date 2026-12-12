@@ -42,10 +42,10 @@ func TestManyAtTheirRate(t *testing.T) {
 		// AnimationFrameRate schedules half a refresh early on a 120 Hz
 		// display (3.5/120s for 30 fps, 5.5/120s for 20 fps), which in
 		// Tester.Advance fires ~34 and ~22 timers/s rather than 120.
-		{DefaultFPS, 28, 36},
+		{30, 28, 36},
 		{20, 18, 24},
 	} {
-		o := Options{Size: 12, FPS: c.fps}
+		o := Options{Size: 12, FrameRate: c.fps}
 		var builds int
 		tt := many(4, o, &builds)
 		tt.Frame()
@@ -65,7 +65,7 @@ func TestManyAtTheirRate(t *testing.T) {
 // In an inactive window behind another, rate-capped indicators move at half
 // their rate.
 func TestManyInTheBackground(t *testing.T) {
-	o := Options{Size: 12, FPS: DefaultFPS}
+	o := Options{Size: 12, FrameRate: 30}
 	var builds int
 	tt := many(4, o, &builds)
 	tt.Frame()
@@ -89,7 +89,7 @@ func TestManyInTheBackground(t *testing.T) {
 
 // A window that does not show requests no frames for its indicators.
 func TestManyHidden(t *testing.T) {
-	o := Options{Size: 12, FPS: DefaultFPS}
+	o := Options{Size: 12, FrameRate: 30}
 	var builds int
 	tt := many(4, o, &builds)
 	tt.Frame()
@@ -101,7 +101,7 @@ func TestManyHidden(t *testing.T) {
 
 // Indicators under Reduce Motion ask for no frames.
 func TestManyReduceMotion(t *testing.T) {
-	o := Options{Size: 12, FPS: DefaultFPS}
+	o := Options{Size: 12, FrameRate: 30}
 	var builds int
 	tt := many(4, o, &builds)
 	tt.SetReduceMotion(true)

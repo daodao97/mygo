@@ -51,8 +51,9 @@ var typedMethods = map[string]map[string]bool{
 // partsMethods are the methods of the parts of 1.0's bases (TabsParts, MenuParts…).
 var partsMethods = set(
 	"ActionButton", "CheckItem", "Close", "CloseButton", "Dismiss", "Empty", "Filter",
-	"Filtering", "Group", "Highlighted", "Inline", "Item", "Open", "Panel", "Popup",
-	"RadioItem", "Segment", "Separator", "SetOpen", "Submenu", "Tab",
+	"Filtering", "Group", "Highlighted", "Inline", "Item", "OnClose", "Open", "Panel",
+	"Popup", "RadioItem", "Reorder", "Segment", "Separator", "SetOpen", "Submenu", "Suggest",
+	"Tab",
 )
 
 // partsFuncs are the functions of ui returning the parts of a base, with

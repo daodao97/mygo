@@ -30,10 +30,20 @@ func TestStagedBundleRetainsResourcesForBackgroundHelpers(t *testing.T) {
 	}
 	quit := runningApp(t)
 	old := filepath.Join(dir, fmt.Sprintf(".Fixture.app.old-%d", appPid), "Contents", "resource")
-	if err := stageBundle(work, archive, target); err != nil {
+	if err := stageBundle(work, archive, target, "1.2.0"); err != nil {
 		t.Fatal(err)
 	}
 	quit()
+	Updater.SetKeepPreviousBundles(false) // a new process
+	if checkUpdatedStart(target, "1.2.0") {
+		t.Fatal("rolled back on the first start")
+	}
+	if _, err := os.Stat(filepath.Join(previousDir(target), "Fixture.app")); err != nil {
+		t.Fatal("missing rollback bundle before confirmation", err)
+	}
+	confirmUpdate(target, "1.2.0")
+	deletingPrevious.Wait()
+	removeConfirmedLeftovers(target)
 	data, err := os.ReadFile(old)
 	if err != nil || string(data) != "old helper resource" {
 		t.Fatal("background helper bundle removed", string(data), err)

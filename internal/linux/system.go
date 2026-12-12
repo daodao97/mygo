@@ -111,11 +111,11 @@ type shell struct{}
 
 // launch opens uri in its default application, with the display's launch
 // context, which gives it startup notification or the activation token that
-// lets it take the focus: GNOME shows an app that has none behind, and
-// tells in a notification that it is ready.
+// lets it take the focus (GNOME shows an app that has none behind, and
+// tells in a notification that it is ready), and moves it into a scope of
+// its own (scope.go).
 func launch(uri string) error {
-	loadLaunch()
-	ctx := gdkDisplayGetAppLaunchContext(gdkDisplayGetDefault())
+	ctx := launchContext()
 	defer gObjectUnref(ctx)
 	var gerr ptr
 	if !gAppInfoLaunchDefaultForURI(cs(uri), ctx, &gerr) {
@@ -344,25 +344,17 @@ func (theme) UIFont() string {
 // portalColorScheme reads the desktop wide preference (1 = dark, 2 =
 // light, 0 = no preference) from the settings portal.
 func portalColorScheme() (uint32, bool) {
-	params := tuple(gVariantNewString(cs("org.freedesktop.appearance")), gVariantNewString(cs("color-scheme")))
-	res, err := portalCall(portalPath, "org.freedesktop.portal.Settings", "Read", params, "(v)")
-	if err != nil {
+	all, ok := portalSettings(appearanceSettings)
+	if !ok {
 		return 0, false
 	}
-	defer gVariantUnref(res)
-	v := gVariantGetChildValue(res, 0) // v
-	inner := gVariantGetVariant(v)     // v (the portal wraps twice)
-	gVariantUnref(v)
-	for strings.HasPrefix(goStr(gVariantGetTypeString(inner)), "v") {
-		next := gVariantGetVariant(inner)
-		gVariantUnref(inner)
-		inner = next
-	}
-	defer gVariantUnref(inner)
-	if goStr(gVariantGetTypeString(inner)) != "u" {
+	defer gVariantUnref(all)
+	v := portalSetting(all, appearanceSettings, "color-scheme", "u")
+	if v == 0 {
 		return 0, false
 	}
-	return gVariantGetUint32(inner), true
+	defer gVariantUnref(v)
+	return gVariantGetUint32(v), true
 }
 
 // doubleClick reads the double click as GTK's settings have it from the
@@ -499,21 +491,40 @@ func (t theme) IsDark() bool {
 		return true
 	}
 	settings := gtkSettingsGetDefault()
-	switch interfaceColorScheme(settings) {
-	case colorSchemeDark:
-		return true
-	case colorSchemeLight:
-		return false
-	}
 	var prefer int32
 	gObjectGetPtr(settings, cs("gtk-application-prefer-dark-theme"), unsafe.Pointer(&prefer), 0)
-	if prefer != 0 {
-		return true
-	}
-	if scheme, ok := portalColorScheme(); ok && scheme != 0 {
-		return scheme == 1
+	portal, ok := portalColorScheme()
+	if dark, done := systemDark(portal, ok, interfaceColorScheme(settings), prefer); done {
+		return dark
 	}
 	return strings.Contains(strings.ToLower(gtkThemeName(settings)), "dark")
+}
+
+// systemDark reports whether the desktop prefers dark where the
+// settings portal or GTK's settings say: the portal's explicit
+// preference (1 = dark, 2 = light) over GTK's, as KDE's launch order
+// leaves gtk-application-prefer-dark-theme preferring dark where the
+// portal reports prefer light (#3323); GTK's own where the portal says
+// none; done false where the theme's name decides instead.
+func systemDark(portal uint32, portalOK bool, gtkScheme, preferDark int32) (dark, done bool) {
+	if portalOK {
+		switch portal {
+		case 1:
+			return true, true
+		case 2:
+			return false, true
+		}
+	}
+	switch gtkScheme {
+	case colorSchemeDark:
+		return true, true
+	case colorSchemeLight:
+		return false, true
+	}
+	if preferDark != 0 {
+		return true, true
+	}
+	return false, false
 }
 
 var (
@@ -557,13 +568,13 @@ func followsSystem() bool { return themeSource == "" || themeSource == "system" 
 // followSystemScheme brings the desktop's color scheme to GTK: GTK reads
 // its own settings, not always the settings portal's, where GNOME and KDE
 // keep their dark style, and WebKitGTK takes pages' prefers-color-scheme
-// from GTK's (#1120). Where the portal prefers dark,
-// so does GTK; elsewhere GTK keeps the desktop's own settings, which may
-// prefer dark or name a dark theme, as without the portal. It reports
-// whether it changed GTK's setting, which then tells ThemeChanged.
+// from GTK's (#1120). Where the portal prefers dark or light, so does
+// GTK; elsewhere GTK keeps the desktop's own settings, which may prefer
+// dark or name a dark theme, as without the portal. It reports whether
+// it changed GTK's setting, which then tells ThemeChanged.
 func followSystemScheme(settings ptr) bool {
-	if scheme, ok := portalColorScheme(); ok && scheme == 1 {
-		return setPreferDark(settings, true)
+	if scheme, ok := portalColorScheme(); ok && (scheme == 1 || scheme == 2) {
+		return setPreferDark(settings, scheme == 1)
 	}
 	if !preferDarkSet {
 		return false

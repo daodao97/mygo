@@ -142,3 +142,16 @@ func TestTwoControllersCannotAnswerUnchangedPromptTwice(t *testing.T) {
 	}
 	s.close()
 }
+
+func TestInstallUpdateHiddenErrorDetail(t *testing.T) {
+	h := newHarness(t, Options{ErrorDetail: func(error) string { return "" }})
+	h.result = func(context.Context) (*release, error) {
+		return newRelease("2.0.0", func(context.Context, func(int64, int64)) error {
+			return errors.New("private detail")
+		}), nil
+	}
+	err := h.u.installUpdate(t.Context(), "2.0.0")
+	if err == nil || err.Error() != "updater: "+h.u.text().InstallError {
+		t.Fatalf("install failure with hidden detail: %v", err)
+	}
+}

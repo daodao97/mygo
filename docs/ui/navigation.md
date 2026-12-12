@@ -161,9 +161,11 @@ an independent history of its own.
 
 ## Pages keep their state
 
-A router keeps up to 10 pages on either side of the current entry mounted
-(hidden), so going back restores scroll positions, local signals, typed
-text and focus without rebuilding the page.
+A router keeps the 10 pages nearest the current entry mounted (hidden),
+counting both sides of the history, so going back restores scroll
+positions, local signals, typed text and focus without rebuilding the
+page. A hidden page's bindings keep running; its layout waits until it
+shows again.
 
 Navigating to the same path with a different query string keeps the same
 mounted page in a new history entry. Read query parameters reactively with
@@ -189,6 +191,35 @@ where less motion is not asked for) follow the finger; others go back as
 it lifts. The router whose page moves is the one the back key goes back
 in: a router inside a page before the router around it, and nothing
 while something open, as a sheet or a menu, takes the system's back.
+
+Your own gestures take the page back the same way, as a drag from the
+window's edge on a touchscreen laptop or with the mouse, or a swipe on
+Android with three-button navigation: `r.BeginBack()` shows the page
+before beneath the page shown, `Update(progress)` moves the page from 0 to
+1 of the way off it, `Finish()` goes back one entry, sliding on from
+there, and `Cancel()` slides it back. Where the pages do not slide
+(another `Transition`, less motion, a system stack), `Update` moves nothing
+and `Finish` goes back all the same; with no page before, it returns
+`nil`, whose methods do nothing:
+
+```go
+var back *ui.BackGesture
+var from float32
+edge.OnPointer(func(p ui.PointerEvent) {
+	switch p.Kind {
+	case ui.PointerPress:
+		back, from = router.BeginBack(), p.Window.X
+	case ui.PointerMove:
+		back.Update((p.Window.X - from) / width)
+	case ui.PointerRelease:
+		if p.Window.X-from > width/2 {
+			back.Finish()
+		} else {
+			back.Cancel()
+		}
+	}
+})
+```
 
 With `SystemStack` set, phones show the router's pages as the system's
 own stack of screens, under its navigation bar with each page's title and

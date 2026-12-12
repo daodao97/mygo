@@ -97,14 +97,22 @@ type window struct {
 	hiddenWithParent bool
 	hiddenRank       int
 	orderPending     bool
+	// fullScreenOnShow tells that the window goes full screen once it
+	// shows (WindowOptions.FullScreen, enterFullScreenLater).
+	fullScreenOnShow bool
 	// hidMiniaturized tells that Hide ordered the window out while it
 	// was miniaturized, which it then no longer shows as (IsVisible),
 	// until it shows or deminiaturizes again.
 	hidMiniaturized bool
+	// orderedOut tells that Hide ordered the window out, until it is
+	// ordered in again (orderWindowRelativeTo): its surface shows
+	// nothing from then on, though AppKit tells so (occlusionState) only
+	// some time after.
+	orderedOut bool
 	// hideAfterFullScreen tells that Hide waits for the window to leave
 	// full screen to order it out, which in full screen would leave its
 	// Space empty; enteringFullScreen that it is on its way in, when
-	// AppKit ignores toggleFullScreen:.
+	// AppKit ignores toggleFullScreen: (endEnteringFullScreen).
 	hideAfterFullScreen, enteringFullScreen bool
 	// onTop is what AlwaysOnTop asked for, which the window's level
 	// follows, or its parent's when higher (applyLevel). attached tells
@@ -197,6 +205,9 @@ type window struct {
 }
 
 func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler) (platform.Window, error) {
+	if !webViewBuilt && !o.Surface {
+		return nil, errBuiltWithoutWebView
+	}
 	w := &window{b: b, h: h, opts: o, trafficLights: o.TrafficLightPosition, downloads: map[id][2]string{}}
 	if p, ok := o.Parent.(*window); ok && p != nil {
 		w.parent = p
@@ -338,9 +349,12 @@ func (w *window) create() {
 	}
 
 	if o.FullScreen {
-		send(w.win, "toggleFullScreen:", 0)
+		w.fullScreenOnShow = true // toggleFullScreen: would show it
 	} else if o.Maximized {
-		send(w.win, "zoom:", 0)
+		// Not zoom: alone, which toggles: a window made at its standard
+		// frame, as one whose state was saved filling the work area is,
+		// is zoomed already, and zoom: would shrink it (#3346).
+		w.Maximize()
 	}
 }
 
@@ -482,7 +496,7 @@ func (w *window) fillWindow(content NSRect, radius int) {
 
 // createContent creates the web view or the surface, in w.view.
 func (w *window) createContent(content NSRect) {
-	if w.opts.Surface {
+	if w.opts.Surface || !webViewBuilt {
 		w.createSurface(content)
 	} else {
 		w.createWebView(content)
@@ -917,6 +931,7 @@ func (w *window) cleanup() {
 	delete(b.byDelegate, w.delegate)
 	delete(b.byWebView, w.web)
 	delete(b.byNSWindow, w.win)
+	w.endEnteringFullScreen()
 	if inputRegionClosed != nil {
 		inputRegionClosed(w)
 	}
@@ -1168,7 +1183,7 @@ func (w *window) showOverFlyout(key bool) {
 		send(w.b.app, "activateIgnoringOtherApps:", 1)
 		send(w.win, "makeKeyAndOrderFront:", 0)
 	} else {
-		send(w.win, "orderFrontRegardless")
+		w.orderFrontRegardless()
 	}
 	if !p.closed && p.win != 0 && sendBool(p.win, "isVisible") && send(w.win, "parentWindow") == 0 {
 		send(p.win, "addChildWindow:ordered:", uintptr(w.win), 1) // NSWindowAbove
@@ -1436,10 +1451,13 @@ func (w *window) Hide() {
 	}
 	if w.modalToFlyout() {
 		w.leaveFlyout()
-		send(w.win, "orderOut:", 0)
+		w.orderOutUnseen()
 		return
 	}
-	if w.IsFullScreen() {
+	// A window only due to go full screen (fullScreenOnShow) orders out
+	// as it is, and goes there when it shows again: toggleFullScreen:
+	// would show it, and take it into full screen instead of out.
+	if w.hasStyle(styleFullScreen) {
 		// Ordered out in full screen, the window would leave its Space
 		// empty and on screen: it leaves full screen first, and orders out
 		// once out (windowDidExitFullScreen:), as hiding the app does.
@@ -1458,8 +1476,22 @@ func (w *window) orderOutHidden() {
 	w.hidMiniaturized = w.IsMinimized()
 	// Attached, AppKit would show it again with its parent.
 	w.detach()
-	send(w.win, "orderOut:", 0)
+	w.orderOutUnseen()
 	w.hideChildren()
+}
+
+// orderOutUnseen orders the window out for Hide, and has its surface
+// tell at once that nothing of it shows. AppKit updates occlusionState
+// some time after, and the frames asked for until then, as by the click
+// or key that hid the window, would draw into a drawable as large as the
+// window, which nobody sees and which stays as the layer's contents while
+// the window is hidden, as a menu bar app's main window is (#3342).
+func (w *window) orderOutUnseen() {
+	w.orderedOut = true
+	send(w.win, "orderOut:", 0)
+	if s := w.surface; s != nil {
+		s.send(platform.SurfaceEvent{Kind: platform.SurfaceHidden})
+	}
 }
 
 // hideLeftFullScreen orders out a window that Hide asked to hide while it
@@ -1543,7 +1575,7 @@ func (w *window) IsFocused() bool {
 // without one, smaller before. A window in full screen has none.
 func (w *window) CornerRadius() float64 {
 	switch {
-	case w.host != nil || w.IsFullScreen():
+	case w.host != nil || w.hasStyle(styleFullScreen):
 		return 0
 	case w.radius > 0:
 		return float64(w.radius)
@@ -1579,12 +1611,58 @@ func (w *window) Restore() {
 }
 
 func (w *window) SetFullScreen(v bool) {
-	if v != w.IsFullScreen() {
-		send(w.win, "toggleFullScreen:", 0)
+	if v == w.IsFullScreen() {
+		return
 	}
+	if w.fullScreenOnShow {
+		w.fullScreenOnShow = false
+		return
+	}
+	send(w.win, "toggleFullScreen:", 0)
 }
 
-func (w *window) IsFullScreen() bool { return w.hasStyle(styleFullScreen) }
+// enterFullScreenLater takes a window created in full screen there on the
+// main loop's next turn, as it shows: toggleFullScreen: shows a hidden
+// window, and where the app's activation policy changes right after it,
+// as an app hides its Dock icon, AppKit leaves the window on a Space that
+// does not show (#2642).
+func (w *window) enterFullScreenLater() {
+	w.b.post(func() {
+		if w.fullScreenOnShow && w.onScreen() {
+			w.fullScreenOnShow = false
+			send(w.win, "toggleFullScreen:", 0)
+		}
+	})
+}
+
+// enteringFullScreen tells that a window is on its way into full screen.
+func (b *Backend) enteringFullScreen() bool {
+	for _, w := range b.byNSWindow {
+		if w.enteringFullScreen {
+			return true
+		}
+	}
+	return false
+}
+
+// endEnteringFullScreen tells that w is in full screen, failed to go there
+// or closed on the way, and has the app take the activation policy set
+// meanwhile, once AppKit is done.
+func (w *window) endEnteringFullScreen() {
+	if !w.enteringFullScreen {
+		return
+	}
+	w.enteringFullScreen = false
+	w.b.post(func() {
+		if p := w.b.policyLater; p != "" {
+			appController{w.b}.SetActivationPolicy(p)
+		}
+	})
+}
+
+// IsFullScreen also reports a window that goes full screen once it shows,
+// whose saved state keeps it there.
+func (w *window) IsFullScreen() bool { return w.fullScreenOnShow || w.hasStyle(styleFullScreen) }
 func (w *window) Center()            { send(w.win, "center") }
 
 func (w *window) SetBackgroundColor(c platform.Color) {
@@ -1856,12 +1934,13 @@ func (w *window) hiddenTitleBar() bool {
 }
 
 // TitleBar returns the room the traffic lights take, from the left edge to
-// the right edge of the zoom button and from the top edge to their bottom
+// the right edge of the zoom button (from the left edge of the close
+// button: ControlsLeft) and from the top edge to their bottom
 // edge, in the title bar, which is as tall as the window's own or, with
 // TrafficLightPosition, leaves as much room below them as above. They hide
 // in full screen, and with HideWindowButtons.
 func (w *window) TitleBar() platform.TitleBar {
-	if !w.hiddenTitleBar() || w.closed || w.IsFullScreen() || w.opts.HideWindowButtons {
+	if !w.hiddenTitleBar() || w.closed || w.hasStyle(styleFullScreen) || w.opts.HideWindowButtons {
 		return platform.TitleBar{}
 	}
 	closeBtn := send(w.win, "standardWindowButton:", 0)
@@ -1874,9 +1953,10 @@ func (w *window) TitleBar() platform.TitleBar {
 		// Where layoutTrafficLights puts them, which may not have run yet.
 		right := float64(p.X) + z.Origin.X - c.Origin.X + z.Size.Width
 		return platform.TitleBar{
-			Height: int(math.Round(c.Size.Height + 2*float64(p.Y))),
-			Left:   int(math.Ceil(right)),
-			Bottom: int(math.Ceil(float64(p.Y) + c.Size.Height)),
+			Height:       int(math.Round(c.Size.Height + 2*float64(p.Y))),
+			Left:         int(math.Ceil(right)),
+			Bottom:       int(math.Ceil(float64(p.Y) + c.Size.Height)),
+			ControlsLeft: int(math.Floor(float64(p.X))),
 		}
 	}
 	frame := msgRect(w.win, sel("frame"))
@@ -1886,9 +1966,10 @@ func (w *window) TitleBar() platform.TitleBar {
 	// bottom-left corner of its frame.
 	lights := msgConvertRectView(closeBtn, sel("convertRect:toView:"), NSRect{Size: c.Size}, 0)
 	return platform.TitleBar{
-		Height: int(math.Round(height)),
-		Left:   int(math.Ceil(z.Origin.X + z.Size.Width)),
-		Bottom: int(math.Ceil(frame.Size.Height - lights.Origin.Y)),
+		Height:       int(math.Round(height)),
+		Left:         int(math.Ceil(z.Origin.X + z.Size.Width)),
+		Bottom:       int(math.Ceil(frame.Size.Height - lights.Origin.Y)),
+		ControlsLeft: int(math.Floor(lights.Origin.X)),
 	}
 }
 
@@ -1936,7 +2017,7 @@ func (w *window) Close() {
 // changes, so this runs after each of them.
 func (w *window) layoutTrafficLights() {
 	p := w.trafficLights
-	if p == nil || w.closed || w.IsFullScreen() {
+	if p == nil || w.closed || w.hasStyle(styleFullScreen) {
 		return
 	}
 	closeBtn := send(w.win, "standardWindowButton:", 0)
@@ -2217,6 +2298,15 @@ func (w *window) SetAudioMuted(v bool) {
 func (w *window) IsAudioMuted() bool {
 	return w.canMute() && uintptr(send(w.web, "_mediaMutedState"))&wkMediaAudioMuted != 0
 }
+
+// SetMemoryTarget does nothing: WKWebView has no memory target for a
+// page, WebKit trims its memory as the system asks.
+func (w *window) SetMemoryTarget(platform.MemoryTarget) {}
+
+// Suspend can't: WKWebView has no API to suspend a page.
+func (w *window) Suspend(cb func(error)) { cb(platform.ErrUnsupported) }
+func (w *window) Resume()                {}
+func (w *window) IsSuspended() bool      { return false }
 
 // captureKeys are the properties of WKWebView that tell the page's
 // capture, by platform.CaptureKind: the camera's and the microphone's
@@ -2706,26 +2796,6 @@ func registerWindowClasses() {
 	})
 
 	registerClipViewClass()
-	classDef("MyGoWebView", "WKWebView", nil, append(append(webViewMethods(), contextMenuMethods()...), []objc.MethodDef{
-		method("mouseDown:", func(self id, cmd objc.SEL, ev id) {
-			if w := theBackend.byWebView[self]; w != nil {
-				if w.host != nil {
-					w.pressed(ev, 0)
-				}
-				// A web view's page drags the window it is in (StartDrag).
-				w.top().pressedLeft(ev)
-			}
-			sendSuper(self, "MyGoWebView", cmd, uintptr(ev))
-		}),
-		// Files dropped on the page: the page gets File objects, the app
-		// their paths.
-		method("performDragOperation:", func(self id, cmd objc.SEL, info id) bool {
-			if w := theBackend.byWebView[self]; w != nil {
-				w.dropped = draggedFiles(info)
-			}
-			return byte(sendSuper(self, "MyGoWebView", cmd, uintptr(info))) != 0
-		}),
-	}...))
 
 	b := func() *Backend { return theBackend }
 	classDef("MyGoWindowDelegate", "NSObject",
@@ -2810,6 +2880,11 @@ func registerWindowClasses() {
 					w.h.Moved()
 				}
 			}),
+			method("windowDidChangeScreen:", func(self id, _ objc.SEL, n id) {
+				if w := b().windowFor(self); w != nil && w.surface != nil {
+					w.surface.relink()
+				}
+			}),
 			method("windowDidChangeOcclusionState:", func(self id, _ objc.SEL, n id) {
 				w := b().windowFor(self)
 				if w != nil && inputRegionShown != nil {
@@ -2818,6 +2893,11 @@ func registerWindowClasses() {
 					inputRegionShown(w)
 				}
 				if w != nil && w.surface != nil {
+					if w.surface.visible() {
+						// Shown again: ordered in, uncovered, back from
+						// another space or from its display's sleep.
+						w.surface.relink()
+					}
 					if w.popover != 0 {
 						// Its popover's window, from the notification
 						// center (adoptPopoverWindow).
@@ -2865,14 +2945,14 @@ func registerWindowClasses() {
 			}),
 			method("windowDidFailToEnterFullScreen:", func(self id, _ objc.SEL, win id) {
 				if w := b().windowFor(self); w != nil {
-					w.enteringFullScreen = false
+					w.endEnteringFullScreen()
 					w.leftFullScreen()
 					w.hideLeftFullScreen()
 				}
 			}),
 			method("windowDidEnterFullScreen:", func(self id, _ objc.SEL, n id) {
 				if w := b().windowFor(self); w != nil {
-					w.enteringFullScreen = false
+					w.endEnteringFullScreen()
 					if w.hideAfterFullScreen {
 						// Hidden on its way in: it goes out again, once
 						// AppKit has ended the transition, which ignores
@@ -3192,4 +3272,29 @@ func (w *window) loadFailed(err id, fallback string) {
 		url = fallback
 	}
 	w.h.LoadFailed(url, code, desc)
+}
+
+// registerWebViewClass registers the web view's class, a subclass of
+// WKWebView, as WebKit is opened (openWebKit).
+func registerWebViewClass() {
+	classDef("MyGoWebView", "WKWebView", nil, append(append(webViewMethods(), contextMenuMethods()...), []objc.MethodDef{
+		method("mouseDown:", func(self id, cmd objc.SEL, ev id) {
+			if w := theBackend.byWebView[self]; w != nil {
+				if w.host != nil {
+					w.pressed(ev, 0)
+				}
+				// A web view's page drags the window it is in (StartDrag).
+				w.top().pressedLeft(ev)
+			}
+			sendSuper(self, "MyGoWebView", cmd, uintptr(ev))
+		}),
+		// Files dropped on the page: the page gets File objects, the app
+		// their paths.
+		method("performDragOperation:", func(self id, cmd objc.SEL, info id) bool {
+			if w := theBackend.byWebView[self]; w != nil {
+				w.dropped = draggedFiles(info)
+			}
+			return byte(sendSuper(self, "MyGoWebView", cmd, uintptr(info))) != 0
+		}),
+	}...))
 }

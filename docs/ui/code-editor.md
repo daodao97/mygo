@@ -100,6 +100,27 @@ if buf.MixedLineEndings() {
 }
 ```
 
+For tools that reorder complete lines, `Snapshot.LineEndingAt(i)` gives
+each line's terminator, with an empty string for a line without one.
+`EditWithLineEndings` takes the endings in each replacement's `Text`.
+Use the same LF-normalized byte offsets as for `Edit`. Here, two
+replacements swap the first two terminated lines and keep their breaks
+distinct, even next to an empty line.
+
+```go
+s := buf.Snapshot()
+if s.LineEndingAt(1) != "" {
+	buf.EditWithLineEndings(
+		editor.Edit{Start: 0, End: s.LineStart(1), Text: s.Line(1) + s.LineEndingAt(1)},
+		editor.Edit{Start: s.LineStart(1), End: s.LineStart(2), Text: s.Line(0) + s.LineEndingAt(0)},
+	)
+}
+```
+
+The explicit endings are saved and undoable, including edits that only
+change line endings. `Edit` and `Set` use the replaced breaks' endings
+in order, then the local line's ending, as pasting does.
+
 The buffer uses a persistent rope of chunks; a `Snapshot` is an immutable
 version safe to read from any goroutine without locks. Call `c.Post` (or
 `Window.Update`) when editing from another goroutine.
@@ -191,6 +212,10 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `ReadOnly`, `Placeholder`, `Label`, `NoAutoClose`, `NoFolding`,
   `NoActiveLine`, `NoScrollPastEnd`, `ScrollMargin` (3 when zero; negative
   removes margin).
+- `NoExtendCommentsAtEnd` leaves a line comment when Enter is pressed at
+  its end: the new line keeps the indentation, without the comment's
+  marker. Enter before the rest of a comment still keeps that rest
+  commented.
 - `FitContent` sizes the editor to the height of its lines for embedding
   inside a scroll view; find and go-to-line bars stick to the visible top.
 - `KeepScrollbars`, `NoScrollbars`, and `Scrollbar` (`editor.ScrollbarStyle`):

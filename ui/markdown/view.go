@@ -39,6 +39,12 @@ type Options struct {
 	Theme *Theme
 	// Extensions is the syntax read beyond CommonMark: Default when zero.
 	Extensions parser.Extensions
+	// PreserveLineBreaks shows a soft break within a paragraph as a line
+	// break rather than a space, as CommonMark reads it: the lines a
+	// chat's message was written in keep their own lines. The paragraphs
+	// of lists and quotes show them alike, and the text copied keeps
+	// them, the Markdown copied as hard breaks. The source is untouched.
+	PreserveLineBreaks bool
 
 	// OnLink, when set, handles a click on a link, given its destination.
 	// Without it, links to http, https and mailto addresses open in the
@@ -158,7 +164,9 @@ type Options struct {
 	// the view, as one across a chat's messages, rather than giving the
 	// view one of its own. Within another view, as a block its CodeBlock,
 	// Code, Math or HTML makes, it shares that view's, whose Copy as
-	// Markdown copies its text as the Markdown of its own source.
+	// Markdown copies its text as the Markdown of its own source. A
+	// container that is no view copies it as the view would with
+	// CopyData, and as Markdown with CopyMarkdown.
 	ShareSelection bool
 
 	images sync.Map // url → *imageEntry
@@ -378,6 +386,9 @@ func build(c *ui.Context, src func() string, streaming func() bool, o *Options) 
 					outer.nested = slices.Delete(outer.nested, i, i+1)
 				}
 			})
+		} else {
+			// A container's selection: CopyData copies it as the view does.
+			shareSelection(st)
 		}
 	} else {
 		// One selection across the view's blocks, copied as text, HTML
@@ -451,23 +462,31 @@ func (st *viewState) update(text string, streaming bool) {
 		// it arrives and at the frame after.
 		st.reveal.last = now
 	}
-	shown, revealing := st.reveal.step(now, text, streaming, st.o.Reveal)
+	// Whether text extends what showed, compared once here: step and
+	// the document need the same verdict, and over a stream each
+	// comparison scans the shown prefix.
+	edited := st.reveal.shown > len(text) || !strings.HasPrefix(text, st.reveal.src[:st.reveal.shown])
+	shown, revealing := st.reveal.step(now, text, streaming, st.o.Reveal, edited)
 	st.doc.SetStreaming(streaming || revealing)
-	if old, now := st.doc.Source(), text[:shown]; !strings.HasPrefix(now, old) {
+	old := st.doc.Source()
+	extended := !edited || strings.HasPrefix(text, old)
+	if !extended {
 		// An edit, not more of the text. One as a task checked keeps the
 		// rows of the blocks where they were, and the elements and the
 		// focus in them: they show what the blocks are now. A text with
 		// nothing in common at its start is another document, whose
 		// blocks' rows are new.
-		if now == "" || now[0] != old[0] {
+		if shown == 0 || text[0] != old[0] {
 			st.gen++
 		}
 		if st.o.Anchor != nil {
 			// The anchor, in the new document.
 			st.anchor = ui.Untrack(st.o.Anchor)
 		}
+		st.doc.Set(text[:shown])
+	} else {
+		st.doc.Append(text[len(old):shown])
 	}
-	st.doc.Set(text[:shown])
 	st.fade = st.reveal.fadeAt(now, st.c.Preferences().ReduceMotion, st.o.Reveal)
 	st.numberNotes()
 	st.pass++
@@ -539,7 +558,6 @@ type blockRow struct {
 	number *ui.Signal[int]
 	task   *ui.Signal[parser.Task]
 	label  *ui.Signal[string]
-	line   int
 	// A list's markers' width.
 	width *ui.Signal[float32]
 	// The text of HTML and math blocks.
@@ -764,7 +782,7 @@ func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) bool {
 		st.texts = append(st.texts, textRow{r, j})
 	}
 	fading := st.fade != nil && st.fade(max(b.End-1, b.Start)) < 1
-	if r.built && r.rev == b.Revision() && r.end == b.End && r.base == base && !r.para.fading && !fading && !b.Healed() && st.sameResolved(j, &r.para) {
+	if r.built && r.rev == b.Revision() && r.end == b.End && r.base == base && !r.para.fading && !fading && !b.Healed() && r.para.lines == st.o.PreserveLineBreaks && st.sameResolved(j, &r.para) {
 		return false
 	}
 	r.rev, r.end, r.base, r.built = b.Revision(), b.End, base, true
@@ -785,6 +803,7 @@ func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) bool {
 	if sb.resolvers != 0 {
 		sb.resolve = st.o.resolveInline
 	}
+	sb.lines = st.o.PreserveLineBreaks
 	sb.build(&r.para, base)
 	st.syncPieces(r)
 	if r.plain != nil {
@@ -1270,7 +1289,6 @@ func (st *viewState) syncList(r *blockRow, j int, base spanStyle) {
 		ib := d.Block(k)
 		item.number.Set(n)
 		item.task.Set(ib.Task)
-		item.line = lineAt(d.Source(), ib.Start)
 		if ib.Task != parser.NoTask {
 			item.label.Set(st.taskName(k))
 		}
@@ -1377,7 +1395,7 @@ func (st *viewState) checkBox(item *blockRow) {
 		if onTask := st.o.OnTask; onTask != nil {
 			// A control, which asks the app for the other state: the
 			// source decides what it shows.
-			cb.Focusable().OnClick(func() { onTask(item.line, item.task.Peek() != parser.Checked) })
+			cb.Focusable().OnClick(func() { onTask(lineAt(st.doc.Source(), item.key.start), item.task.Peek() != parser.Checked) })
 		} else {
 			cb.ReadOnly(true)
 		}

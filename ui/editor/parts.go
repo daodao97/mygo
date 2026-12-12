@@ -289,13 +289,17 @@ func (ed *editor) closeFind() {
 
 // syncParts sets the parts' signals to the editor's state.
 func (ed *editor) syncParts() {
+	if ed.beforeParts != nil {
+		// A diff's side: the sides share one find.
+		ed.beforeParts()
+	}
 	p := &ed.parts
 	if p.findOpen == nil {
 		return
 	}
 	f := &ed.find
 	reactive.Batch(func() {
-		p.findOpen.Set(f.open)
+		p.findOpen.Set(f.open && f.master == nil)
 		p.replacing.Set(f.replacing && !ed.o.readOnly)
 		p.query.Set(f.query)
 		p.replacement.Set(f.replace)
@@ -360,7 +364,7 @@ func (ed *editor) placeParts(w, h float32) {
 		vh = max(float32(ed.shownY[1]-ed.shownY[0]), 0)
 	}
 	p.barPad.Set(ed.trackWidth() + 8)
-	if ed.find.open {
+	if ed.find.open && ed.find.master == nil {
 		p.findBox.Place(0, top, w, vh)
 		if ed.find.focusQuery && p.queryIn != nil && p.queryIn.Valid() {
 			// With the query selected, ready to type over, as
@@ -503,10 +507,15 @@ func (f *FindBar) Replacing() *ui.Signal[bool] { return f.ed.parts.replacing }
 func (f *FindBar) CanReplace() bool            { return !f.ed.o.readOnly }
 
 // Matches returns how many matches there are, and the index of the one
-// selected, -1 without matches.
+// selected, -1 without matches. In a split diff it counts both sides',
+// the old side's first.
 func (f *FindBar) Matches() (count, current int) {
 	fd := &f.ed.find
 	fd.search(f.ed)
+	if fd.peer != nil {
+		fd.peer.search(fd.peerEd)
+		return fd.together()
+	}
 	if len(fd.matches) == 0 {
 		return 0, -1
 	}

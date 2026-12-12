@@ -182,6 +182,37 @@ that it never runs again: a compute that returns on a plain Go value
 before reading any signal ([data](data.md#effects-and-where-signals-are-written)).
 `tt.StoreWrites()` returns where a store's `Update` found a part that a
 view reads changed outside `Update` ([data](data.md#reads-and-writes-that-go-wrong)).
+`tt.DisposedMemos()` returns the memos used after the component that
+made them went, each once: a `Get` or `Peek` of one, with where it was
+read and where the memo was made, and a binding, effect or memo still
+depending on one once the teardown that disposed it ended. Such a memo
+keeps its last value for good ([views](views.md#state)). The reports are
+disabled in builds with `mygo_noinspector`.
+
+`tt.Remakes()` returns what the view's `Dynamic`s and `DynamicOn`s made,
+in order: a `ui.Remake` for each that ran, each frame, with where it was
+called (`At`), why (`Cause`: `RemakeMount` for its first run,
+`RemakeRead`, `RemakeKey`, or `RemakeSameKey` for a key that changed but
+prints the same, equal by identity alone; for a pointer key, a new
+pointer printing as the last three changes in a row, the copy a memo
+makes, as things that look alike may be told apart on purpose), and the
+nodes it made
+(with the rows a list under it mounts as the frame lays it out),
+retired, and left playing their `Exit`. A boundary made by another's run
+of the same frame says so (`Inside`), whose `Made` counts its nodes. A
+remake throws away what showed, with its sizes and state, so a settle
+that changed nothing should make none:
+
+```go
+n := len(tt.Remakes())
+ver.Set(ver.Peek() + 1) // a settle that changes nothing shown
+tt.Frame()
+for _, r := range tt.Remakes()[n:] {
+	if r.Remade() {
+		t.Errorf("%s made %d nodes anew (%s)", r.At, r.Made, r.Cause)
+	}
+}
+```
 
 ## Accessibility
 
@@ -276,6 +307,14 @@ as the system would, for the signals of `c.WindowActive()`,
 `tt.SetZoom(z)` zooms the content as `c.SetZoom` does; the tester's
 coordinates stay the window's: `Find`, `ClickAt`, `MoveTo`, `Scroll`,
 `Access` and `TextInputState` are in its DIPs, `z` times the view's.
+
+## Testing the app's wiring
+
+A tester runs a view, not what the app asks of the desktop around it: the
+dialogs, notifications, badge and windows of the code that wires the app
+up. Package `apptest` runs that code in the app's own tests, on a fake
+desktop, answering its dialogs and recording the rest ([Desktop
+APIs](../native.md#testing)).
 
 ## Testing the built app
 

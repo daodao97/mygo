@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/internal/linux"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -158,6 +159,37 @@ func TestNativeFieldPastesOnceLinux(t *testing.T) {
 		t.Skip("no X server to press keys with")
 	}
 	// A key typed after it comes after Edit › Paste's paste, had it run.
+	pressKeys("b")
+	eventually(t, "Ctrl+V and b", func() bool { return len(read()) > 1 })
+	if got := read(); got != "Xb" {
+		t.Errorf("after Ctrl+V and b the field has %q, want %q", got, "Xb")
+	}
+}
+
+// A key typed while a paste reads the clipboard, which runs the main loop
+// until another app answered, comes after the text pasted, as it was typed
+// after Ctrl+V.
+func TestNativeFieldTypesAfterPasteLinux(t *testing.T) {
+	preserveClipboard(t)
+	mygo.RunOnMain(func() { mygo.Clipboard.WriteText("X") })
+	value := ui.NewSignal("")
+	w := newWindow(t, mygo.WindowOptions{Width: 300, Height: 200, Content: ui.View(func() {
+		ui.TextInput(value).Focus()
+	})})
+	if !click(w, 50, 20) {
+		t.Skip("click automation unavailable")
+	}
+	read := func() (v string) {
+		mygo.RunOnMain(func() { v = value.Peek() })
+		return
+	}
+	// The read waits on until b was pressed, as a slow owner keeps it.
+	var stop func()
+	mygo.RunOnMain(func() { stop = linux.TestHoldClipboardRead() })
+	t.Cleanup(func() { mygo.RunOnMain(stop) })
+	if !pressKeys("Control_L", "v") {
+		t.Skip("no X server to press keys with")
+	}
 	pressKeys("b")
 	eventually(t, "Ctrl+V and b", func() bool { return len(read()) > 1 })
 	if got := read(); got != "Xb" {

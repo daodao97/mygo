@@ -22,9 +22,12 @@ import (
 )
 
 // TestMain lets the test binary play a development build of an app for
-// the launch tests, and mygo for makensis, which runs it to sign
-// uninstallers.
+// the launch tests, and mygo for the doctor and uninstaller signing tests.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "doctor" {
+		main()
+		os.Exit(0)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "sign-uninstaller" {
 		if err := runSignUninstaller(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "mygo:", err)
@@ -239,6 +242,7 @@ func TestDevLaunchInheritedOutput(t *testing.T) {
 }
 
 func TestWatcher(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// put writes a file in dir at once, as editors save files: the watcher
 	// must not see it, or the directories made for it, half written, which
@@ -391,6 +395,7 @@ func TestReadDir(t *testing.T) {
 func TestListBuildInputs(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	c := &Config{root: root, Main: "./cmd/mygo", Icon: "icon.png", Resources: []string{"notes"},
+		IOS:   IOS{DarkIcon: "art/dark.png", TintedIcon: "art/tinted.png"},
 		MacOS: MacOS{Entitlements: "app.plist", HelperEntitlements: map[string]string{"bin/tool": "tool.plist"}}}
 	in, err := listBuildInputs(c)
 	if err != nil {
@@ -405,6 +410,7 @@ func TestListBuildInputs(t *testing.T) {
 		}
 	}
 	for _, f := range []string{filepath.Join(root, "go.mod"), filepath.Join(root, "mygo.json"), filepath.Join(root, "icon.png"),
+		filepath.Join(root, "art", "dark.png"), filepath.Join(root, "art", "tinted.png"),
 		filepath.Join(root, "app.plist"), filepath.Join(root, "tool.plist")} {
 		if !slices.Contains(in.files, f) {
 			t.Errorf("files lacks %s: %q", f, in.files)

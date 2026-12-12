@@ -30,6 +30,14 @@ type Style struct {
 	// LineHeight is the height of a line as a multiple of Size; 0 takes
 	// the font's own line spacing.
 	LineHeight float32
+	// ExactLineHeight keeps every line LineHeight high, or as high as the
+	// style's font's ascent and descent when that is more, with its
+	// baseline where that font puts it: a run in a taller font, as a
+	// fallback's or a larger span's, doesn't grow the line, and its ink
+	// may reach past it. Inline objects and spans shifted off the
+	// baseline still grow it. Without it a run in a taller font grows the
+	// line.
+	ExactLineHeight bool
 	// LetterSpacing adds DIPs after every character; negative tightens.
 	LetterSpacing float32
 	// Features are OpenType features, comma separated: a tag turns one
@@ -229,6 +237,17 @@ type Span struct {
 	// with no padding there: runs of one box that differ in other ways
 	// (a color, a weight) make one box, padded only at its ends.
 	OpenStart, OpenEnd bool
+	// MarginLeft and MarginRight are room in DIPs outside the span's
+	// padding, at its left and right, as the horizontal margins of CSS's
+	// inline boxes, but only between the span and what is beside it on
+	// its line: none at the start or end of a line, as the spacing CJK
+	// typesetting puts between scripts (CSS's text-autospace, JLREQ).
+	// When MarginLogical, MarginLeft is at the start of the paragraph's
+	// lines and MarginRight at their end: swapped when it runs right to
+	// left. Spans that are one box (Span.OpenEnd, Span.OpenStart) have
+	// none between them.
+	MarginLeft, MarginRight float32
+	MarginLogical           bool
 }
 
 // style returns the style of the span's runes in a text of style base.
@@ -272,16 +291,15 @@ func EncodeSpans(spans []Span) string {
 		b = binary.AppendUvarint(b, uint64(max(sp.End, 0)))
 		str(sp.Family)
 		b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.Size))
-		// The weight, and whether the span is upright, in its lowest bit:
-		// the flags that follow are full.
+		// The weight, and whether the span is upright, in its lowest bit.
 		up := uint64(0)
 		if sp.Upright {
 			up = 1
 		}
 		b = binary.AppendUvarint(b, uint64(max(sp.Weight, 0))<<1|up)
-		// Italics, a letter spacing set, and whether a baseline shift and
-		// a padding follow: other spans' keys stay short.
-		var flags byte
+		// Italics, a letter spacing set, and whether a baseline shift, a
+		// padding and margins follow: other spans' keys stay short.
+		var flags uint
 		if sp.Italic {
 			flags |= 1
 		}
@@ -306,7 +324,13 @@ func EncodeSpans(spans []Span) string {
 		if sp.OpenEnd {
 			flags |= 128
 		}
-		b = append(b, flags)
+		if sp.MarginLeft != 0 || sp.MarginRight != 0 {
+			flags |= 256
+		}
+		if sp.MarginLogical {
+			flags |= 512
+		}
+		b = binary.AppendUvarint(b, uint64(flags))
 		if sp.BaselineShift != 0 {
 			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.BaselineShift))
 		}
@@ -315,6 +339,10 @@ func EncodeSpans(spans []Span) string {
 		}
 		if sp.PaddingStart != 0 {
 			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.PaddingStart))
+		}
+		if flags&256 != 0 {
+			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.MarginLeft))
+			b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.MarginRight))
 		}
 		b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.LetterSpacing))
 		str(sp.Features)
@@ -368,14 +396,11 @@ func DecodeSpans(s string) []Span {
 		sp.Size = f32()
 		w := uvarint()
 		sp.Weight, sp.Upright = w>>1, w&1 != 0
-		var flags byte
-		if len(b) > 0 {
-			flags = b[0]
-			b = b[1:]
-		}
+		flags := uvarint()
 		sp.Italic = flags&1 != 0
 		sp.SpacingSet = flags&4 != 0
 		sp.Slice, sp.OpenStart, sp.OpenEnd = flags&32 != 0, flags&64 != 0, flags&128 != 0
+		sp.MarginLogical = flags&512 != 0
 		if flags&2 != 0 {
 			sp.BaselineShift = f32()
 		}
@@ -384,6 +409,10 @@ func DecodeSpans(s string) []Span {
 		}
 		if flags&16 != 0 {
 			sp.PaddingStart = f32()
+		}
+		if flags&256 != 0 {
+			sp.MarginLeft = f32()
+			sp.MarginRight = f32()
 		}
 		sp.LetterSpacing = f32()
 		sp.Features = str()
@@ -486,6 +515,9 @@ type lineCaret struct {
 	carets   []float32
 	stops    []caretStop
 	upstream []float32
+	// up and down hold whether the line's glyph clusters never fall
+	// and never rise in visual order, for AppendSelection's seek.
+	up, down bool
 }
 
 // Glyph is a positioned glyph.
@@ -588,6 +620,9 @@ type System struct {
 	outGlyphs map[glyphKey]struct{}
 	outRuns   map[runKey]struct{}
 	outMasks  map[uint64]struct{}
+	// glyphsOut tells that the coverage atlas left out glyphs, rather than
+	// masks only (GlyphsLeftOut).
+	glyphsOut bool
 	// subpixel tells that the system's settings ask for subpixel
 	// antialiasing (TextParams).
 	subpixel bool
@@ -1299,6 +1334,9 @@ func (s *System) MeasureHeight(l *Layout, p Params) (float32, bool) {
 		descent = max(descent, runFont.Descent)
 	}
 	lh := max(m.lineHeight, ascent+descent)
+	if p.Style.ExactLineHeight && p.Style.LineHeight > 0 {
+		lh = max(m.lineHeight, m.ascent+m.descent)
+	}
 	var y float32
 	for range lines {
 		y += lh
@@ -2118,13 +2156,16 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 		}
 	}
 	size := p.Style.FontSize()
+	exact := p.Style.ExactLineHeight && p.Style.LineHeight > 0
 	x0 := float32(math.MaxFloat32)
 	starts := *buf
 	for _, run := range sl.runs {
 		runSize := size
 		if f := run.font; f != nil {
-			line.Ascent = max(line.Ascent, f.Ascent)
-			line.Descent = max(line.Descent, f.Descent)
+			if !exact {
+				line.Ascent = max(line.Ascent, f.Ascent)
+				line.Descent = max(line.Descent, f.Descent)
+			}
 			if f.Size > 0 {
 				runSize = f.Size // a span of another size
 			}
@@ -2172,6 +2213,9 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 						g.Object, g.Advance, g.ID = true, sp.ObjectWidth, 0
 						line.Ascent = max(line.Ascent, sp.ObjectHeight+shift)
 						line.Descent = max(line.Descent, sp.ObjectDescent-shift)
+					case shift != 0 && exact:
+						line.Ascent = max(line.Ascent, m.ascent+shift)
+						line.Descent = max(line.Descent, m.descent-shift)
 					case shift != 0 && g.Font != nil:
 						line.Ascent = max(line.Ascent, g.Font.Ascent+shift)
 						line.Descent = max(line.Descent, g.Font.Descent-shift)
@@ -2193,7 +2237,13 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 		x0 = 0
 	}
 	line.Width = max(line.Width, 0)
-	line.Height = max(m.lineHeight, line.Ascent+line.Descent)
+	if exact {
+		// Only what an object or a shift adds to the style's own font
+		// grows an exact line.
+		line.Height = max(m.lineHeight, m.ascent+m.descent) + max(line.Ascent+line.Descent-m.ascent-m.descent, 0)
+	} else {
+		line.Height = max(m.lineHeight, line.Ascent+line.Descent)
+	}
 	line.Y = *y
 	line.Baseline = *y + (line.Height-line.Ascent-line.Descent)/2 + line.Ascent
 	for i := range line.Glyphs {

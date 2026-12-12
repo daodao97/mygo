@@ -76,6 +76,12 @@ func initClipboardCallbacks() { initContentCallbacks() }
 
 type clipboard struct{}
 
+func bindClipboardSetContent() {
+	if gdkClipboardSetContent == nil {
+		mustBind(libGTK, &gdkClipboardSetContent, "gdk_clipboard_set_content")
+	}
+}
+
 // clip returns the display's clipboard, which tells of its changes.
 func clip() ptr {
 	cb := gdkDisplayGetClipboard(gdkDisplayGetDefault())
@@ -83,7 +89,7 @@ func clip() ptr {
 		clipboardConnected = true
 		loadContent()
 		t := libGTK
-		mustBind(t, &gdkClipboardSetContent, "gdk_clipboard_set_content")
+		bindClipboardSetContent()
 		mustBind(t, &gdkClipboardGetFormats, "gdk_clipboard_get_formats")
 		mustBind(t, &gdkClipboardIsLocal, "gdk_clipboard_is_local")
 		mustBind(t, &gdkClipboardStoreAsync, "gdk_clipboard_store_async")

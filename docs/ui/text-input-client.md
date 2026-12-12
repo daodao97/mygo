@@ -67,6 +67,13 @@ recognized by the engine:
   commands (`"copy"`, `"cut"`, `"paste"`, `"selectAll"`, `"delete"`,
   etc.) while focused; returns whether the command is enabled, and runs
   it when `run` is true.
+- `PrimarySelectionText() string`: the text Linux's PRIMARY selection
+  offers, which a middle click pastes in other apps. Without it, the
+  focused client's `Selection()` range is offered; implement it to offer
+  every selection of a multi-caret editor, or to return `""` for text
+  that must not leave the app, as a password. The engine reads it after
+  an event or a change of `Selection()`, not every frame, and offers
+  nothing while text is marked (an input method composing).
 
 Keyboard navigation, pointer selection, clipboard policy and rendering
 belong to your element's `OnKey`, `OnPointer`, `OnScroll` and `Draw`
@@ -92,7 +99,9 @@ type TextClient interface {
 `ui.TextInputState` carries `Caret` (in window coordinates), `Text` (the
 surrounding paragraph), `Start` and `End` (in runes), and `Multiline`.
 A `TextClient` can also implement `PointerCursor(x, y float32) s.Cursor`,
-`Command(name string, run bool) bool`, and `KeyReleased(ui.KeyEvent) bool`.
+`Command(name string, run bool) bool`, `KeyReleased(ui.KeyEvent) bool`,
+and `PrimarySelectionText() string`, the selection offered as Linux's
+PRIMARY (a terminal's, whose `TextInputState` has none).
 
 ## Retained text layout
 

@@ -89,7 +89,8 @@ type Options struct {
 	// old layout before zsh redraws it, including right and multiline prompts.
 	// User startup files are sourced normally and are never modified. Other
 	// local shells are unchanged. With Conn, the source must supply OSC 133
-	// prompt markers and redraw its prompt on resize.
+	// markers and redraw its prompt on resize. A command start followed by
+	// a fresh prompt on the main screen also clears any modes the job left on.
 	ShellIntegration bool
 	// Conn connects the terminal to something other than a program, such
 	// as a remote shell: what the terminal reads from it shows, and what
@@ -153,6 +154,9 @@ type Options struct {
 	// InputContext exposes locally typed, unsubmitted text to native caret
 	// navigation. It never buffers input or changes the terminal rendering.
 	InputContext bool
+	// CursorPainter, when set, paints the cursor in place of the view's
+	// own, as an animated one does (SetCursorPainter changes it).
+	CursorPainter CursorPainter
 	// Scrollback is about how many bytes of output the terminal keeps above
 	// the screen: 10 MB when zero, none when negative.
 	Scrollback int
@@ -186,9 +190,9 @@ type Options struct {
 	AdaptiveColors bool
 	// CopyOnSelect copies what the pointer selects as the selection
 	// ends, and what Select All selects: CopyOnSelectClipboard to the
-	// clipboard, as Ghostty's copy-on-select = clipboard. Ghostty's
-	// primary, the selection clipboard of Linux, is not there: ui has
-	// none. SetCopyOnSelect changes it.
+	// clipboard, as Ghostty's copy-on-select = clipboard. On Linux the
+	// selection is always offered as PRIMARY too, as Ghostty's default
+	// copy-on-select = true. SetCopyOnSelect changes it.
 	CopyOnSelect CopyOnSelect
 	// Keybinds bind keys to actions over DefaultKeybinds, as Ghostty's
 	// keybind option: a binding replaces the defaults of its key and
@@ -201,6 +205,10 @@ type Options struct {
 	// right-click-action: show the context menu when zero. A program that
 	// takes the mouse gets the click instead, unless Shift is held.
 	RightClick RightClickAction
+	// MiddleClickPaste pastes the clipboard on a middle-button press
+	// through the same path as the paste keys and clears the selection.
+	// A program that takes the mouse gets the click unless Shift is held.
+	MiddleClickPaste bool
 	// NoClipboardWrite keeps programs from writing to the clipboard (OSC
 	// 52, OSC 5522), as Ghostty's clipboard-write = deny. Writes go
 	// through unless it is set; reads are governed by ClipboardRead.
@@ -255,6 +263,13 @@ type Options struct {
 	// without terminal contents. It runs on the reader or UI thread after
 	// releasing emulator locks; calls back into the terminal are safe.
 	OnRenderEvent func(RenderEvent)
+	// OnDirChange reports the first working directory set by OSC 7 and
+	// subsequent changes, with the same decoded path as Terminal.Dir. A
+	// reset (RIS) or an empty OSC 7 clears Dir without a call, and the
+	// directory reported again after it is no change. It runs after
+	// parsing, on the terminal's reader goroutine or within Feed. Calls to
+	// the terminal are safe in it.
+	OnDirChange func(dir string)
 	// OnPasteStatus tells how a paste goes that a program reads itself
 	// (mode 5522, see PasteData), on a goroutine of the terminal: offered,
 	// then sending as the program reads, then sent; or not taken when the
@@ -570,21 +585,29 @@ type Terminal struct {
 	// shell.
 	quoting quoting
 
+	// painterGen counts the changes of Options.CursorPainter (t.mu).
+	painterGen int
+
 	// mu guards the emulator, which the reader changes and frames read.
-	mu   sync.Mutex
-	term *vt.Terminal
-	// prompt is read under mu; shellDir is immutable after New and removed
+	mu      sync.Mutex
+	term    *vt.Terminal
+	size    gridSize
+	asked   gridSize // what the view last asked Conn for, with ResizeByConn
+	events  events
+	closed  bool
+	clipOut []string // what programs copied, for the view to write
+	lastDir string   // the directory OnDirChange last reported
+
+	// input follows ConPTY's win32-input-mode (DEC private mode 9001),
+	// which keys are sent in while it is on (encodeWin32Key).
+	input win32InputMode
+	// prompt is guarded by mu too; shellDir is immutable after New and removed
 	// once the program exits, including a terminal closed before it starts.
 	prompt   promptTracker
 	shellDir string
 
-	size              gridSize
-	events            events
-	closed            bool
-	clipOut           []string // what programs copied, for the view to write
 	selectionAnchor   ui.Rect
 	selectionDragging bool
-	asked             gridSize // what the view last asked Conn for, with ResizeByConn
 	// Clipboard reads a Mirror forwards instead of answering locally.
 	clipForward []bool
 	// mirrors are the terminal's Mirrors, each of which passes on what
@@ -639,6 +662,9 @@ type Terminal struct {
 
 	// find is the search, while one goes (Search).
 	find search
+
+	// hovered is the link shown by the view, guarded by mu.
+	hovered hoveredLink
 
 	// curTheme is the view's theme, for the program's questions; t.mu
 	// guards it. v is the view's state, on the main thread.
@@ -947,12 +973,40 @@ func (t *Terminal) write(p []byte) {
 	t.mu.Lock()
 	var ev events
 	var title string
+	var dir string
+	onDirChange := t.opts.OnDirChange
 	if t.term != nil {
-		if t.opts.ShellIntegration {
-			t.prompt.feed(p)
-		}
 		t.resetLeftModes()
+		if runtime.GOOS == "windows" {
+			t.input.track(p)
+		}
+		if t.opts.ShellIntegration {
+			var resume func(int) bool
+			written := 0
+			if t.opts.Conn != nil {
+				resume = func(end int) bool {
+					// Apply the reset at the mark in the stream. The output
+					// after it can set modes of its own in the same read.
+					t.term.Write(p[written:end])
+					written = end
+					if t.term.AltScreen() {
+						return false
+					}
+					t.term.Write([]byte(leftModes))
+					return true
+				}
+			}
+			t.prompt.feed(p, resume)
+			p = p[written:]
+		}
 		t.term.Write(p)
+		if onDirChange != nil {
+			// Compared with the last one reported, not the one before this
+			// chunk, so that a directory cleared and set again is no change.
+			if d := fileURLPath(t.term.Pwd()); d != "" && d != t.lastDir {
+				t.lastDir, dir = d, d
+			}
+		}
 		ev, t.events = t.events, events{}
 		if ev.title {
 			title = t.term.Title()
@@ -960,6 +1014,9 @@ func (t *Terminal) write(p []byte) {
 	}
 	t.mu.Unlock()
 	t.fire(ev, title)
+	if dir != "" {
+		onDirChange(dir)
+	}
 	t.redraw()
 }
 

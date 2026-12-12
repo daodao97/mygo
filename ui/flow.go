@@ -160,11 +160,18 @@ func Dynamic(fn func()) {
 func DynamicOn[K comparable](key func() K, fn func(K)) {
 	d := newDynamic(false)
 	m := reactive.NewMemoFunc(key, sameDynamicKey[K]())
+	var last K
 	d.effect = reactive.NewEffect(func() {
 		if d.stopped() {
 			return
 		}
 		k := m.Get()
+		if inspectorBuilt && d.rk != nil {
+			if d.shown != nil {
+				d.rk.log.keyed(d, last, k)
+			}
+			last = k
+		}
 		d.run(func() { fn(k) })
 	})
 }
@@ -172,11 +179,15 @@ func DynamicOn[K comparable](key func() K, fn func(K)) {
 // dynamic is what Dynamic and DynamicOn make into: their group, and the
 // owner of what shows.
 type dynamic struct {
-	c       *Context
-	id      nodeID
-	group   Element
-	shown   *reactive.Owner
-	effect  *reactive.Effect
+	c      *Context
+	id     nodeID
+	group  Element
+	shown  *reactive.Owner
+	effect *reactive.Effect
+	// rk is its record where the engine counts remakes (remakes.go), in
+	// Testers and windows with developer tools: nil elsewhere, and
+	// always in builds without the inspector (mygo_noinspector).
+	rk      *remakeDyn
 	tracked bool
 }
 
@@ -186,6 +197,11 @@ func newDynamic(tracked bool) *dynamic {
 	c := here()
 	g := c.group()
 	d := &dynamic{c: c, id: g.id, group: g, tracked: tracked}
+	if inspectorBuilt {
+		if l := c.e.remakeLog(); l != nil {
+			d.rk = l.track(d)
+		}
+	}
 	reactive.OnCleanup(func() {
 		if d.shown != nil {
 			d.shown.Dispose()
@@ -222,14 +238,22 @@ func (d *dynamic) enter(o *reactive.Owner, fn func()) {
 func (d *dynamic) run(fn func()) {
 	c, id := d.c, d.id
 	e := c.e
+	mount := d.shown == nil
+	if inspectorBuilt && d.rk != nil {
+		d.rk.log.starting(d)
+	}
 	// The focus in what showed stays in the element in the same place of
 	// what fn makes, as a view made anew keeps it (mount): a control whose
 	// change remakes what holds it, as a disclosure expanding a pane, keeps
 	// the keyboard.
 	var focus focusPath
+	var from any // the focused element's widget, as a text input's editor
 	refocus, visible := false, e.focusVisible
 	if d.shown != nil && e.focused != 0 && e.focused != id && e.within(e.focused, id) {
 		focus, refocus = e.pathOf(e.focused)
+		if x := e.ext[e.focused]; x != nil {
+			from = x.widget
+		}
 	}
 	// Made in an owner of its own, kept only once fn ran through: the
 	// first run in place, the next aside, in a group of their own,
@@ -282,6 +306,9 @@ func (d *dynamic) run(fn func()) {
 		for k := e.n(id).first; k != 0; {
 			next := e.n(k).next
 			if k != g && e.n(k).flags&flagExiting == 0 {
+				if inspectorBuilt && d.rk != nil {
+					d.rk.log.leaving(d, k)
+				}
 				e.depart(k)
 			}
 			k = next
@@ -294,6 +321,9 @@ func (d *dynamic) run(fn func()) {
 		}
 		e.remove(g)
 	})
+	if inspectorBuilt && d.rk != nil {
+		d.rk.log.ran(d, mount)
+	}
 	if refocus && (e.focused == 0 || e.n(e.focused).flags&flagExiting != 0) {
 		// Once the frame laid out what fn made, as a list mounts its rows
 		// then, the element in the focus's place takes the keyboard.
@@ -303,10 +333,23 @@ func (d *dynamic) run(fn func()) {
 			}
 			if n := e.at(focus); n != 0 && e.n(n).flags&(flagFocusable|flagTextInput) != 0 {
 				e.setFocus(n, visible)
+				// A text input editing the same text goes on where the
+				// one before left it: its caret, its selection and its
+				// history of edits.
+				if x := e.ext[n]; x != nil && from != nil {
+					if c, ok := x.widget.(editCarrier); ok {
+						c.carry(from)
+					}
+				}
 			}
 		})
 	}
 }
+
+// editCarrier is the editor of a text input, which takes the caret, the
+// selection and the history of edits of the one a Dynamic remade it in
+// place of.
+type editCarrier interface{ carry(from any) }
 
 // kept returns the element that keeps what is made in id: the Dynamic's
 // own group for the group it builds a later run in aside, which goes once
@@ -461,6 +504,12 @@ func makeRow[T any](e *engine, r *forRow[T], fn func()) {
 	ok = true
 }
 
+// rowsPlaced hears a For settle its rows, which came, went or moved, with
+// its group: what numbers elements by their places follows them, as a row
+// of tabs does (choiceBase), the first of which sets it, so that apps
+// without one link none of it.
+var rowsPlaced func(e *engine, id nodeID)
+
 // For makes a row of elements for each item, with row, keyed by key: when
 // the items change, the rows of the keys that stay are kept, moved where
 // their items went, those of keys that went go, and rows are made for the
@@ -476,7 +525,7 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 	group := c.group()
 	id := group.id
 	e := c.e
-	rows := map[K]*forRow[T]{}
+	var rows map[K]*forRow[T]
 	// leaving are the rows whose keys went, on their way out: one comes
 	// back, from where it is, if its key does.
 	var leaving map[K]*forRow[T]
@@ -505,17 +554,22 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 		r.group = e.alloc(kindGroup)
 		r.gen = e.n(r.group).gen
 		e.insert(id, r.group, 0)
-		e.x(r.group).key = k
+		e.setNodeKey(r.group, k)
 		makeRow(e, r, func() { c.in(r.group, 0, func() { row(item) }) })
 		return r
 	}
 	// depart makes r go, after its Exit if it has one, reporting whether
 	// it is on its way out.
 	depart := func(r *forRow[T]) bool {
-		e.x(r.group).owner = r.owner
-		return e.depart(r.group)
+		if e.motion != nil && (e.hasExit || e.matches != nil) {
+			e.x(r.group).owner = r.owner
+			return e.motion.leave(e, r.group)
+		}
+		e.remove(r.group)
+		r.owner.Dispose()
+		return false
 	}
-	seen := map[K]bool{}
+	var seen map[K]bool
 	update := func(list []T) {
 		if len(list) == 0 && len(rows) > 0 && !e.hasExit && e.matches == nil && len(leaving) == 0 && len(odd) == 0 && len(oddLeaving) == 0 {
 			// Fast bulk clear: detach all row groups from id once and
@@ -534,8 +588,8 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 				k = next
 			}
 			for _, r := range rows {
-				e.x(r.group).owner = r.owner
 				e.retire(r.group)
+				r.owner.Dispose()
 			}
 			if e.inline != nil {
 				e.inline.moved(id)
@@ -544,7 +598,18 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 			e.mark(id, dirtyLayout|dirtyPaint|dirtyAccess)
 			return
 		}
-		clear(seen)
+		if len(list) > 0 {
+			if rows == nil {
+				rows = make(map[K]*forRow[T], len(list))
+			}
+			if seen == nil {
+				seen = make(map[K]bool, len(list))
+			} else {
+				clear(seen)
+			}
+		} else {
+			clear(seen)
+		}
 		// Made or kept, in order.
 		order := make([]*forRow[T], 0, len(list))
 		var kept []*forRow[T]
@@ -580,6 +645,9 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 					// Back, from where it is.
 					e.ext[r.group].owner = nil
 					e.motion.revive(e, r.group)
+					if reactive.DisposedMemoDiagnostics && (reactive.DisposedDepended != nil || reactive.DisposedRead != nil) {
+						reactive.SetOwnerExiting(r.owner, false)
+					}
 					rows[k] = r
 				} else {
 					r = nil
@@ -634,6 +702,9 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 				e.insert(id, g, before)
 			}
 			before = g
+		}
+		if rowsPlaced != nil {
+			rowsPlaced(e, id)
 		}
 	}
 	// Once the group went, the rows' bindings go with what updates them.

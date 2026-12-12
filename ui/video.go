@@ -141,6 +141,10 @@ type VideoPlayer struct {
 	// (graphAlone).
 	ask    chan struct{}
 	resume videoResume
+
+	pip *videoPiP
+	// views are the elements showing it.
+	views []Element
 }
 
 // videoStatus is what a player reports.
@@ -312,7 +316,13 @@ func Video(p *VideoPlayer) *ImageElement {
 	}
 	e := c.e
 	p.attach(e)
-	reactive.OnCleanup(func() { p.detach(e) })
+	p.views = append(p.views, img.Element)
+	reactive.OnCleanup(func() {
+		p.detach(e)
+		if i := slices.Index(p.views, img.Element); i >= 0 {
+			p.views = slices.Delete(p.views, i, i+1)
+		}
+	})
 	hidden := c.WindowHidden()
 	first := true
 	Effect(func() {
@@ -366,6 +376,11 @@ func videosOf(e *engine) *[]*VideoPlayer {
 	if vs == nil {
 		vs = new([]*VideoPlayer)
 		e.videos = vs
+		e.afterFrame(func() {
+			for _, v := range *vs {
+				v.placePiP(e)
+			}
+		})
 	}
 	return vs
 }
@@ -409,6 +424,7 @@ func (p *VideoPlayer) drive(now bool) {
 		} else {
 			p.at = to.clock()
 			p.setWake(func() { to.host.post(p.tick) })
+			p.syncPiP()
 		}
 	}
 	if p.eng != nil {
@@ -432,7 +448,7 @@ func (p *VideoPlayer) holdEngine() {
 	if p.e != nil {
 		p.seen = true
 	}
-	p.hold(!p.seen || p.muted && (p.e == nil || p.e.reduceMotion || p.e.out()))
+	p.hold(!p.seen || p.muted && !p.pipActive() && (p.e == nil || p.e.reduceMotion || p.e.out()))
 }
 
 // schedule moves the video on in d.
@@ -469,6 +485,12 @@ func (p *VideoPlayer) tick() {
 // tickEngine shows the picture the system's engine has due.
 func (p *VideoPlayer) tickEngine() {
 	v := p.eng
+	if f, ok := v.(media.Follower); ok {
+		// The system played or paused it.
+		if playing, changed := f.Followed(); changed {
+			p.paused = !playing
+		}
+	}
 	state, err := v.State()
 	if state == media.Ended && p.loop {
 		state = media.Ready
@@ -818,6 +840,7 @@ func (p *VideoPlayer) Close() {
 	p.cancelTick()
 	p.setWake(nil)
 	if p.eng != nil {
+		p.releasePiP()
 		p.eng.SetWake(nil)
 		p.eng.Close()
 		p.state = media.Ended

@@ -399,16 +399,23 @@ func (ed *textEdit) key(k KeyEvent) bool {
 	if ed.keys != nil && ed.keys(k) {
 		return true
 	}
-	if ed.onTextKey != nil && ed.composing == "" && !typesText(k) {
-		ed.keySeq++
-		ed.keying = true
-		took := ed.onTextKey(TextKey{Key: k.Key, Mods: k.Mods, ed: ed, seq: ed.keySeq})
-		ed.keying = false
-		if took {
-			return true
-		}
+	if ed.appKey(k) {
+		return true
 	}
 	return ed.editKey(k)
+}
+
+// appKey offers the key to the app's OnTextKey, reporting whether it took
+// it.
+func (ed *textEdit) appKey(k KeyEvent) bool {
+	if ed.onTextKey == nil || ed.composing != "" || typesText(k) {
+		return false
+	}
+	ed.keySeq++
+	ed.keying = true
+	took := ed.onTextKey(TextKey{Key: k.Key, Mods: k.Mods, ed: ed, seq: ed.keySeq})
+	ed.keying = false
+	return took
 }
 
 // emacsKeys are the Control keys of macOS text fields that act as other
@@ -767,6 +774,9 @@ func (ed *textEdit) pointer(ev PointerEvent) {
 // replaceText puts s in place of the runes from start to end as the
 // app's edit, a step of undo of its own (ReplaceText).
 func (ed *textEdit) replaceText(start, end int, s string) {
+	if !ed.alive() {
+		return
+	}
 	n := ed.n()
 	start, end = max(0, min(start, n)), max(0, min(end, n))
 	start, end = min(start, end), max(start, end)
@@ -788,7 +798,29 @@ func (ed *textEdit) replaceText(start, end int, s string) {
 	ed.maxLen, ed.readOnly = maxLen, ro
 }
 
+// carry takes the caret, the selection and the history of edits of the
+// editor from, which a Dynamic remade ed in place of, when both edit the
+// same value or buffer and have the same text: the user goes on typing
+// where they were, and undo takes back what they typed before.
+func (ed *textEdit) carry(from any) {
+	old, ok := from.(*textEdit)
+	if !ok || old == ed || !ed.alive() || old.multi != ed.multi || old.value != ed.value || old.buf != ed.buf ||
+		old.composing != "" || ed.buf == nil && old.text != ed.text || ed.buf != nil && old.bver != ed.bver {
+		return
+	}
+	n := ed.n()
+	ed.caret, ed.anchor = min(old.caret, n), min(old.anchor, n)
+	ed.vis = old.vis
+	ed.goal, ed.goalX = false, 0
+	ed.moved()
+	ed.hist = old.hist
+	old.hist = textHistory{}
+}
+
 func (ed *textEdit) setSelection(start, end int) {
+	if !ed.alive() {
+		return
+	}
 	ed.commitComposition()
 	ed.tx = false
 	n := ed.n()

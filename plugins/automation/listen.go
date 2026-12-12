@@ -44,3 +44,16 @@ func listenWith(path string, bind func(string) (net.Listener, error)) (net.Liste
 	}
 	return bind(path)
 }
+
+// unlinking is a listener that removes its socket's file when closed: one
+// made elsewhere and moved to path (listenPrivate).
+type unlinking struct {
+	*net.UnixListener
+	path string
+}
+
+func (l *unlinking) Close() error {
+	err := l.UnixListener.Close()
+	os.Remove(l.path)
+	return err
+}
