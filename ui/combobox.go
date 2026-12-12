@@ -106,7 +106,7 @@ func newCombobox(c *Context, text *Signal[string], in *TextInputElement) *Combob
 				return
 			}
 		}
-		if e.focused != id {
+		if e.focused != id || in.ed.readOnly {
 			return
 		}
 		cb.start = 0
@@ -147,7 +147,7 @@ func newCombobox(c *Context, text *Signal[string], in *TextInputElement) *Combob
 		e.mark(id, dirtyAccess)
 	})
 	in.OnClick(func() {
-		if !cb.open.Peek() {
+		if !cb.open.Peek() && !in.ed.readOnly {
 			cb.SetOpen(true)
 			if cb.selectAll {
 				in.ed.setSelection(0, in.ed.n())
@@ -256,13 +256,17 @@ func (cb *ComboboxParts) Empty(fn func()) {
 }
 
 // choose chooses option id: the options close and the text becomes its
-// value, before its OnClick runs.
+// value, before its OnClick runs. An input that became read-only with the
+// options open keeps its text.
 func (cb *ComboboxParts) choose(id nodeID) {
 	v, ok := cb.items[id]
 	if !ok {
 		return
 	}
 	cb.Close()
+	if cb.Input.ed.readOnly {
+		return
+	}
 	if cb.chose != nil {
 		cb.chose(v)
 	} else {
@@ -271,12 +275,16 @@ func (cb *ComboboxParts) choose(id nodeID) {
 }
 
 // setText sets the input's text, which opens nothing, the caret at its
-// end.
+// end: a read-only input takes it too, as a value the app sets.
 func (cb *ComboboxParts) setText(v string) {
 	if v != cb.text.Peek() {
 		cb.quiet = &v
 	}
-	cb.Input.ed.replaceAll(v)
+	ed := cb.Input.ed
+	ro := ed.readOnly
+	ed.readOnly = false
+	ed.replaceAll(v)
+	ed.readOnly = ro
 }
 
 // Open reports whether the options show, and a binding reading it
@@ -395,12 +403,15 @@ func (cb *ComboboxParts) highlight(at int) {
 
 // key takes the input's keys for the options: Down and Up show them, or
 // move the highlight, Enter chooses the one highlighted, Escape closes
-// them.
+// them. A read-only input shows none, and keeps its keys.
 func (cb *ComboboxParts) key(k KeyEvent) bool {
 	if k.Mods != 0 {
 		return false
 	}
 	open := cb.open.Peek()
+	if !open && cb.Input.ed.readOnly {
+		return false
+	}
 	switch k.Key {
 	case KeyDown, KeyUp:
 		dir := 1
