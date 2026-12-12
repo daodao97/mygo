@@ -2,11 +2,11 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-09）
+## 快照（2026-12-12）
 
-- fork `main` 已合并 `upstream/main` 到 `8ee5e65f5`（含 `v1.0.0-beta.9`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
+- fork `main` 已合并 `upstream/main` 到 `007991916`（含 `v1.0.0-beta.11`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- fork 独有 203 个非合并提交，与上游的增删差异约 33,800 行。
+- fork 独有 206 个非合并提交，与上游的增删差异约 33,400 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
 - 2026-11-09 同步了上游 39 个提交（到 `6a730f12`）。冲突：`docs/architecture.md` 两边都保留（fork 的 iOS 段落、上游的 `ffi`）；`ui/runtime.go` 两边都保留（fork 的帧计时、上游的 `sweepVideos`）；`ui/layoutcache_test.go` 字段清单取并集；`internal/gpu/gl/load_linux.go` 只取上游新增的 `uploadElement`，`setShaderSource`/`shaderLog`/`programLog`/`infoLog` 在 fork 已移到 `load_common.go`（与 Android 共用）；终端 `urlPattern` 按规则 1 改用上游 #1481（URL 在第一个非 ASCII 字符处结束），fork 的写法删除；shader 二进制取上游后重新 `go generate`。上游 #1476 给 `platform.Clipboard.WriteData` 加了 `concealed` 参数，iOS/Android 后端已跟上签名，但还没有标记机密内容（iOS 的 `UIPasteboard` localOnly、Android 的 `EXTRA_IS_SENSITIVE`）。
   合并后对照上游这批新增（`RowClicked`、`WindowDoubleClicked`、`ui/video` 与 `Bitmap.UpdateYUV`、`Power.KeepRunning`、`App.ChosenLocale`、`ClipboardOptions.Concealed`、`ffi`/native modules、文本框的 `ReadOnly`/`Multiline` 无障碍状态、新的 landmark/tabpanel 角色）检查了 fork 新增代码，没有按规则 1 需要删除的重复实现。容易误判的两处：fork 的 `platform` 文本输入状态里的 `ReadOnly`/`Multiline` 是移动端键盘和原生选区的配置，上游 #1493 的是无障碍状态（`AccessReadOnly`/`AccessMultiline`），两者不同层；`ui/text_input_client.go` 的 `TextInputClient` 是上游的，fork 只在其上加了 UTF-16 适配。`desktopcontrol` 用 `purego.Dlopen` 加载的是系统框架，不属于 `ffi` 规定的应用自带库。iOS 还没有为新的 landmark/tabpanel 角色单独映射（落到默认处理）。
@@ -189,6 +189,15 @@
 
   验证：macOS/Linux/Windows 的 `CGO_ENABLED=0 go build ./...`，核心 `go vet`，iOS（Xcode iphoneos SDK）与 Android（NDK）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet，根包、`ui`、`ui/markdown/...`、`internal/uimigrate`、`internal/mobile/...`、`plugins/keyboardbar`、`plugins/loading`、`plugins/terminal` 与 `plugins/terminal/internal/vt` 的单元测试，以及 `../miya` 的 `go build ./...` 全部通过。
 
+- 2026-12-12 同步上游 243 个提交（`8ee5e65f5..007991916`，含 `v1.0.0-beta.10` 和 `v1.0.0-beta.11`）。21 个文件有冲突。保留 fork 的 README。按合并后的协议重新生成手机端 Go、Swift、Kotlin 消息，`SetAppBadge` 排在大标题滚动与画中画消息后。重新生成 UI 迁移表。
+  - #3251 的 `loading.Options.FrameRate` 取代 `FPS` 和 `DefaultFPS`。未激活窗口降频和 `Tester.SetRefreshRate` 仍保留。#3333 的 `KeyboardASCII` 已覆盖各平台，删除 Android 的 visible-password 变体，沿用上游的 `IME_FLAG_FORCE_ASCII`。
+  - #3320 的 `plugins/audiocapture` 取代 `plugins/microphone`。Miya 的语音输入使用 `PresetSpeech`、`ReadPCM16` 和 `RequestStop`。保留指定 iOS 内置麦克风、录音时触感和音频中断处理。
+  - 触摸采用 #3454 的 `fingerPans` 和 #3485 的翻页阈值，保留显式 `TouchPointer` 与内层滑块的拖动优先级。路由沿用上游 `backView` 和减少动态效果判断，保留 `PageStack`、`DisableBackGesture`。组合框的 `Suggest` 与内联面板共存。终端合并自绘光标、OSC 7 回调、Windows 按键及中键粘贴，取消指针时清理点按链接和触摸选择。
+  - #2272 的安装、首次启动确认与失败回滚统一由上游管理。macOS 开启 `SetKeepPreviousBundles` 时，确认成功后才将旧包移到 `.<应用>.app.old-<原进程 PID>` 交给后台进程使用。远程安装遵循 `ErrorDetail`，隐藏详情时仍返回安装失败。通知保留前台展示钩子和角标，低打扰通知仅进通知中心。路径错误按上游返回，保留 iOS 沙盒限制。
+  - `TestFetchSignedRetry` 和 `TestUpdateEndToEnd` 多计了本地探测请求，前者在干净上游也已复现。三个更新测试共用的服务器先处理 `HEAD /`，避免它消耗预设响应或计入实际下载。下载实现不变。
+  - 验证通过的项目包括三桌面无 cgo 构建与 vet、生产标签及 wasm vet、iOS 核心和插件 vet、Android vet、Go 全仓测试、Bun 构建与 311 项测试及类型检查。Miya 已验证桌面构建、语音和移动端测试、iOS 模拟器打包、Android arm64 共享库及其 16 KB 对齐。未做真机录音或 GUI 端到端验证。
+  - macOS arm64 发布体积（`-buildvcs=false`）为 counter-native 9,623,330 → 9,728,994 字节（+105,664），hello 10,005,010 → 10,039,122 字节（+34,112）。`-dumpdep` 对比显示两者新增 Darwin 的 `surface.setASCIIInput`、显示链重建等路径。hello 新增 `Window.eval → jsexpr.NotExpression`，原生 UI 另有 `gpu.TexturePixels → ScalePixels`、`engine.updateTextInput → updatePrimary` 等。两者都未链接录音插件。
+
 ## 规则
 
 1. **同一功能两套实现时，以上游为准。** 删除 fork 的实现，下游改用上游 API。fork 独有的功能（上游没有的）保留。
@@ -200,7 +209,7 @@
 
 | 项目 | 依赖方式 | 影响 |
 |---|---|---|
-| Miya | `go.mod` 固定 fork 的伪版本（`replace github.com/egoist/mygo => github.com/daodao97/mygo <pseudo-version>`）；本地未提交的 `go.work` 用 `replace => ../mygo` | 本地开发时 fork `main` 的改动立即生效，CI 和打包用 `go.mod` 里的伪版本：fork 改动推送后要在 Miya 升级伪版本（`GOWORK=off go mod edit -replace …@<commit> && GOWORK=off go mod tidy`），用 `GOWORK=off go build ./...` 验证。改公开 API 前先编译 Miya。2026-11-25 起固定 `1b82686d`（`v0.0.0-20261125043858-1b82686d74a2`，合并上游到 `85758d80` 之后的 `main`），Miya 已提交（只改 `go.mod`/`go.sum`），`GOWORK=off` 下 `go build ./...`、`go vet ./...` 通过。升级时用默认的 `GOPROXY`：走 `direct` 时 `golang.zx2c4.com/wireguard/windows@v1.0.1` 从源站下载的内容与 `go.sum` 不符，Go 报 SECURITY ERROR |
+| Miya | `go.mod` 用 `replace github.com/egoist/mygo => github.com/daodao97/mygo <pseudo-version>` 固定 fork 版本。可用临时 `go.work` 指向本地工作树 | 改公开 API 前先编译 Miya。同步后如需迁移调用方，更新 Miya 的代码与伪版本（`GOWORK=off go mod edit -replace …@<commit>`、`GOWORK=off go mod tidy`），用 `GOWORK=off go build ./...` 验证。升级时使用默认 `GOPROXY`，直接从源站下载的 `golang.zx2c4.com/wireguard/windows@v1.0.1` 曾与 `go.sum` 不符 |
 | myclash | `replace => ../mygo` | 同上；`build.noindex/` 下有旧的 mygo 源码备份，`go build ./...` 会报错，编译时排除 |
 | gorex、retty、gorex-workflows | 固定 fork 的伪版本（`80d5e6a3`、`d30cf320`） | 终端用的是自己的 `retty/internal/terminal` 副本，不依赖本仓库的 `plugins/terminal`；升级 mygo 时再检查 |
 
@@ -224,7 +233,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | Miya 用到的 fork API | #940 的对应 | 缺口 |
 |---|---|---|
 | `ui.SafeArea`、`Tester.SetSafeArea` | `Context.SafeArea()`（返回四个值）、`Tester.SetInsets` | **API 已迁移**（`converge-940`，Miya 用本地的 `safeArea`/`safeInsets`）。语义仍不同：#940 计入键盘、窗口根元素自动内缩；fork 只算系统边框，由 `ExtendIntoSafeArea` 控制，换后端时再对齐 |
-| `ui.InputOptions`（`Keyboard`、`Return`、`Capitalization`、`Correction`）、`Element.InputOptions` | `Element.Keyboard`、`ReturnKey`、`Capitalize`、`Autocorrect`、`Autofill` | **已迁移**（`converge-940`）：类型和常量照 #940（整数枚举，`CapitalizeAll` → `CapitalizeCharacters`，`Content*` → `Autofill*`），内部仍转成 fork 的 `platform.TextInputOptions` 字符串；删除 `KeyboardText`、`ReturnContinue`。fork 扩展保留 `KeyboardASCII` 和 `Element.KeyboardDismiss`（#940 没有对应） |
+| `ui.InputOptions`（`Keyboard`、`Return`、`Capitalization`、`Correction`）、`Element.InputOptions` | `Element.Keyboard`、`ReturnKey`、`Capitalize`、`Autocorrect`、`Autofill` | **已迁移**（`converge-940`）：类型和常量照 #940（整数枚举，`CapitalizeAll` → `CapitalizeCharacters`，`Content*` → `Autofill*`），内部仍转成 fork 的 `platform.TextInputOptions` 字符串；删除 `KeyboardText`、`ReturnContinue`。`Element.KeyboardDismiss` 仍由 fork 提供，`KeyboardASCII` 已采用上游 #3333 |
 | `ui.InputPointerCancel` | `InputPointerUp` 带 `Canceled`、`PressCanceled` | **已迁移**（规则 1，上游 `main` 已有）：删除 `InputPointerCancel`，fork 触摸手势的 `cancelPointer` 保留原有清理（选区、编辑器、滚动拖动、拖放、hover），向元素发 `InputPointerUp{Canceled: true}`；终端插件和 Miya 改认 `Canceled` |
 | `HapticLight` 等、`hapticsModule.Play` | `mygo.Haptics.Light()` 等 | **已迁移**（`converge-940`）；#940 没有 `Soft`/`Rigid`，Miya 用 `Light` 代替 |
 | `Biometrics`、`Authentication*` 错误码 | `plugins/biometrics`：`Available`、`Authenticate(ctx, reason)` | **已迁移**：fork 新增 `plugins/biometrics`，API 照 #940（默认允许设备密码回退），暂时跑在根包 `mygo.Biometrics` 上；细分错误作为 fork 扩展（`ErrUnavailable`、`ErrNotEnrolled`、`ErrLockedOut`、`ErrPasscodeNotSet`、`ErrBusy`、`ErrInactive`、`ErrMissingPurpose`），同时包着系统的 `AuthenticationError`。根包的 `Biometrics` 换后端时删除 |
@@ -236,7 +245,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | `Router.InteractiveBack`、`Element.TouchScroll/TouchSelection/Gestures`、`GestureEvent` | #940 的触摸引擎（`ui/touch.go`、`touch_back.go`、`touch_text.go`） | **已逐项核实（2026-11-10），换后端时整体替换，现在不改**：`TouchScroll` 是 #940 的默认（平移时指下的 `HandleInput` 元素先收到 `Precise` 的 `InputScroll`，静止点按照常按下/抬起），换后端时删调用（Miya 2 处）；`TouchSelection`/`InputLongPress` 在 #940 没有事件，改为轮询 `Element.LongPressed()`，可编辑/可选文本自动长按选词——Miya 的 `conversation_view`、`mobile_voice`（按住说话要长按开始和抬起结束，`LongPressed` 给不了抬起）和 fork 终端插件（#940 的终端没有触摸选择）要重写或保留扩展；`Gestures`（捏合、双指平移）#940 没有，它只跟踪一根手指、协议无手势消息，Miya 远程桌面的捏合缩放需给 #940 加扩展；`InteractiveBack` 在 #940 自动开启（能后退、`Transition == TransitionAuto`、未减弱动态效果），没有开关，Miya 在抽屉页和 `/desktop` 关掉它，需换 `Transition` 或给 #940 加开关 |
 | `WindowOptions.ExtendIntoSafeArea` | 无开关：根元素总把安全区当 padding（`ui/runtime.go` 的 `padInsets`，窗口背景填满），贴底的纵向滚动容器延伸到底部安全区下（`extendUnderBottom`） | **已核实，fork 扩展保留**（Miya 的两个窗口在用）。换后端时 Miya 删掉 `ExtendIntoSafeArea` 和自己按 `safeArea` 做的内缩，否则缩两次；画到系统栏下的背景改由窗口背景色给 |
 
-#940 没有对应、要改写为插件的：`InputAccessoryBar`/`InputAction`/`ModifierLatch`（**已改写**为 `plugins/keyboardbar` 的 `Bar`/`Action`/`ModifierLatch`；2026-11-10 决定删掉 iOS 原生的 `inputAccessoryView`：`Element.InputAccessory`、`TextInputState.Accessory`/`AccessoryID`、`SurfaceInputAction` 和 `native.m` 里的 `MyGoInputAccessory`，iOS 也画 Go 栏，靠 `keyboardTop` 把内容排在键盘之上；`InputModifiers` 留在 `ui`）、`Microphone`（**已改写**为 `plugins/microphone`）、`Speech`（含 `RegisterProvider`，**已改写**为 `plugins/speech`）、`Scanner.ScanCode`（**已改写**为 `plugins/scanner`）、`OpenInAppBrowser`（**已改写**为 `plugins/browser`）、`Network.Prepare`/`NetworkError`（**已改写**为 `plugins/network`），以及上面「缺口」列的部分。与移动端无关、不受影响的 B 类扩展：`Router.Reset/History/Transitioning`、`Network.PathStatus/OnPathChanged`、终端 `SelectOnDrag`、`ComboboxParts.Inline`、`Window.OnFirstFrame`、richtext `OnInput`/`OnPaste`/`OnCopy`、`Context.Blur`。
+#940 没有对应、要改写为插件的：`InputAccessoryBar`/`InputAction`/`ModifierLatch`（**已改写**为 `plugins/keyboardbar` 的 `Bar`/`Action`/`ModifierLatch`；2026-11-10 决定删掉 iOS 原生的 `inputAccessoryView`：`Element.InputAccessory`、`TextInputState.Accessory`/`AccessoryID`、`SurfaceInputAction` 和 `native.m` 里的 `MyGoInputAccessory`，iOS 也画 Go 栏，靠 `keyboardTop` 把内容排在键盘之上；`InputModifiers` 留在 `ui`）、`Microphone`（2026-12-12 已改用上游 `plugins/audiocapture`）、`Speech`（含 `RegisterProvider`，**已改写**为 `plugins/speech`）、`Scanner.ScanCode`（**已改写**为 `plugins/scanner`）、`OpenInAppBrowser`（**已改写**为 `plugins/browser`）、`Network.Prepare`/`NetworkError`（**已改写**为 `plugins/network`），以及上面「缺口」列的部分。与移动端无关、不受影响的 B 类扩展：`Router.Reset/History/Transitioning`、`Network.PathStatus/OnPathChanged`、终端 `SelectOnDrag`、`ComboboxParts.Inline`、`Window.OnFirstFrame`、richtext `OnInput`/`OnPaste`/`OnCopy`、`Context.Blur`。
 
 ### 当前状态与第二阶段清单（2026-11-10）
 
@@ -343,7 +352,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 |---|---|
 | `internal/android`、`android/`、`internal/ios`、`native/ios` | 两个平台的后端、JNI/Objective-C 桥接、宿主工程 |
 | `push/`（APNs、Live Activity）、`cmd/mygo` 中的 iOS 打包与扩展 | 推送发送端、`mygo push setup/status`、iOS 构建 |
-| 根包模块 | `app_group`、`background_refresh`、`biometrics`、`device`（扫码、键盘）、`lifecycle`（`OnDidEnterBackground` 等）、`microphone`（`Microphone.Start`：16 kHz 单声道 PCM 流，供自定义 `SpeechProvider` 使用；2026-11-08 从 Miya 迁入）、`mobile*`、`mobile_experience`、`permissions.go` 中的 `Permissions` 模块（桌面后端返回 unsupported）、`share`、`speech`、`push.go`、`task.go` |
+| 根包模块 | `app_group`、`background_refresh`、`biometrics`、`device`（扫码、键盘）、`lifecycle`（`OnDidEnterBackground` 等）、`mobile*`、`mobile_experience`、`permissions.go` 中的 `Permissions` 模块（桌面后端返回 unsupported）、`share`、`speech`、`push.go`、`task.go` |
 | 独立包 | `sharedstore`、`generationcache`、`async`、`backgroundtask`、`timeseries`、`ui/chart/sparkline` |
 | `ui/` | `touch*`、弹性滚动、`native_text_scope`、`input_options`、`text_input_client`、`gesture`、`router_touch`、SafeArea |
 | `plugins/terminal` | `software_keys`、`input_context`、`ActiveCursor`、`SelectionAnchor`、`InsertNewline`、`OnSubmit`、触摸选择 |
@@ -378,6 +387,8 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | inline combobox | `ui/combobox.go` | 提交 `0f6c018e`、`bc60b9d5`；上游没有 |
 | `DecodeBitmapSize` | `ui/bitmap.go` | 按显示尺寸解码；依赖上游的 `Bitmap.remake` |
 | `LastInput` | `input.go` | 本应用最后一次输入；不同于上游的系统空闲时间 `Power.IdleTime` |
+| `audiocapture.Options.IOSBuiltInMic` | `plugins/audiocapture` | Miya 的语音输入要求 iOS 内置麦克风，避免蓝牙通话输入 |
+| `Updater.SetKeepPreviousBundles` | `updater.go`、`updater_rollback.go` | macOS 确认更新成功后保留旧包，供仍运行的后台进程读取资源 |
 | `updater.InstallUpdate` | `plugins/updater/install.go` | 供远程控制端调用 |
 | `FrameReading` / `FrameAverage` / `HeapReadingNow` | `ui/diagnostics.go` | 上游没有这些 API |
 | frame-why 诊断（`MYGO_FRAME_WHY`）、`LoopFPS` | `internal/framewhy`、`ui/framewhy.go` | 提交 `fae3d440` |
@@ -390,12 +401,12 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | `internal/probe` | 性能探针 | 主要用于 Android |
 | `automation.Start` | `plugins/automation` | 共享库宿主可在建窗前显式启用自动化；运行时 Unix socket 限于私有目录，复用现有 inspector 开关 |
 
-### C. 等上游合并后就会消失的差异
+### C. 上游 PR
 
-进行中的上游 PR：
+2026-12-12 核对，当前没有待合并的 fork PR。
 
-- #1525（2026-11-09 开为草稿，2026-12-03 确认仍待合并）：`plugins/desktopcontrol` 作为纯 Go 官方插件，附 `examples/desktopcontrol` 和 `docs/plugins/desktopcontrol.md`。不含 `RunPrivacy`（gamma 遮屏），它留在 fork，之后单独提交。分支 `pr/desktopcontrol-plugin`，worktree `~/.cache/mygo-pr/desktopcontrol`。合并后按规则 1 改用上游版本，fork 只保留 `privacy*`。
-- #1571（2026-11-09 开为草稿，2026-12-03 确认仍待合并）：loading 插件默认 30 fps（`Options.FPS`、`DefaultFPS`），`Painter.AnimationFrameRate` 在窗口没有键盘焦点时请求一半的帧，`ui.Tester.SetRefreshRate`。fork 的提交是 `2035305e`。上游版本的 `AnimationFrameRate` 保留上游的 `p.rt.repainting = true`，fork 用的是 frame-why 诊断的 `repaintFrames(false)`，其余相同。分支 `pr/loading-fps`，worktree `~/.cache/mygo-pr/loading-fps`。合并后同步时 `ui/paint.go` 以上游为准，同时保留 fork 的 `repaintFrames`。
+- #1525（`desktopcontrol`）已关闭，插件及 `RunPrivacy` 仍由 fork 维护。
+- #1571（loading 帧率）已关闭。上游另以 #3251 提供了 `FrameRate`，本次同步已采用。
 
 已被上游合并的 fork 改动：#928（macOS 空闲唤醒）、#1057（CJK 强调）、#1058（链接实线下划线）、#1077（zsh shell integration，上游在其基础上做了修改）、#1305（同步更新在 1 秒后放行，2026-11-06 同步时 `view.go` 取上游，两边的测试都保留）、#1530（macOS 原生 popover 跟随应用外观，2026-11-09 合并；同步时自动合并在 `showPopover` 里留下了 fork 和上游各一份 `setAppearance`，删掉 fork 那份，`popover.go` 与上游一致）、#1302（终端链接识别：Unicode 路径、带引号的路径、`(行,列)` 和 `#L行C列`，2026-11-07 同步时改用上游，见下表）。
 
