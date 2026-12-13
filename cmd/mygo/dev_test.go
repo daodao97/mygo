@@ -314,6 +314,18 @@ func TestWatcher(t *testing.T) {
 	expect(false, "resources of a build removed")
 	put("index.html", "x")
 	expect(true, "new embedded file")
+	// Their subdirectories are not, unless embedded: an app's main
+	// package embeds files beside its frontend's sources and
+	// node_modules, which the dev server serves.
+	put("web/src/app.ts", "x")
+	expect(false, "file beside embedded files, in a subdirectory")
+	// Embedded directories are watched whole, new subdirectories too.
+	w.set(&buildInputs{sourceDirs: []string{dir}, embedTrees: []string{filepath.Join(dir, "web")}})
+	expect(false, "embedded directory")
+	put("web/src/app.ts", "y")
+	expect(true, "edited file in an embedded directory")
+	put("web/assets/new/logo.svg", "x")
+	expect(true, "file in a new subdirectory of an embedded directory")
 	w.set(&buildInputs{sourceDirs: []string{dir}})
 	expect(false, "new inputs")
 
@@ -416,6 +428,16 @@ func TestListBuildInputs(t *testing.T) {
 	// The CLI embeds its project template.
 	if !slices.Contains(in.fileDirs, filepath.Join(root, "cmd", "mygo", "template", "web")) {
 		t.Errorf("fileDirs lacks the embedded template: %q", in.fileDirs)
+	}
+	// It embeds the template's directory whole, with all:, and its
+	// skills, but not the directory of its other embedded files.
+	for _, d := range []string{filepath.Join(root, "cmd", "mygo", "template"), filepath.Join(root, "cmd", "mygo", "skills")} {
+		if !slices.Contains(in.embedTrees, d) {
+			t.Errorf("embedTrees lacks %s: %q", d, in.embedTrees)
+		}
+	}
+	if slices.Contains(in.embedTrees, filepath.Join(root, "cmd", "mygo")) {
+		t.Errorf("embedTrees has cmd/mygo, which embeds only files: %q", in.embedTrees)
 	}
 }
 
