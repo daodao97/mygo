@@ -103,7 +103,11 @@ func (ed *editor) Command(name string, run bool) bool {
 		return false
 	}
 	if run {
-		return ed.input(InputEvent{Kind: InputCommand, Text: name, Time: ed.c.Now()})
+		// What it did shows in the next frame, as a key's does: the
+		// buffer's edit is the editor's own, which watchBuffer leaves to it.
+		took := ed.input(InputEvent{Kind: InputCommand, Text: name, Time: ed.c.Now()})
+		ed.afterInput()
+		return took
 	}
 	switch cmd {
 	case Cut, Paste:
