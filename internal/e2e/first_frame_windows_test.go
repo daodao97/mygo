@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -69,7 +70,9 @@ func TestContentWindowCloakedUntilFirstFrame(t *testing.T) {
 // made hidden, whose first frame was drawn in memory, as it may be while
 // the GPU renderer's device is made, shows that frame as it shows: GDI
 // draws nothing in a hidden window, and the window showed white until the
-// next WM_PAINT drew a frame (#3232).
+// next WM_PAINT drew a frame (#3232). It shows uncloaked, as DWM plays its
+// open animation only for a window that is not cloaked as it shows: kept
+// cloaked until it held the frame, it popped in (#3634).
 func TestContentWindowShowsFrameDrawnHidden(t *testing.T) {
 	t.Setenv("MYGO_GPU", "0") // every frame drawn in memory
 	var w *mygo.Window
@@ -84,7 +87,7 @@ func TestContentWindowShowsFrameDrawnHidden(t *testing.T) {
 	if c, drawn := cloaked(w); !c || !drawn {
 		t.Fatalf("hidden after its first frame: cloaked %v, drawn %v", c, drawn)
 	}
-	var c bool
+	var c, showedCloaked bool
 	var off string
 	var ok bool
 	mygo.RunOnMain(func() {
@@ -92,17 +95,52 @@ func TestContentWindowShowsFrameDrawnHidden(t *testing.T) {
 		// WM_PAINT.
 		w.Show()
 		c, _ = win.TestCloaked(w.NativeHandle())
+		showedCloaked = win.TestShowedCloaked(w.NativeHandle())
 		off, ok = win.TestSurfacePixels(w.NativeHandle())
 	})
 	switch {
+	case showedCloaked:
+		t.Fatal("cloaked as it showed: DWM plays no open animation for it")
+	case c:
+		t.Fatal("cloaked once shown")
 	case !ok:
 		t.Fatal("cannot read the window's pixels")
-	case !c && off != "":
+	case off != "":
 		t.Fatalf("shown without its first frame: %s, not the background #1e1e1e", off)
 	}
-	eventually(t, "the window uncloaked with its first frame", func() bool { return firstFrameRevealed(w) })
 	if !w.IsVisible() {
 		t.Error("not visible")
+	}
+}
+
+// TestContentWindowShowsUncloaked checks that a window of native UI shows
+// uncloaked, with its first frame, so that DWM plays its open animation:
+// one NewWindow shows, and one made hidden and shown at once, on the GPU
+// and with frames drawn in memory. Cloaked as it showed, it popped in: with
+// its first frame drawn in memory, as it is while the GPU renderer's device
+// is made, or not drawn yet as it showed (#3634).
+func TestContentWindowShowsUncloaked(t *testing.T) {
+	for _, gpu := range []string{"", "0"} {
+		for _, hidden := range []bool{false, true} {
+			t.Run(fmt.Sprintf("MYGO_GPU=%s,hidden=%v", gpu, hidden), func(t *testing.T) {
+				t.Setenv("MYGO_GPU", gpu)
+				var w *mygo.Window
+				mygo.RunOnMain(func() {
+					w = newWindow(t, mygo.WindowOptions{Hidden: hidden, Width: 320, Height: 240, Content: ui.View(func() {
+						setBackground(style.RGB(30, 30, 30))
+					})})
+					if hidden {
+						w.Show()
+					}
+				})
+				eventually(t, "the window shown", func() bool { return w.IsVisible() && firstFrameRevealed(w) })
+				var showedCloaked bool
+				mygo.RunOnMain(func() { showedCloaked = win.TestShowedCloaked(w.NativeHandle()) })
+				if showedCloaked {
+					t.Fatal("cloaked as it showed: DWM plays no open animation for it")
+				}
+			})
+		}
 	}
 }
 
