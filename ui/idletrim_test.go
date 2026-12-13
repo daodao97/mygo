@@ -7,14 +7,14 @@ import (
 	"github.com/egoist/mygo/internal/surface"
 )
 
-// trimmingGPU is a GPU renderer that frees the textures of images
-// collected once its window is idle, as Direct3D 11's does.
+// trimmingGPU is a GPU renderer that gives back what its frames took
+// once its window is idle, as Direct3D 11's does.
 type trimmingGPU struct {
 	deferringGPU
 	trims int
 }
 
-func (g *trimmingGPU) TrimIdleImages() { g.trims++ }
+func (g *trimmingGPU) TrimIdle() { g.trims++ }
 
 // idleSurface is a surface of a size that hears when the window is idle.
 type idleSurface struct {
@@ -25,7 +25,7 @@ type idleSurface struct {
 func (s *idleSurface) Idle() { s.idles++ }
 
 // TestIdleTrims checks that a window whose frames stopped for frameIdle
-// has its GPU renderer free the textures of images gone and its surface
+// has its GPU renderer give back what its frames took and its surface
 // give back memory, as it did before 1.0 (#3628): Direct3D 11 frees them
 // nowhere else while no frame comes.
 func TestIdleTrims(t *testing.T) {
