@@ -371,7 +371,9 @@ type Android struct {
 	// (default: from the version, major×10000 + minor×100 + patch).
 	VersionCode int `json:"versionCode"`
 	// Permissions are those the manifest declares, in addition to INTERNET,
-	// as "android.permission.CAMERA" or just "CAMERA".
+	// as "android.permission.CAMERA" or just "CAMERA". With
+	// MANAGE_EXTERNAL_STORAGE the app also asks for the legacy storage of
+	// Android 10 (requestLegacyExternalStorage).
 	Permissions []string `json:"permissions"`
 	// Keystore is the keystore of the upload key that signs release
 	// builds, KeyAlias the key's alias in it; their passwords come from

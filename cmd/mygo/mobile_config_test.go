@@ -931,3 +931,16 @@ func TestAndroidTVBannerWithAlias(t *testing.T) {
 		t.Errorf("LEANBACK_LAUNCHER not in the alias alone:\n%s", m)
 	}
 }
+
+func TestAndroidManifestAllFilesAccessKeepsLegacyStorage(t *testing.T) {
+	if m := string(androidManifest(&Config{Android: Android{Permissions: []string{"CAMERA"}}}, nil)); strings.Contains(m, "requestLegacyExternalStorage") {
+		t.Fatalf("manifest without MANAGE_EXTERNAL_STORAGE asks for legacy storage:\n%s", m)
+	}
+	for _, p := range []string{"MANAGE_EXTERNAL_STORAGE", "android.permission.MANAGE_EXTERNAL_STORAGE"} {
+		m := string(androidManifest(&Config{Android: Android{Permissions: []string{p}}}, nil))
+		if !strings.Contains(m, `<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />`) ||
+			!strings.Contains(m, `android:requestLegacyExternalStorage="true"`) {
+			t.Fatalf("manifest of %s:\n%s", p, m)
+		}
+	}
+}

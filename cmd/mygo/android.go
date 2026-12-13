@@ -352,6 +352,13 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 	if len(c.Android.cleartextHosts(c.DevURL)) > 0 {
 		security = "\n        android:networkSecurityConfig=\"@xml/" + androidNetworkSecurity + "\""
 	}
+	// An app that reads the shared storage by path (All files access from
+	// Android 11) keeps the storage permissions' access to it on Android
+	// 10, which would otherwise give it media alone; later versions ignore
+	// it.
+	if slices.Contains(perms, "android.permission.MANAGE_EXTERNAL_STORAGE") {
+		security += "\n        android:requestLegacyExternalStorage=\"true\""
+	}
 	b.WriteString(`    <application
         android:label="${mygoAppName}"
         android:icon="${mygoIcon}"` + banner + security + `
