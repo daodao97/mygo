@@ -111,13 +111,15 @@ func TestRecordingPlayerSeeksWhileDecoding(t *testing.T) {
 	d.gate = gate
 	// Its first frame starts decoding ahead, on the player's goroutine.
 	contentWindow(t, func() { ui.Video(p).Style(style.Width(40), style.Height(40)) })
+	// A timer's post to the main thread starts it: it can't be waited for
+	// there.
+	wait.For(t, "the player's goroutine to decode", d.entered)
 	sought := make(chan struct{})
 	go func() {
 		defer close(sought)
 		onMain(func() {
 			// The goroutine is about to make a frame, which waits for the
 			// main thread, busy seeking.
-			<-d.entered
 			close(gate)
 			p.Seek(0)
 		})
