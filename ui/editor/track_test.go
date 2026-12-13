@@ -70,3 +70,39 @@ func TestBindingsAfterTheAppEdits(t *testing.T) {
 		t.Fatalf("the editor's own writes are reported: %v", w)
 	}
 }
+
+// A binding reading Composing and MarkedRange follows a composition as it
+// starts, changes and ends: a live preview keeping its markers meanwhile.
+func TestBindingsFollowComposition(t *testing.T) {
+	st := &State{Buffer: NewBuffer("ab")}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(fillStyle).Children(func() {
+			View(st).Style(style.Width(style.Fill), style.Grow(1))
+			ui.Text(func() string {
+				a, z, ok := st.MarkedRange()
+				return fmt.Sprintf("composing %v %d-%d %v", st.Composing(), a, z, ok)
+			})
+		})
+	}, 500, 300)
+	tt.ClickAt(ui.Point{X: 200, Y: 5})
+	if !tt.HasText("composing false 0-0 false") {
+		t.Fatalf("before composing, the status shows %q", tt.Texts())
+	}
+	tt.Compose("ni", 2)
+	if !tt.HasText("composing true 2-4 true") {
+		t.Fatalf("composing, the status shows %q", tt.Texts())
+	}
+	tt.Compose("你", 1)
+	if !tt.HasText("composing true 2-5 true") {
+		t.Fatalf("after the composition changed, the status shows %q", tt.Texts())
+	}
+	tt.Type("你")
+	if !tt.HasText("composing false 0-0 false") {
+		t.Fatalf("after committing, the status shows %q", tt.Texts())
+	}
+	tt.Compose("x", 1)
+	tt.Compose("", 0)
+	if !tt.HasText("composing false 0-0 false") {
+		t.Fatalf("after cancelling, the status shows %q", tt.Texts())
+	}
+}

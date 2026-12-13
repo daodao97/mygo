@@ -368,6 +368,27 @@ func (st *State) SelectedText() string {
 	return st.ed.selectedText()
 }
 
+// Composing reports whether an input method is composing text in the
+// editor, its marked text not yet committed or cancelled: a live preview
+// can keep its markers as they are until it ends. Like Selection, a
+// binding reading it follows the composition.
+func (st *State) Composing() bool {
+	st.ed.track()
+	return st.ed.markedActive && len(st.ed.marked) > 0
+}
+
+// MarkedRange returns the bytes an input method composes at the newest
+// selection, as Selection's offsets count them, and false when none
+// does. A binding reading it follows the composition.
+func (st *State) MarkedRange() (start, end int, ok bool) {
+	st.ed.track()
+	if !st.ed.markedActive || len(st.ed.marked) == 0 {
+		return 0, 0, false
+	}
+	m := st.ed.marked[min(newest(st.ed.sels), len(st.ed.marked)-1)]
+	return m.Start, m.End, true
+}
+
 // Insert replaces each selection with text, as typing or pasting it.
 func (st *State) Insert(text string) {
 	st.ensure()

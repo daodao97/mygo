@@ -185,8 +185,9 @@ func (ed *editor) update() {
 	ed.notifyChanges()
 }
 
-// track has a binding reading the editor's text or selections follow
-// them (State.Version, CursorPos, Selections). Reading them may notify
+// track has a binding reading the editor's text, selections or
+// composition follow them (State.Version, CursorPos, Selections,
+// Composing). Reading them may notify
 // of the app's edit while the binding runs, a write the graph expects.
 func (ed *editor) track() {
 	if ed.changes == nil {
@@ -195,8 +196,8 @@ func (ed *editor) track() {
 	ed.changes.Get()
 }
 
-// notifyChanges runs the bindings following the editor when its text or
-// selections changed: none until one reads them.
+// notifyChanges runs the bindings following the editor when its text,
+// selections or composition changed: none until one reads them.
 func (ed *editor) notifyChanges() {
 	if ds, ok := ed.o.decor.(*diffSide); ok {
 		// A diff's side: the changes follow its edits.
@@ -212,6 +213,15 @@ func (ed *editor) notifyChanges() {
 	for _, s := range ed.sels {
 		h = h*31 + uint64(s.anchor)
 		h = h*31 + uint64(s.head)
+	}
+	if ed.markedActive {
+		// The composition, as State.Composing and MarkedRange read it:
+		// committing the text composed leaves the text as it was.
+		h = h*31 + 1
+		for _, m := range ed.marked {
+			h = h*31 + uint64(m.Start)
+			h = h*31 + uint64(m.End)
+		}
 	}
 	if h != ed.changedKey {
 		ed.changedKey = h

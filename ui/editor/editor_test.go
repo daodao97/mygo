@@ -950,6 +950,60 @@ func TestCodeEditorComposingEnter(t *testing.T) {
 	ct.want("aに\n|b")
 }
 
+func TestCodeEditorComposingState(t *testing.T) {
+	var zero State
+	if zero.Composing() {
+		t.Fatal("zero State must not report Composing")
+	}
+	if s, e, ok := zero.MarkedRange(); ok || s != 0 || e != 0 {
+		t.Fatalf("zero State MarkedRange = (%d, %d, %v), want (0, 0, false)", s, e, ok)
+	}
+
+	ct := newEditorTest(t, "", "中文|!")
+	if ct.st.Composing() {
+		t.Fatal("expected Composing false before IME composition")
+	}
+	if _, _, ok := ct.st.MarkedRange(); ok {
+		t.Fatal("expected MarkedRange ok=false before IME composition")
+	}
+
+	ct.tt.Compose("nihao", 5)
+	if !ct.st.Composing() {
+		t.Fatal("expected Composing true while composing")
+	}
+	wantStart := len("中文")
+	wantEnd := wantStart + len("nihao")
+	if s, e, ok := ct.st.MarkedRange(); !ok || s != wantStart || e != wantEnd {
+		t.Fatalf("MarkedRange = (%d, %d, %v), want (%d, %d, true)", s, e, ok, wantStart, wantEnd)
+	}
+
+	// Updating preedit updates the byte range.
+	ct.tt.Compose("你好", 2)
+	wantEnd = wantStart + len("你好")
+	if s, e, ok := ct.st.MarkedRange(); !ok || s != wantStart || e != wantEnd {
+		t.Fatalf("updated MarkedRange = (%d, %d, %v), want (%d, %d, true)", s, e, ok, wantStart, wantEnd)
+	}
+
+	// Committing clears composing state.
+	ct.tt.Type("你好")
+	if ct.st.Composing() {
+		t.Fatal("expected Composing false after commit")
+	}
+	if _, _, ok := ct.st.MarkedRange(); ok {
+		t.Fatal("expected MarkedRange ok=false after commit")
+	}
+
+	// Cancelling composition (empty marked text) also clears composing state.
+	ct.tt.Compose("abc", 3)
+	if !ct.st.Composing() {
+		t.Fatal("expected Composing true for second composition")
+	}
+	ct.tt.Compose("", 0)
+	if ct.st.Composing() {
+		t.Fatal("expected Composing false after cancel")
+	}
+}
+
 func TestCodeEditorFind(t *testing.T) {
 	ct := newEditorTest(t, "", "|cat Cat cat dog")
 	ct.st.Find("cat")

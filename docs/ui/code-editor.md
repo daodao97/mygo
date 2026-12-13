@@ -175,6 +175,10 @@ Programmatic control on `State`:
   `SelectedText`, `Insert`, `GoTo`, and `ScrollTo`;
 - `Find`, `FindMatches`, `FindQuery`, and `SetFindQuery`;
 - `Fold`, `Unfold`, `Folded`, and `FoldImports`;
+- `Composing` and `MarkedRange`: whether an input method is composing text,
+  and the bytes it composes at the newest selection. Bindings reading them
+  follow the composition, so a live preview built with `SetReplacements` can
+  keep its markers as they are until it commits or cancels;
 - `Focused`, `VisibleLines`, `ScrollY`, `SetScrollY`, `ScrollX`, `MaxScrollX`,
   `SetScrollX`, `ViewportHeight`, and `LineTop` (`LineTop(buf.LineCount())`
   is the total content height).
