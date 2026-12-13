@@ -635,6 +635,7 @@ func (ed *editor) optionsKey() uint64 {
 	h.color(bs.Active)
 	h.int(o.minDigits)
 	h.f32(o.gutterPad)
+	h.int(int(o.wrapIndent))
 	h.bool(o.signs)
 	h.bool(o.diffBase != nil)
 	h.bool(ed.toggledWrap)

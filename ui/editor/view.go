@@ -38,8 +38,10 @@ type view struct {
 	tabSize    int
 	wrap       bool
 	wrapWidth  float32
-	scale      float32
-	theme      *Theme
+	// wrapIndentMode is where the rows after a wrapped line's first start.
+	wrapIndentMode WrapIndent
+	scale          float32
+	theme          *Theme
 	// sys is the text system of the window the editor draws in, which
 	// build sets of the context each frame: a Tester's window shapes
 	// apart from the others' shared system (#1722). A view styled before
@@ -569,8 +571,24 @@ func (v *view) setWrap(on bool, width float32) {
 		return
 	}
 	v.wrap, v.wrapWidth = on, width
+	v.rewrap()
+}
+
+// setWrapIndent sets where the rows after a wrapped line's first start.
+func (v *view) setWrapIndent(m WrapIndent) {
+	if m == v.wrapIndentMode {
+		return
+	}
+	v.wrapIndentMode = m
+	if v.wrap {
+		v.rewrap()
+	}
+}
+
+// rewrap measures the rows of the lines again.
+func (v *view) rewrap() {
 	v.stylesDirty = true
-	v.heights.wraps.reset(v.text.LineCount(), on)
+	v.heights.wraps.reset(v.text.LineCount(), v.wrap)
 	v.heights.dirty = true
 	v.wrapAt = 0
 	v.lines.m = nil
@@ -1533,10 +1551,17 @@ func lastBreak(s string, start, end int) int {
 }
 
 // wrapIndent is how far rows after the first are indented: as far as the
-// line, but no more than half the wrap width.
+// line, none or a level more (WrapIndent), but no more than half the wrap
+// width.
 func (v *view) wrapIndent(s string) float32 {
+	if v.wrapIndentMode == WrapIndentNone {
+		return 0
+	}
 	n := len(s) - len(strings.TrimLeft(s, " "))
 	w := v.widths.width(s[:n])
+	if v.wrapIndentMode == WrapIndentDeeper {
+		w += float32(v.tabSize) * v.widths.width(" ")
+	}
 	return min(w, v.wrapWidth/2)
 }
 

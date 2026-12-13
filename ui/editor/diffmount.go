@@ -236,6 +236,7 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 		d.oldView.sync(nil)
 		d.oldView.sys = ed.view.sys
 		d.oldView.setStyle(ed.view.font, ed.o.lineHeight, scale, ed.tabSize())
+		d.oldView.setWrapIndent(ed.view.wrapIndentMode)
 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
 		d.prepare()
 		ed.layout(w, h, scale)

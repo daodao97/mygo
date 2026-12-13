@@ -826,6 +826,7 @@ func (d *DiffState) fit() {
 		ed := &d.eds[1]
 		d.oldView.sys = ed.view.sys
 		d.oldView.setStyle(ed.view.font, ed.o.lineHeight, max(1, ed.view.scale), ed.tabSize())
+		d.oldView.setWrapIndent(ed.view.wrapIndentMode)
 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
 	}
 	d.split.gap = d.bridgeGap()

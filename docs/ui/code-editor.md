@@ -203,7 +203,10 @@ st.OnInput = func(ev editor.InputEvent) bool {
 ## Options
 
 - `SoftWrap` wraps lines at the editor's width or `WrapColumn`; CJK wrapping
-  respects opening and closing punctuation.
+  respects opening and closing punctuation. `WrapIndent` is where the rows
+  after a line's first start: as far in as the line (`WrapIndentSame`, the
+  default), at the left edge (`WrapIndentNone`), or a level deeper
+  (`WrapIndentDeeper`).
 - `LineNumbers` (`LineNumbersOn`, `LineNumbersRelative`, `LineNumbersOff`),
   `GutterDigits` (3 when zero), `GutterPadding` (the space between the
   gutter and the text: 4 DIPs with a gutter and 8 without when zero, none

@@ -33,6 +33,7 @@ type options struct {
 	tabSize             int
 	indent              IndentStyle
 	wrap                bool
+	wrapIndent          WrapIndent
 	wrapColumn          int
 	lineNumbers         LineNumbers
 	whitespace          Whitespace
