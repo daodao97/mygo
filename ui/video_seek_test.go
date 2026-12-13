@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -268,6 +269,28 @@ func TestAPNGDuplicateIHDR(t *testing.T) {
 	}
 	if _, err := NewAPNGDecoder(b.Bytes()); err == nil {
 		t.Fatal("a PNG of a second header decoded")
+	}
+}
+
+// A header claiming a huge picture holds no canvas: the decoder
+// retains an RGBA of the claimed size from construction, before any
+// frame's pixel data is validated, so the claim itself is capped.
+func TestAPNGHugeIHDRRefused(t *testing.T) {
+	var idat bytes.Buffer
+	zw := zlib.NewWriter(&idat)
+	zw.Write([]byte{0, 0, 0, 0, 255})
+	zw.Close()
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr, 16384)
+	binary.BigEndian.PutUint32(ihdr[4:], 16384)
+	ihdr[8], ihdr[9] = 8, 6
+	var b bytes.Buffer
+	b.Write(pngSignature)
+	writeChunk(&b, "IHDR", ihdr)
+	writeChunk(&b, "IDAT", idat.Bytes())
+	writeChunk(&b, "IEND", nil)
+	if _, err := NewAPNGDecoder(b.Bytes()); err == nil {
+		t.Fatal("a PNG claiming 16384x16384 on 75 bytes decoded")
 	}
 }
 
