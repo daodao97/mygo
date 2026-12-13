@@ -74,7 +74,7 @@ ui.ScrollView().Ref(&feed).Children(posts)
 ui.Button("Back to top").OnClick(func() { feed.ScrollTo(0, 0, ui.Smooth) })
 ```
 
-在 [List](list.md) 或 [GridView](grid-view.md) 上，`y` 是已知的行高算出的向下距离，同样可以平滑滚动。
+在 [List](list.md) 或 [GridView](grid-view.md) 上，`y` 是已知的行高算出的向下距离，同样可以平滑滚动。在 [TextArea](text-input.md#滚动文本) 上，它滚动文本，不移动光标。
 
 ## 保持位置
 

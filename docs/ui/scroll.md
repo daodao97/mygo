@@ -114,7 +114,9 @@ ui.Button("Back to top").OnClick(func() { feed.ScrollTo(0, 0, ui.Smooth) })
 ```
 
 On a [List](list.md) or a [GridView](grid-view.md), `y` is as far down as
-the heights of its rows known put it, and it glides there too.
+the heights of its rows known put it, and it glides there too. On a
+[TextArea](text-input.md#scrolling-the-text), it scrolls the text without
+moving the caret.
 
 ## Keeping the place
 
