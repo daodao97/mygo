@@ -190,6 +190,17 @@ ui.Box().Style(s.Width(200), s.Height(40)).Draw(func(p *ui.Painter, r ui.Rect) {
 })
 ```
 
+The layout is a `*ui.TextLayout`. Shaping is cached, so shaping in every
+`Draw` is cheap; a control that paints a lot of text, or reads its carets
+and lines between draws, can keep the layout in a field instead and shape
+it again only when its text, style or width changes:
+
+```go
+type gauge struct{ label *ui.TextLayout }
+
+func (g *gauge) setText(v string) { g.label = ui.ShapeText(v, s.FontWeight(s.Semibold), 0) }
+```
+
 `p.TextColored(layout, x, y, baseColor, colorAt)` overrides per-rune
 colors, and `p.Decorate(layout, x, y, from, to, color, underline, strike)`
 draws underlines and strikethroughs over a rune range.

@@ -1370,7 +1370,7 @@ type textPainter interface {
 }
 
 // Text paints a text laid out with ShapeText at (x, y), in c.
-func (p *Painter) Text(l *text.Layout, x, y float32, c style.Color) { p.glyphs(l, x, y, c, nil) }
+func (p *Painter) Text(l *TextLayout, x, y float32, c style.Color) { p.glyphs(l, x, y, c, nil) }
 
 // glyphs paints the glyphs of l at (x, y) in c, or in the color colorAt
 // gives the cluster of a glyph, when it gives one.
@@ -1484,7 +1484,7 @@ func (c *Context) TextSystem() *text.System { return c.e.text }
 // paint with Painter.Text: as a text of that style lays out, its letter
 // spacing and font features with it, cut to its MaxLines or SingleLine
 // with "…" (Layout.Truncated reports it).
-func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *text.Layout {
+func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *TextLayout {
 	e := c.e
 	st := e.styles.resolveAttrs(attrs)
 	fam, size := st.Font, st.FontSize
@@ -1501,7 +1501,7 @@ func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *text.Lay
 // wrapping at width (0 for none): each span in the font its Style gives
 // over attrs', and attrs in the theme's font and size where it names
 // none. A table sizes its columns so, from what its cells show.
-func (c *Context) ShapeRichText(spans []Span, attrs style.Attr, width float32) *text.Layout {
+func (c *Context) ShapeRichText(spans []Span, attrs style.Attr, width float32) *TextLayout {
 	e := c.e
 	st := e.styles.resolveAttrs(attrs)
 	fam, size := st.Font, st.FontSize

@@ -407,13 +407,13 @@ func (c *Context) OpenURL(url string) { c.e.openURL(url) }
 // TextColored paints a text laid out with ShapeText at (x, y), each glyph
 // in the color colorAt gives the rune it shows (its first, in a cluster),
 // or in c where it gives none.
-func (p *Painter) TextColored(l *text.Layout, x, y float32, c style.Color, colorAt func(rune int) (style.Color, bool)) {
+func (p *Painter) TextColored(l *TextLayout, x, y float32, c style.Color, colorAt func(rune int) (style.Color, bool)) {
 	p.glyphs(l, x, y, c, colorAt)
 }
 
 // Decorate paints the underline (under) and the strikethrough (strike) of
 // the runes from from to to of l, laid out at (x, y), in c.
-func (p *Painter) Decorate(l *text.Layout, x, y float32, from, to int, c style.Color, under, strike bool) {
+func (p *Painter) Decorate(l *TextLayout, x, y float32, from, to int, c style.Color, under, strike bool) {
 	p.decorate(l, x, y, from, to, c, under, strike)
 }
 
@@ -422,7 +422,7 @@ func (p *Painter) Decorate(l *text.Layout, x, y float32, from, to int, c style.C
 // for what an app sizes before it shows, as a chip drawn in a rich text.
 // The style's MaxLines or SingleLine cut it with "…", as a text's.
 // Paint it with Painter.Text.
-func ShapeText(s string, attrs style.Attr, width float32) *text.Layout {
+func ShapeText(s string, attrs style.Attr, width float32) *TextLayout {
 	st := resolved(attrs)
 	size := st.FontSize
 	if size == 0 {
