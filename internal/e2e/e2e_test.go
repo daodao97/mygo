@@ -2184,6 +2184,12 @@ window.drag = (target, type, x, y) => {
   dt.items.add(new File(["hi"], "dropped.txt"));
   return !target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y }));
 };
+// As drag, of data by type instead of a file.
+window.dragData = (data, type, x, y) => {
+  const dt = new DataTransfer();
+  for (const t in data) dt.setData(t, data[t]);
+  return !document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y }));
+};
 </script></body>`, "")
 	waitFor(t, w, "window.drag")
 	expectDrop := func(want bool, what string) *mygo.FileDropEvent {
@@ -2239,6 +2245,26 @@ window.drag = (target, type, x, y) => {
 		t.Error("an unhandled file drop was not canceled")
 	}
 	expectDrop(true, "unhandled area")
+
+	// WebKitGTK since 2.50.3 hides the files from the page, which sees a URI
+	// list alone; links come with their text, and are the engine's.
+	if runtime.GOOS == "linux" {
+		setDroppedFiles(w, []string{path})
+		if canceled := eval(`dragData({ "text/uri-list": "", "text/html": "a" }, "dragover", 50, 200)`); canceled != true {
+			t.Error("a drag of hidden files was not accepted")
+		}
+		if canceled := eval(`dragData({ "text/uri-list": "", "text/html": "a" }, "drop", 50, 200)`); canceled != true {
+			t.Error("a drop of hidden files was not canceled")
+		}
+		if e := expectDrop(true, "hidden files"); len(e.Paths) != 1 || e.Paths[0] != path || e.X != 50 || e.Y != 200 {
+			t.Errorf("hidden files: %+v", e)
+		}
+		setDroppedFiles(w, []string{path})
+		if canceled := eval(`dragData({ "text/uri-list": "https://example.com/", "text/plain": "https://example.com/" }, "drop", 50, 200)`); canceled != false {
+			t.Error("a dropped link was canceled by the bridge")
+		}
+		expectDrop(false, "link")
+	}
 
 	// A drag that starts in the page is left alone.
 	setDroppedFiles(w, []string{path})

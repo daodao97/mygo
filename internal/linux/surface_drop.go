@@ -27,7 +27,6 @@ var (
 	gtkDropTargetAsyncNew       func(formats ptr, actions int32) ptr
 	gtkDropTargetAsyncSetFmts   func(t, formats ptr)
 	gdkDropGetActions           func(drop ptr) int32
-	gdkDropGetDrag              func(drop ptr) ptr
 	gdkDropFinish               func(drop ptr, action int32)
 	gdkDragBegin                func(surface, device, content ptr, actions int32, dx, dy float64) ptr
 	gdkDragGetSelectedAction    func(drag ptr) int32
@@ -61,7 +60,6 @@ func loadDrops() {
 		mustBind(t, &gtkDropTargetAsyncNew, "gtk_drop_target_async_new")
 		mustBind(t, &gtkDropTargetAsyncSetFmts, "gtk_drop_target_async_set_formats")
 		mustBind(t, &gdkDropGetActions, "gdk_drop_get_actions")
-		mustBind(t, &gdkDropGetDrag, "gdk_drop_get_drag")
 		mustBind(t, &gdkDropFinish, "gdk_drop_finish")
 		mustBind(t, &gdkDragBegin, "gdk_drag_begin")
 		mustBind(t, &gdkDragGetSelectedAction, "gdk_drag_get_selected_action")

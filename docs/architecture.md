@@ -1424,9 +1424,13 @@ document start into the main frame. It installs:
   ignored (`dragstart`/`dragend` tracking), and so are drops the page
   handles; where the page does not handle dragged files, bubbling
   `dragover`/`drop` listeners cancel them, so a drop reaches Go instead of
-  the engine replacing the page with the file. Paths go to Go listeners and,
-  as the `mygo:file-drop` event, to trusted pages only. Event names starting
-  with `mygo:` are reserved.
+  the engine replacing the page with the file. WebKitGTK since 2.50.3 hides
+  dragged files from pages, which see a `text/uri-list` without
+  `text/plain`, so on Linux the bridge takes that for files; a page can make
+  such a drag itself, unseen by the bridge in an iframe, so the backend
+  reads no paths from the drags of the app's own pages. Paths go to Go
+  listeners and, as the `mygo:file-drop` event, to trusted pages only. Event
+  names starting with `mygo:` are reserved.
 
 - The page's theme color (`theme-color.ts`, `Page.ThemeColor`): the first
   `<meta name="theme-color">` of the head whose `media` matches and whose

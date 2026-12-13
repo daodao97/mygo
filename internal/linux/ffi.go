@@ -470,6 +470,7 @@ var (
 	gtkWidgetGetCursor                      func(w ptr) ptr
 	gdkDNDEventGetDrop                      func(e ptr) ptr
 	gdkDropGetFormats                       func(d ptr) ptr
+	gdkDropGetDrag                          func(d ptr) ptr
 	gdkContentFormatsContainMimeType        func(f ptr, mime *byte) bool
 	gtkAboutDialogNew                       func() ptr
 	gtkAboutDialogSetProgramName            func(d ptr, s *byte)
@@ -981,6 +982,7 @@ func load() error {
 	mustBind(t, &gtkWidgetGetCursor, "gtk_widget_get_cursor")
 	mustBind(t, &gdkDNDEventGetDrop, "gdk_dnd_event_get_drop")
 	mustBind(t, &gdkDropGetFormats, "gdk_drop_get_formats")
+	mustBind(t, &gdkDropGetDrag, "gdk_drop_get_drag")
 	mustBind(t, &gdkContentFormatsContainMimeType, "gdk_content_formats_contain_mime_type")
 	mustBind(t, &gtkAboutDialogNew, "gtk_about_dialog_new")
 	mustBind(t, &gtkAboutDialogSetProgramName, "gtk_about_dialog_set_program_name")

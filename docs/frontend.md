@@ -460,6 +460,9 @@ onFileDrop(({ paths, x, y }) => {
 and Go, with `win.OnFileDrop`. The page's own drag and drop keeps working:
 its drop listeners still get the `File` objects, and dropping files where
 the page does not handle them no longer replaces the page with the file.
+On Linux, WebKitGTK 2.50.3 and later keep the `File` objects from pages
+([WebKit bug 323277](https://bugs.webkit.org/show_bug.cgi?id=323277)), so
+there `onFileDrop` is the way to the files.
 
 ## Dark mode
 

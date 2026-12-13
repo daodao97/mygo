@@ -1785,6 +1785,11 @@ func (w *window) readDraggedFiles(drop ptr) {
 	}
 	w.draggedDrop = gObjectRef(drop)
 	w.dragged = nil
+	// A drag of the app's that native UI didn't begin is a page's, maybe an
+	// iframe's, which can name any file.
+	if drag := gdkDropGetDrag(drop); drag != 0 && dragSources[drag] == nil {
+		return
+	}
 	if !gdkContentFormatsContainMimeType(gdkDropGetFormats(drop), cs("text/uri-list")) {
 		return
 	}
