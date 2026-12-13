@@ -124,7 +124,7 @@ func (h *tabHistory) popped(state js.Value, loc string) {
 		e.pages = r.shared(r.entries[0], escapedPathOf(loc))
 		r.entries = append([]*routeEntry{e}, r.entries...)
 		r.base--
-		r.at = 0
+		r.at, r.step = 0, -1
 		r.changed()
 	case k == len(r.entries):
 		r.at = len(r.entries) - 1
@@ -132,6 +132,7 @@ func (h *tabHistory) popped(state js.Value, loc string) {
 	default:
 		// Out of what the router knows: the entry starts its history anew.
 		r.entries, r.at, r.base = []*routeEntry{{loc: loc}}, 0, k+r.base
+		r.step = 0
 		r.changed()
 	}
 }

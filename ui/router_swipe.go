@@ -53,7 +53,7 @@ func (f *fingers) backRouter() *Router {
 // before shows another of. nil where the pages do not slide, or the entry
 // before is the same page with another query.
 func backView(r *Router) (*routeView, *routeEntry) {
-	if r == nil || r.at == 0 || r.Transition != PageAuto || r.stackMoves {
+	if r == nil || r.at == 0 || (r.Transition != PageAuto && r.Transition != PageSlide) || r.stackMoves {
 		return nil, nil
 	}
 	cur, prev := r.entries[r.at], r.entries[r.at-1]
@@ -141,8 +141,10 @@ func (v *routeView) peekStart(prev *routeEntry) {
 	e.unlink(shown.frame.id)
 	e.insert(v.stage.id, shown.frame.id, 0)
 	// The page beneath takes neither the pointer nor the focus until it
-	// shows.
+	// shows. Cache both in temporary layers while the gesture moves them.
 	e.inertRoots = append(e.inertRoots, under.frame.id)
+	e.setSlideLayer(under.frame.id, true, false)
+	e.setSlideLayer(shown.frame.id, true, false)
 	p := &pagePeek{v: v, under: under, shown: shown}
 	v.peek, v.peekX, v.unpeek = p, 0, p.end
 	v.peekAt(0)
@@ -230,6 +232,7 @@ func (p *pagePeek) end(reset bool) {
 			continue
 		}
 		v.still(pg)
+		e.setSlideLayer(pg.frame.id, false, false)
 		pg.frame.baseStyle(pageStyle())
 		if pg.id != v.shown {
 			pg.frame.Hidden(true)

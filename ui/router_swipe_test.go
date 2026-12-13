@@ -122,6 +122,31 @@ func TestRouterSwipeCanceled(t *testing.T) {
 	}
 }
 
+// With PageSlide, a finger takes the page back to one across, as from
+// "/b" to "/a", the page before showing beneath it.
+func TestRouterSwipePageSlide(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	r := NewRouter("/a")
+	r.Transition = PageSlide
+	tt := swipeTester(r)
+	r.Push("/b")
+	tt.Advance(time.Second)
+	swipeFrom(tt, 110)
+	if v := r.views[0]; v.peek == nil || !tt.HasExactText("page /a") || shownX(tt, "page /b") != 100 {
+		t.Fatalf("following: %v, %q, the page at %v", v.peek != nil, tt.Texts(), shownX(tt, "page /b"))
+	}
+	tt.FingerMove(Point{300, 200})
+	tt.Advance(200 * time.Millisecond)
+	tt.FingerUp(Point{300, 200})
+	if r.Path() != "/a" {
+		t.Fatalf("past half the way: at %s", r.Path())
+	}
+	tt.Advance(time.Second)
+	if tt.HasText("page /b") || shownX(tt, "page /a") != 0 {
+		t.Errorf("gone back: %q, at %v", tt.Texts(), shownX(tt, "page /a"))
+	}
+}
+
 // Without a page to go back to, an edge swipe is any other finger; with
 // one that doesn't slide (PageNone), it goes back as it lifts, showing
 // nothing beneath.

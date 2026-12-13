@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/internal/gpu"
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/style"
 )
 
@@ -270,5 +272,212 @@ func TestRouterAnnouncesTitle(t *testing.T) {
 	tt.Click("Profile")
 	if a := tt.Access().Announcements; len(a) != 0 {
 		t.Errorf("the focus went into the page, which was announced: %q", a)
+	}
+}
+
+// TestRouterSlideCachesLayers checks that a router slide renders each moving
+// page into a temporary GPU layer once, reposes those layers without
+// re-rendering their contents on subsequent frames, drops the layers once
+// settled, and falls back to flat painting if a page contains a hole.
+func TestRouterSlideCachesLayers(t *testing.T) {
+	cards := func(prefix string) {
+		Column().Style(style.Gap(8), style.Padding(12)).Children(func() {
+			for i := range 6 {
+				Box().Style(
+					style.Width(360), style.Height(40),
+					style.Radius(16), style.Overflow(style.Clip),
+					style.Background(style.RGB(240, 240, 245)),
+				).Children(func() {
+					Box().Style(
+						style.Width(100), style.Height(32),
+						style.Radius(10), style.Overflow(style.Clip),
+						style.Background(style.RGB(30, 60, 120)),
+					).Children(func() {
+						Text(prefix)
+						_ = i
+					})
+				})
+			}
+		})
+	}
+	r := NewRouter("/home")
+	var homeChild Element
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			switch {
+			case rt.Match("/home"):
+				cards("Home")
+				homeChild = Box().Style(style.Width(40), style.Height(40), style.Background(style.RGB(50, 50, 200)))
+			case rt.Match("/home/detail"):
+				cards("Detail")
+			case rt.Match("/home/hole"):
+				Box().Style(style.Width(100), style.Height(100)).Draw(func(p *Painter, box Rect) {
+					p.s.Ops = append(p.s.Ops, scene.Op{Kind: scene.OpHole, Rect: p.snap(box)})
+				})
+			}
+		})
+	}, 400, 600)
+
+	r.Push("/home/detail")
+	tt.Frame()
+	if !layered(tt) {
+		t.Fatal("sliding pages should render through temporary GPU layers")
+	}
+	layersAfterFirst := tt.Stats().Layers
+	if layersAfterFirst != 2 {
+		t.Fatalf("first slide frame rendered %d layers, want 2", layersAfterFirst)
+	}
+	slid := slices.Clone(tt.scene().Canvases)
+	// Mutating a child inside the outgoing inert page (for example, a button's
+	// press-release animation) must not re-render its frozen slide snapshot.
+	tt.e.handle(func() {
+		homeChild.Style(style.Width(40), style.Height(40), style.Background(style.RGB(200, 50, 50)))
+	})
+	for range 10 {
+		tt.Advance(16 * time.Millisecond)
+	}
+	if got := tt.Stats().Layers; got != layersAfterFirst {
+		t.Errorf("sliding re-rendered layers %d times after the first frame", got-layersAfterFirst)
+	}
+	tt.Advance(slideTime)
+	tt.Frame()
+	if layered(tt) {
+		t.Error("temporary slide layers were not dropped at rest")
+	}
+	for _, c := range slid {
+		if !c.Transient {
+			t.Error("a slide's layer keeps its texture at rest")
+		}
+	}
+
+	// A page containing a hole falls back to flat painting so the hole shows.
+	r.Back()
+	tt.Advance(slideTime)
+	tt.Frame()
+	r.Push("/home/hole")
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("pushing the page with a hole does not slide")
+	}
+	hasHole := false
+	for _, op := range tt.scene().Ops {
+		if op.Kind == scene.OpHole {
+			hasHole = true
+			break
+		}
+	}
+	if !hasHole {
+		t.Error("a sliding page with a hole must fall back to flat painting")
+	}
+	tt.Advance(slideTime)
+	tt.Frame()
+}
+
+func BenchmarkRouterSlide(b *testing.B) {
+	cards := func(prefix string) {
+		Column().Style(style.Gap(8), style.Padding(12)).Children(func() {
+			for range 8 {
+				Box().Style(
+					style.Width(360), style.Height(60),
+					style.Radius(20), style.Overflow(style.Clip),
+					style.Background(style.RGB(240, 240, 245)),
+				).Children(func() {
+					Box().Style(
+						style.Width(120), style.Height(48),
+						style.Radius(14), style.Overflow(style.Clip),
+						style.Background(style.RGB(30, 60, 120)),
+					).Children(func() {
+						Text(prefix)
+					})
+				})
+			}
+		})
+	}
+	r := NewRouter("/home")
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			switch {
+			case rt.Match("/home"):
+				cards("Home card")
+			case rt.Match("/home/detail"):
+				cards("Detail card")
+			}
+		})
+	}, 400, 800)
+	var gb gpu.Builder
+	gb.NoCull = true
+	b.ResetTimer()
+	for b.Loop() {
+		r.Push("/home/detail")
+		tt.Frame()
+		gb.Build(tt.scene(), func(img *scene.Image) uintptr { return uintptr(img.ID()) })
+		for range 15 {
+			tt.Advance(8 * time.Millisecond)
+			gb.Build(tt.scene(), func(img *scene.Image) uintptr { return uintptr(img.ID()) })
+		}
+		tt.Advance(slideTime)
+		tt.Frame()
+		r.Back()
+		tt.Advance(slideTime)
+		tt.Frame()
+	}
+}
+
+// TestRouterPageSlide slides pages in on Push and out on Back even when their
+// path segments do not share a prefix, fades on Replace and under reduced
+// motion, and supports swipe-back.
+func TestRouterPageSlide(t *testing.T) {
+	r := NewRouter("/notes")
+	r.Transition = PageSlide
+	tt := transitionTester(r)
+
+	// Push to unrelated path "/settings" slides in from the right.
+	r.Push("/settings")
+	tt.Frame()
+	if !tt.HasText("All notes") || !tt.HasText("Settings") {
+		t.Fatalf("PageSlide Push should show both pages: %q", tt.Texts())
+	}
+	x0 := shownX(tt, "Settings")
+	tt.Advance(100 * time.Millisecond)
+	x1 := shownX(tt, "Settings")
+	if !(x0 > x1 && x1 > 0) || shownX(tt, "All notes") >= 0 {
+		t.Errorf("PageSlide Push: Settings (%v -> %v), All notes (%v)", x0, x1, shownX(tt, "All notes"))
+	}
+	tt.Advance(slideTime)
+	tt.Frame()
+
+	// Back slides Settings out to the right over All notes.
+	r.Back()
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("Settings") || shownX(tt, "Settings") <= 0 || shownX(tt, "All notes") >= 0 {
+		t.Errorf("PageSlide Back: %q at %v and %v", tt.Texts(), shownX(tt, "Settings"), shownX(tt, "All notes"))
+	}
+	tt.Advance(slideTime)
+	tt.Frame()
+
+	// Forward slides Settings in again, as Push did.
+	r.Forward()
+	tt.Advance(100 * time.Millisecond)
+	if x := shownX(tt, "Settings"); !(x > 0) || shownX(tt, "All notes") >= 0 {
+		t.Errorf("PageSlide Forward: Settings at %v, All notes at %v", x, shownX(tt, "All notes"))
+	}
+	tt.Advance(slideTime)
+	tt.Frame()
+
+	// Replace fades instead of sliding.
+	r.Replace("/notes")
+	tt.Frame()
+	if tt.HasText("Settings") || shownX(tt, "All notes") != 0 {
+		t.Errorf("PageSlide Replace should fade in place: %q at %v", tt.Texts(), shownX(tt, "All notes"))
+	}
+	tt.Advance(fadeTime)
+	tt.Frame()
+
+	// Reduced motion fades instead of sliding.
+	tt.SetReduceMotion(true)
+	r.Push("/settings")
+	tt.Frame()
+	if tt.HasText("All notes") || shownX(tt, "Settings") != 0 {
+		t.Errorf("PageSlide reduced motion should fade in place: %q at %v", tt.Texts(), shownX(tt, "Settings"))
 	}
 }
