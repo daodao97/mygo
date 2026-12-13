@@ -5,6 +5,7 @@ package linux
 import (
 	"errors"
 	"image"
+	"os"
 	"slices"
 	"sync"
 	"unsafe"
@@ -106,7 +107,7 @@ func initDropCallbacks() {
 		if len(d.Data.Formats()) > 0 {
 			// A recognized local source preserves item boundaries and typed values.
 			taken := s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: x, Y: y, Drag: d})
-			gdkDropFinish(drop, dropAction(taken, d.Operation))
+			gdkDropFinish(drop, dropAction(drop, taken, d.Operation))
 			return true
 		}
 		s.cancelPendingDrop()
@@ -195,17 +196,23 @@ func (s *surface) dropRead(drop *gtkDataDrop, mime string, formats []transfer.Fo
 		drop.event.Data = transfer.New(transfer.NewItem(drop.reps...))
 		taken = s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: drop.x, Y: drop.y, Drag: drop.event})
 	}
-	gdkDropFinish(drop.drop, dropAction(taken, drop.event.Operation))
+	gdkDropFinish(drop.drop, dropAction(drop.drop, taken, drop.event.Operation))
 	gObjectUnref(drop.drop)
 }
 
 // dropAction returns the action a drop finishes with: none unless taken.
-func dropAction(taken bool, op transfer.Operation) int32 {
+// A copy of what GDK offers to move alone (Hyprland's, see gtkOffer)
+// finishes with none too: finishing with an action GDK hasn't is an error,
+// and with Move a compositor that tells the source what was chosen, as
+// Hyprland does after 0.57.2, has it delete the files the app only copied.
+func dropAction(drop ptr, taken bool, op transfer.Operation) int32 {
 	switch {
 	case !taken:
 		return 0
 	case op == transfer.Move:
 		return gdkActionMove
+	case gdkDropGetActions(drop)&gdkActionCopy == 0:
+		return 0
 	}
 	return gdkActionCopy
 }
@@ -263,8 +270,18 @@ func gtkOffer(drop ptr) (*platform.DataDragEvent, map[transfer.Format]string) {
 	d.HasFiles = slices.Contains(formats, transfer.URIList)
 	if src := dragSources[gdkDropGetDrag(drop)]; src != nil && src.dragRequest != nil {
 		d.Session = src.dragRequest.Session
+	} else if d.HasFiles && actions == transfer.Move && onHyprland() {
+		// Hyprland up to 0.57.2 chooses Move for any source that can move,
+		// before the target says what it takes, and GDK tells the chosen
+		// action alone: files of file managers can be copied too.
+		d.Offer.Operations, d.Offer.Suggested = transfer.Copy|transfer.Move, transfer.Copy
 	}
 	return d, from
+}
+
+// onHyprland reports whether the app is a Wayland client of Hyprland.
+func onHyprland() bool {
+	return !theBackend.onX11 && os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != ""
 }
 
 func (s *surface) SetDropFormats(formats []transfer.Format) {
