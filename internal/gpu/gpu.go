@@ -338,6 +338,7 @@ type Builder struct {
 	clipShapes   []scene.ClipShape
 	maskShapes   []scene.ClipShape
 	maskSlots    []clipMaskSlot
+	sharedMasks  bool
 	maskUsed     int
 	frame        uint64
 	imageTexture func(*scene.Image) uintptr
@@ -506,7 +507,9 @@ func (b *Builder) Build(s *scene.Scene, image func(*scene.Image) uintptr) *scene
 	b.markEnclosing(s)
 	b.imageTexture = image
 	b.maskUsed = 0
-	b.frame++
+	if !b.sharedMasks {
+		b.frame++
+	}
 	b.clipShapes = b.clipShapes[:0]
 	b.startReplay(s)
 	b.Replayed = 0
@@ -749,7 +752,9 @@ func (b *Builder) Build(s *scene.Scene, image func(*scene.Image) uintptr) *scene
 	b.OpStart = append(b.OpStart, int32(len(b.Instances)))
 	b.endReplay()
 	b.joinLast()
-	b.dropIdleMasks(idleMaskBytes)
+	if !b.sharedMasks {
+		b.dropIdleMasks(idleMaskBytes)
+	}
 	b.imageTexture = nil
 	return s
 }
@@ -914,6 +919,22 @@ func (b *Builder) markEnclosing(s *scene.Scene) {
 
 // Release frees the retained clipping resources and instance buffers.
 func (b *Builder) Release() { *b = Builder{} }
+
+// ShareMasks borrows from's clip mask cache for an offscreen Build pass on the
+// same frame so canvas layers reuse clip masks already rasterized by the main
+// scene (and vice versa). Call ReturnMasks after Build completes.
+func (b *Builder) ShareMasks(from *Builder) {
+	b.maskSlots = from.maskSlots
+	b.frame = from.frame + 1
+	b.sharedMasks = true
+}
+
+// ReturnMasks returns the borrowed clip mask cache to to after Build.
+func (b *Builder) ReturnMasks(to *Builder) {
+	to.maskSlots = b.maskSlots
+	b.maskSlots = nil
+	b.sharedMasks = false
+}
 
 // add appends an instance within the current clip, starting a batch when
 // the scissor rectangle or the image changes, or after an effect's.

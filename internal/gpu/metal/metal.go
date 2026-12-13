@@ -490,8 +490,11 @@ type Renderer struct {
 	empty  id // a texture to bind where there is none
 	images map[uint64]*texture
 	video  videoState
-	// canvases are the textures canvases are drawn into.
-	canvases map[uint64]*canvasTexture
+	// canvases are the textures canvases are drawn into; canvasPool holds
+	// recently released render-target textures so transient slide/effect
+	// layers avoid reallocating full-screen textures on every transition.
+	canvases   map[uint64]*canvasTexture
+	canvasPool []*canvasTexture
 	// atlases are the atlases of the frame being drawn, which mask and
 	// color hold: a canvas's scene may draw from its own (scene.Scene.Own).
 	atlases [2]*scene.Atlas
@@ -1316,7 +1319,12 @@ func (r *Renderer) drawCanvas(cb id, c *scene.Image) error {
 	}
 	t := r.canvases[c.ID()]
 	if t == nil {
-		t = &canvasTexture{canvas: weak.Make(c)}
+		t = r.takePooledCanvas(c.W, c.H)
+		if t == nil {
+			t = &canvasTexture{}
+		}
+		t.canvas = weak.Make(c)
+		t.ver = 0
 		r.canvases[c.ID()] = t
 	}
 	t.lastFrame = r.frame
@@ -1369,7 +1377,10 @@ func (r *Renderer) drawCanvas(cb id, c *scene.Image) error {
 	t.b.NoCull, t.b.NoShadowSplit, t.b.NoRingSplit, t.b.NoCornerSplit = r.b.NoCull, r.b.NoShadowSplit, r.b.NoRingSplit, r.b.NoCornerSplit
 	t.b.NoClasses, t.b.GeneralClasses = r.b.NoClasses, r.b.GeneralClasses
 	t.b.GeneralFill, t.b.NoClipSkip = r.b.GeneralFill, r.b.NoClipSkip
-	if err := r.drawInto(cb, cs, t.tex, &t.drawState); err != nil {
+	t.b.ShareMasks(&r.b)
+	err := r.drawInto(cb, cs, t.tex, &t.drawState)
+	t.b.ReturnMasks(&r.b)
+	if err != nil {
 		return err
 	}
 	t.ver = c.Version()
@@ -2144,6 +2155,11 @@ func (r *Renderer) releaseTextures() {
 		t.drawState.release()
 		delete(r.canvases, key)
 	}
+	for _, t := range r.canvasPool {
+		release(&t.tex)
+		t.drawState.release()
+	}
+	r.canvasPool = nil
 	r.drawState.release()
 	for i := range r.blurred {
 		release(&r.blurred[i].tex)
@@ -2423,11 +2439,56 @@ func (r *Renderer) sweep() {
 			delete(r.images, key)
 		}
 	}
+	// The targets pooled at the sweep before that no canvas took go: the
+	// pool spares the next transition's allocation, not memory for good,
+	// as iOS trims only on memory warnings.
+	r.canvasPool = slices.DeleteFunc(r.canvasPool, func(t *canvasTexture) bool {
+		if r.frame-t.lastFrame < sweepEvery {
+			return false
+		}
+		release(&t.tex)
+		t.drawState.release()
+		return true
+	})
 	for key, t := range r.canvases {
 		if c := t.canvas.Value(); c == nil || c.Transient && t.lastFrame != r.frame {
-			release(&t.tex)
-			t.drawState.release()
 			delete(r.canvases, key)
+			r.recycleCanvas(t)
 		}
 	}
+}
+
+const maxCanvasPool = 4
+
+// takePooledCanvas returns a recycled or dead canvasTexture matching (w, h),
+// reusing its Metal render target and instance buffers without allocation.
+func (r *Renderer) takePooledCanvas(w, h int) *canvasTexture {
+	for i := len(r.canvasPool) - 1; i >= 0; i-- {
+		t := r.canvasPool[i]
+		if t.tex != 0 && t.w == w && t.h == h {
+			r.canvasPool = append(r.canvasPool[:i], r.canvasPool[i+1:]...)
+			return t
+		}
+	}
+	for key, t := range r.canvases {
+		if t.canvas.Value() == nil && t.lastFrame < r.frame && t.tex != 0 && t.w == w && t.h == h {
+			delete(r.canvases, key)
+			return t
+		}
+	}
+	return nil
+}
+
+// recycleCanvas keeps up to maxCanvasPool render targets for reuse across
+// transitions, freeing excess ones immediately.
+func (r *Renderer) recycleCanvas(t *canvasTexture) {
+	if t.tex != 0 && len(r.canvasPool) < maxCanvasPool {
+		t.canvas = weak.Pointer[scene.Image]{}
+		t.ver = 0
+		t.lastFrame = r.frame // when it was pooled
+		r.canvasPool = append(r.canvasPool, t)
+		return
+	}
+	release(&t.tex)
+	t.drawState.release()
 }

@@ -363,8 +363,14 @@ func (b *Builder) clipTexture(c *clip, shapes []scene.ClipShape) uintptr {
 				break
 			}
 		}
-		if reuse < 0 && m.frame == b.frame-1 && m.slot == c.maskSlot {
-			reuse = i
+		if reuse < 0 {
+			if b.sharedMasks {
+				if m.frame+1 < b.frame {
+					reuse = i
+				}
+			} else if m.frame == b.frame-1 && m.slot == c.maskSlot {
+				reuse = i
+			}
 		}
 	}
 	if found < 0 {
