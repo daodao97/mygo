@@ -748,11 +748,14 @@ type SurfaceEvent struct {
 	// marks scrolling that continues after the fingers leave a touchpad.
 	// Swipe marks a touchpad's scroll that may be a swipe between pages
 	// (macOS): the content then reports whether it took the scroll
-	// sideways, for the swipe goes on where it did not.
+	// sideways, for the swipe goes on where it did not. Phase is where in
+	// a touchpad's scrolling gesture PointerScroll is, where the platform
+	// tells it.
 	DX, DY   float64
 	Precise  bool
 	Momentum bool
 	Swipe    bool
+	Phase    ScrollPhase
 	// Scale is PointerZoom's, and Rotation the radians clockwise two fingers
 	// turned since the last, on touch screens.
 	Scale, Rotation float64
@@ -823,6 +826,25 @@ type SurfaceEvent struct {
 	// SurfaceEvent; the refreshes go on meanwhile.
 	Paced bool
 }
+
+// ScrollPhase is where a PointerScroll is in the gesture of the fingers
+// on a touchpad: ScrollNoPhase for a wheel, the momentum after the
+// fingers left, and where the platform does not tell.
+type ScrollPhase uint8
+
+const (
+	ScrollNoPhase ScrollPhase = iota
+	// ScrollBegan is the gesture's first event: the fingers touched the
+	// touchpad, or began to scroll.
+	ScrollBegan
+	// ScrollMoved is the fingers moving.
+	ScrollMoved
+	// ScrollEnded is the fingers lifting, the momentum to follow.
+	ScrollEnded
+	// ScrollCanceled ends a gesture that did not complete: the fingers
+	// lifted without scrolling, or the system took them.
+	ScrollCanceled
+)
 
 // PointerKind is the kind of device of a pointer event.
 type PointerKind uint8

@@ -756,6 +756,19 @@ func (t *Tester) Scroll(p Point, dx, dy float32) {
 	t.Frame()
 }
 
+// SendScroll scrolls at p as the platform tells ev: by ev.DX and ev.DY,
+// with its Precise, Momentum, Phase and Mods (its X and Y are p's), the
+// pointer moved there first. A test plays a touchpad's gesture with it,
+// ScrollBegan to ScrollEnded, and the momentum after.
+func (t *Tester) SendScroll(p Point, ev ScrollEvent) {
+	if e := t.e; !e.pointerIn || e.pointer != p {
+		t.pev(platform.SurfaceEvent{Kind: platform.PointerMove, X: float64(p.X), Y: float64(p.Y), Mods: platform.Modifiers(ev.Mods)})
+	}
+	t.e.event(platform.SurfaceEvent{Kind: platform.PointerScroll, X: float64(p.X), Y: float64(p.Y), DX: float64(ev.DX), DY: float64(ev.DY),
+		Precise: ev.Precise, Momentum: ev.Momentum, Phase: platform.ScrollPhase(ev.Phase), Mods: platform.Modifiers(ev.Mods)})
+	t.Frame()
+}
+
 // Key presses key with mods and lets go of it. While an input method
 // composes in the focus, a key without Ctrl or Super is the input
 // method's, as each platform's filter has it (Compose).

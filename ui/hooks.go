@@ -441,8 +441,38 @@ type ScrollEvent struct {
 	// scrolling a touchpad keeps on with after the fingers left it.
 	DX, DY            float32
 	Precise, Momentum bool
-	Mods              Modifiers
+	// Phase is where the scroll is in the gesture of the fingers on a
+	// touchpad, from ScrollBegan to ScrollEnded or ScrollCanceled, for a
+	// view that follows the fingers and settles as they lift, as a
+	// reader turning its pages. The momentum after the lift has none.
+	Phase ScrollPhase
+	Mods  Modifiers
 }
+
+// ScrollPhase is where a scroll is in the gesture of the fingers on a
+// touchpad (ScrollEvent.Phase). macOS tells it, Windows of a precision
+// touchpad, and Linux on Wayland; a wheel's scrolls have none, nor the
+// momentum after the fingers left, nor what other platforms send, where
+// a view tells the lift by the scrolls stopping.
+type ScrollPhase uint8
+
+const (
+	// ScrollNoPhase is a scroll outside a touchpad's gesture: a wheel's,
+	// the momentum after it, or one of a platform that does not tell.
+	ScrollNoPhase = ScrollPhase(platform.ScrollNoPhase)
+	// ScrollBegan is a gesture's first scroll, which may move nothing:
+	// the fingers touched the touchpad (macOS), or began to scroll.
+	ScrollBegan = ScrollPhase(platform.ScrollBegan)
+	// ScrollMoved is the fingers moving.
+	ScrollMoved = ScrollPhase(platform.ScrollMoved)
+	// ScrollEnded is the fingers lifting, which moves nothing; Momentum
+	// scrolls may follow.
+	ScrollEnded = ScrollPhase(platform.ScrollEnded)
+	// ScrollCanceled ends a gesture that did not complete, which moves
+	// nothing: the fingers rested and lifted without scrolling (macOS),
+	// or the system took them.
+	ScrollCanceled = ScrollPhase(platform.ScrollCanceled)
+)
 
 // Distance returns how far the scroll goes in DIPs, as scroll containers
 // move: DX and DY.

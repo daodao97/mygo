@@ -162,6 +162,7 @@ type surface struct {
 	cursor    platform.Cursor
 	inside    bool
 	swipe     swipeTrack
+	gesture   scrollGesture
 	// capture gives the content every key pressed first (CaptureKeys).
 	capture bool
 	// secondaryClick is set while the primary button is down for a secondary
@@ -989,7 +990,8 @@ func scrollWheel(s *surface, ev id) {
 	}
 	swipe := s.swipe.swiping(phase)
 	mods := eventMods(ev)
-	taken := s.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Momentum: momentum, Swipe: swipe, Mods: mods})
+	taken := s.send(platform.SurfaceEvent{Kind: platform.PointerScroll, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Momentum: momentum, Swipe: swipe,
+		Phase: s.gesture.phase(phase), Mods: mods})
 	if !swipe {
 		return
 	}

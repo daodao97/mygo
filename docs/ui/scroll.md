@@ -253,7 +253,50 @@ ui.Box().Style(s.Grow(1)).OnScroll(func(ev ui.ScrollEvent) bool {
 ```
 
 `ui.ScrollEvent` carries `X`, `Y` (element-relative pointer coordinates),
-`DX`, `DY`, `Precise`, `Momentum`, and `Mods`.
+`DX`, `DY`, `Precise`, `Momentum`, `Phase`, and `Mods`.
+
+### Following the fingers
+
+`Phase` tells where a scroll is in the gesture of the fingers on a
+touchpad, for a view that follows them and settles as they lift, as a
+reader turning its pages or a carousel springing back:
+
+- `ui.ScrollBegan`: the gesture's first scroll, which may move nothing.
+  On macOS it comes as the fingers touch the touchpad, before they move:
+  stop what the view animates there.
+- `ui.ScrollMoved`: the fingers moving.
+- `ui.ScrollEnded`: the fingers lifting. It moves nothing, and `Momentum`
+  scrolls may follow.
+- `ui.ScrollCanceled`: a gesture that did not complete, as fingers that
+  rested on the touchpad and lifted without scrolling (macOS).
+- `ui.ScrollNoPhase`: a wheel's scroll, the momentum after a gesture, and
+  every scroll where the platform does not tell.
+
+macOS tells the phases, Windows of a precision touchpad, and Linux on
+Wayland. Elsewhere (X11, browsers, phones' wheels) scrolls have no
+phase, and a view tells the lift by the scrolls stopping.
+
+```go
+var drag float32
+ui.Box().OnScroll(func(ev ui.ScrollEvent) bool {
+	switch ev.Phase {
+	case ui.ScrollBegan, ui.ScrollMoved:
+		drag += ev.DX
+		follow(drag)
+	case ui.ScrollEnded:
+		settle(drag) // the next page, or back
+		drag = 0
+	case ui.ScrollCanceled:
+		settle(0)
+		drag = 0
+	default:
+		return false // a wheel, or momentum: the scroll containers'
+	}
+	return true
+})
+```
+
+`Tester.SendScroll` plays such a gesture in tests.
 
 For custom virtualized widgets placed inside a `ScrollView` (such as a
 full-height editor), `Element.Placer` paired with `Element.Shown()`

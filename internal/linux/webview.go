@@ -49,7 +49,7 @@ func initWebViewCallbacks() {
 		s := w.host.surface
 		sx, sy := surfacePoint(event)
 		x, y := w.host.toWidget(s.area, sx, sy)
-		s.send(scrollEvent(event, x, y))
+		s.send(s.scrollEvent(event, x, y))
 		return true
 	})
 	// A key the page leaves unhandled, which WebKit forwards to the view's

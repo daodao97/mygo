@@ -62,7 +62,9 @@ send input at explicit `ui.Point` coordinates, whatever is there.
   (a pen at a pressure, for `PointerEvent.Pointer` and `Pressure`),
   `tt.Drag(from, to)`, `tt.Scroll(p, dx, dy)` (precise touchpad scroll),
   `tt.Wheel(p, dx, dy, precise, mods)` (precise DIPs or mouse wheel lines
-  of 40 DIPs each), and `tt.Pinch(p, scale)`.
+  of 40 DIPs each), `tt.SendScroll(p, ev)` (a `ScrollEvent` as the
+  platform sends it, its `Phase` and `Momentum` too, to play a touchpad's
+  gesture from `ScrollBegan` to `ScrollEnded`), and `tt.Pinch(p, scale)`.
 - **Touch.** `tt.FingerDown(p)`, `tt.FingerMove(p)`, `tt.FingerUp(p)`,
   `tt.FingerCancel()` (panning, flinging and overscroll, as on phones),
   `tt.FingersMoving()` (whether a fling or bounce is still running),
