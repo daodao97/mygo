@@ -48,12 +48,11 @@ func (f *fingers) backRouter() *Router {
 	return nil
 }
 
-// backView returns the view whose page a gesture going back moves in r,
-// and the entry it goes back to: the shallowest view whose page the entry
-// before shows another of. nil where the pages do not slide, or the entry
-// before is the same page with another query.
-func backView(r *Router) (*routeView, *routeEntry) {
-	if r == nil || r.at == 0 || (r.Transition != PageAuto && r.Transition != PageSlide) || r.stackMoves {
+// backRouteView returns the shallowest view whose page going back in r
+// replaces, and the entry it goes back to. nil when r cannot go back or
+// the entry before shows the same page (as with another query).
+func backRouteView(r *Router) (*routeView, *routeEntry) {
+	if r == nil || r.at == 0 {
 		return nil, nil
 	}
 	cur, prev := r.entries[r.at], r.entries[r.at-1]
@@ -67,13 +66,25 @@ func backView(r *Router) (*routeView, *routeEntry) {
 	for _, v := range r.views {
 		if v.level == level && v.shown == cur.pages[level] && v.pages[v.shown] != nil &&
 			(v.parent == nil || v.parent.page.id == cur.pages[level-1]) {
-			if v.c.e.reduceMotion {
-				return nil, nil
-			}
 			return v, prev
 		}
 	}
 	return nil, nil
+}
+
+// backView returns the view whose page a gesture going back moves in r,
+// and the entry it goes back to: the shallowest view whose page the entry
+// before shows another of. nil where the pages do not slide, or the entry
+// before is the same page with another query.
+func backView(r *Router) (*routeView, *routeEntry) {
+	if r == nil || (r.Transition != PageAuto && r.Transition != PageSlide) || r.stackMoves {
+		return nil, nil
+	}
+	v, prev := backRouteView(r)
+	if v == nil || v.c.e.reduceMotion {
+		return nil, nil
+	}
+	return v, prev
 }
 
 // startSwipe starts a gesture going back in the Router the Back key goes

@@ -251,8 +251,9 @@ type touchPan struct {
 	axes   panAxes
 	// holds is the element waiting for a long press.
 	holds nodeID
-	// edge says it swipes back from the screen's edge.
-	edge bool
+	// edge says it swipes back from the screen's edge, and edgeRTL
+	// whether it started from the right edge.
+	edge, edgeRTL bool
 	// lifted says it long-pressed what drags a value (Element.Drag): its
 	// moves drag it as the pointer's do.
 	lifted bool
@@ -418,7 +419,11 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 			t.sample(f.now(), ev.TouchTime, x, y)
 			t.lx, t.ly = x, y
 			if e.width > 0 {
-				f.swipeTo(abs32(x-t.x0) / e.width)
+				d := x - t.x0
+				if t.edgeRTL {
+					d = -d
+				}
+				f.swipeTo(d / e.width)
 			}
 			return true
 		}
@@ -436,7 +441,11 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 				t.sample(f.now(), ev.TouchTime, x, y)
 				t.lx, t.ly = x, y
 				if e.width > 0 {
-					f.swipeTo(abs32(dx) / e.width)
+					d := dx
+					if t.edgeRTL {
+						d = -d
+					}
+					f.swipeTo(d / e.width)
 				}
 				return true
 			}
@@ -1508,6 +1517,31 @@ func (f *fingers) haptic(kind string) {
 	}
 }
 
+// edgeSwipeRTL reports whether the back swipe starts from the right edge:
+// the layout direction of the Router's stage (or the shortcut's element)
+// that KeyBack goes back in, falling back to the window's direction.
+func (f *fingers) edgeSwipeRTL() bool {
+	e := f.e
+	if r := f.backRouter(); r != nil {
+		if v, _ := backRouteView(r); v != nil {
+			return e.rtlAt(v.stage.id)
+		}
+		if len(r.views) > 0 {
+			return e.rtlAt(r.views[len(r.views)-1].stage.id)
+		}
+	}
+	for i := len(e.shortcuts) - 1; i >= 0; i-- {
+		s := e.shortcuts[i]
+		if s.key == KeyBack && s.mods == 0 && !e.shortcutHeld(s.at) && s.takes() {
+			if s.at != 0 {
+				return e.rtlAt(s.at)
+			}
+			break
+		}
+	}
+	return e.rtl
+}
+
 // startEdgeSwipe starts iOS's swipe back from the screen's edge, the left
 // one or right to left the right, where the content goes back: the page
 // shown follows the finger, over the page before, where a Router's pages
@@ -1519,7 +1553,8 @@ func (f *fingers) startEdgeSwipe(dx float32) bool {
 	if overscrollKind != overscrollBounce || !e.takesKey(KeyBack) {
 		return false
 	}
-	if e.rtl {
+	rtl := f.edgeSwipeRTL()
+	if rtl {
 		if t.x0 < e.width-edgeReach || dx >= 0 {
 			return false
 		}
@@ -1535,7 +1570,7 @@ func (f *fingers) startEdgeSwipe(dx float32) bool {
 	} else {
 		f.cancelPress()
 	}
-	t.edge = true
+	t.edge, t.edgeRTL = true, rtl
 	f.startSwipe()
 	return true
 }
@@ -1544,7 +1579,7 @@ func (f *fingers) startEdgeSwipe(dx float32) bool {
 // side it went at speed, in DIPs a second; else the page slides back.
 func (f *fingers) endEdgeSwipe(was touchPan, x, speed float32) {
 	d := x - was.x0
-	if f.e.rtl {
+	if was.edgeRTL {
 		d, speed = -d, -speed
 	}
 	if d > f.e.width/2 || speed > swipeThrow {
