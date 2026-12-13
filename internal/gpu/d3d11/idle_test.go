@@ -40,3 +40,37 @@ func TestIdleReleasesCollectedImages(t *testing.T) {
 	}
 	runtime.KeepAlive(live)
 }
+
+// TestSweepReleasesCollectedImages checks that the sweep, as frames go
+// by, frees the texture of an image collected without waiting for the
+// frames that free those not drawn, and keeps a live one's.
+func TestSweepReleasesCollectedImages(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	r, err := New(hiddenWindow(t, 64, 64))
+	if err != nil {
+		t.Skip("no Direct3D 11:", err)
+	}
+	defer r.Release()
+	live := scene.NewImageRGBA(16, 16, make([]byte, 16*16*4))
+	stale := scene.NewImageRGBA(16, 16, make([]byte, 16*16*4))
+	liveID, staleID := live.ID(), stale.ID()
+	if r.imageView(live) == 0 || r.imageView(stale) == 0 {
+		t.Fatal("could not upload both images")
+	}
+	liveTexture := r.images[liveID]
+	staleSource := weak.Make(stale)
+	stale = nil
+	runtime.GC()
+	if staleSource.Value() != nil {
+		t.Fatal("texture cache retains the source image")
+	}
+	r.sweep()
+	if r.images[staleID] != nil {
+		t.Error("the sweep kept the collected image's texture")
+	}
+	if r.images[liveID] != liveTexture {
+		t.Error("the sweep freed the texture of a live image")
+	}
+	runtime.KeepAlive(live)
+}
