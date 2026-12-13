@@ -539,6 +539,7 @@ func (ed *editor) followOptions() {
 	if ed.opts != nil {
 		ed.o = ed.opts()
 	}
+	ed.view.semantic.set(ed.o.semantic)
 	if ed.c == nil {
 		return
 	}
@@ -716,6 +717,13 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 	h.f32(l.rowHeight)
 	// Offsets relative to the line's start, which an edit above moves.
 	a, z := l.start, l.start+len(l.text)
+	for _, t := range v.semantic.between(a, z) {
+		if t.Start < z && t.End > a {
+			h.int(max(t.Start, a) - a)
+			h.int(min(t.End, z) - a)
+			h.int(int(t.Kind))
+		}
+	}
 	// The gutter: the number, the caret's line, marks, folds, changes.
 	cur := v.text.LineOf(ed.primary().head)
 	n := line + 1

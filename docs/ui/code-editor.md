@@ -300,6 +300,22 @@ the background on immutable snapshots and call `invalidate()` when ready. A
 highlighter may also implement `SyntaxSelector`, `Folder`, `BracketMatcher`,
 and `Indenter`.
 
+### Semantic highlighting
+
+What a language server or a parser knows beyond the tokenizer goes in
+`State.SemanticTokens`: byte ranges of the text, each with a `TokenKind`
+whose color in the theme shows over the tokenizer's. Where they overlap,
+the one starting later shows.
+
+```go
+st.SemanticTokens = []editor.SemanticToken{
+	{Start: 4, End: 9, Kind: editor.TokenFunction},
+}
+```
+
+Set another slice to change them, as when the server answers for a new
+`st.Version()`; a slice changed in place is not read again.
+
 ## Completions, hovers, and diagnostics
 
 Answer editor requests immediately or asynchronously via `c.Post`:

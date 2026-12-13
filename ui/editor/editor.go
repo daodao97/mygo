@@ -55,6 +55,7 @@ type options struct {
 	gutterMarks         []GutterMark
 	backgrounds         []LineBackground
 	textBgs             []TextBackground
+	semantic            []SemanticToken
 	diffBase            *Buffer
 	changeColumn        bool
 	onCompletion        func(CompletionRequest)
@@ -470,6 +471,7 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 	ed.theme = o.theme.resolve(t)
 	ed.view.setTheme(ed.theme)
 	ed.view.readOnly = o.readOnly
+	ed.view.semantic.set(o.semantic)
 	if ed.view.buf != nil && ed.view.buf != buf {
 		ed.resetForBuffer()
 	}
