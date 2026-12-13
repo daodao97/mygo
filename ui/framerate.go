@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -42,6 +43,10 @@ func (p *Painter) AnimationFrameRate(fps float32) {
 	if p.at == 0 || p.copying {
 		return
 	}
+	if fps <= 0 || math.IsNaN(float64(fps)) || math.IsInf(float64(fps), 0) {
+		p.AnimationFrame()
+		return
+	}
 	e := p.e
 	hz := float32(0)
 	rh, _ := e.host.(refreshHost)
@@ -49,11 +54,11 @@ func (p *Painter) AnimationFrameRate(fps float32) {
 		hz = rh.refreshRate()
 	}
 	every := 1
-	if hz > 0 && fps > 0 {
+	if hz > 0 {
 		// A display of 59.94 Hz draws 30 frames a second every 2.
 		every = max(1, int(hz/fps+0.05))
 	}
-	if fps <= 0 || hz > 0 && every == 1 {
+	if hz > 0 && every == 1 {
 		p.AnimationFrame()
 		return
 	}

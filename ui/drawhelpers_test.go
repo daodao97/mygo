@@ -217,6 +217,38 @@ func TestAnimationFrameRate(t *testing.T) {
 	}
 }
 
+func TestAnimationFrameRateNonFinite(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fps  float32
+	}{
+		{"NaN", float32(math.NaN())},
+		{"+Inf", float32(math.Inf(1))},
+		{"-Inf", float32(math.Inf(-1))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			draws := 0
+			tt := NewTester(func() {
+				Box().Style(style.Width(20), style.Height(20)).Draw(func(p *Painter, r Rect) {
+					draws++
+					p.AnimationFrameRate(tc.fps)
+				})
+			}, 100, 100)
+			defer tt.Close()
+			if !tt.FrameRequested() {
+				t.Error("drawing did not request the next animation frame")
+			}
+			if tt.e.pacing != nil {
+				t.Error("non-finite rate enabled frame pacing")
+			}
+			tt.Frame()
+			if draws != 2 {
+				t.Errorf("painted %d times after two frames, want 2", draws)
+			}
+		})
+	}
+}
+
 // RepaintAfter paints a drawing again once its time comes, on the
 // window's clock, and in no frame before: the earliest time asked for
 // wins, and an element that went asks for nothing.
