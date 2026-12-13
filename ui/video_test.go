@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"compress/lzw"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/gif"
@@ -146,6 +147,18 @@ func TestGIFDecoderFrames(t *testing.T) {
 
 	if _, err := NewGIFDecoder([]byte("GIF89a, not quite")); err == nil {
 		t.Error("data that is no GIF decoded")
+	}
+}
+
+// A logical screen claiming a huge picture holds no canvas: the
+// decoder retains an RGBA of the logical size, so the claim itself
+// is capped before it is allocated.
+func TestGIFHugeScreenRefused(t *testing.T) {
+	data := solidGIF(t, 10, videoRed)
+	binary.LittleEndian.PutUint16(data[6:], 16384)
+	binary.LittleEndian.PutUint16(data[8:], 16384)
+	if _, err := NewGIFDecoder(data); err == nil {
+		t.Fatal("a GIF claiming a 16384x16384 screen decoded")
 	}
 }
 
