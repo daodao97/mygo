@@ -3639,6 +3639,12 @@ func TestQuotePaths(t *testing.T) {
 		{quotePowerShell, `C:\dl\it's ‘q’.txt`, `'C:\dl\it''s ‘‘q’’.txt'`},
 		{quoteCmd, `C:\tmp\ab.txt`, `C:\tmp\ab.txt`},
 		{quoteCmd, `C:\a b\c&d.txt`, `"C:\a b\c&d.txt"`},
+		{quoteCmd, "C:\\tmp\\a\ncalc.exe", ""},
+		{quoteCmd, "C:\\tmp\\a\rcalc.exe", ""},
+		{quoteCmd, `C:\tmp\%PATH%\x.txt`, ""},
+		{quoteCmd, `C:\tmp\a"b.txt`, ""},
+		{quoteCmd, `C:\tmp\100% done.txt`, `"C:\tmp\100% done.txt"`},
+		{quoteCmd, `C:\tmp\50%.txt`, `C:\tmp\50%.txt`},
 	}
 	for _, c := range cases {
 		if got := c.q.quote(c.path); got != c.want {
