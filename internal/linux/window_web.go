@@ -22,11 +22,13 @@ import (
 // WebKitWebView.
 
 func (w *window) LoadURL(url string) {
+	w.tlsRetry = ""
 	w.programmatic = true
 	webkitWebViewLoadURI(w.web, cs(url))
 }
 
 func (w *window) LoadHTML(html, baseURL string) {
+	w.tlsRetry = ""
 	w.programmatic = true
 	webkitWebViewLoadHTML(w.web, cs(html), optCS(baseURL))
 }
@@ -594,6 +596,7 @@ func initWebCallbacks() {
 		case 0: // WEBKIT_LOAD_STARTED
 			w.h.NavigationStarted(w.URL())
 		case 2: // WEBKIT_LOAD_COMMITTED
+			w.canceledLoads = 0
 			w.h.NavigationCommitted(w.URL())
 		case 3: // WEBKIT_LOAD_FINISHED
 			w.h.LoadFinished()
@@ -609,6 +612,10 @@ func initWebCallbacks() {
 		// are not failures.
 		if code == 302 || code == 102 {
 			return false
+		}
+		if w.canceledWithPreconnect(goStr(uri), field[uint32](gerr, 0), code) {
+			w.loadAgain(goStr(uri))
+			return true
 		}
 		w.h.LoadFailed(goStr(uri), int(code), goStr(field[ptr](gerr, 8)))
 		return false

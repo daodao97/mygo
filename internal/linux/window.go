@@ -130,8 +130,12 @@ type window struct {
 	ignoreMouse bool
 	inputRegion []platform.Rect
 	// tlsRetry is the page to load again once WebKit finished its load
-	// that failed with a certificate the app allowed (auth.go).
-	tlsRetry string
+	// that failed with a certificate the app allowed, or was canceled
+	// with a connection whose certificate does not verify (auth.go).
+	// Another load in between forgets it. canceledLoads counts the latter
+	// until a page commits.
+	tlsRetry      string
+	canceledLoads int
 	// icon is the window's own icon, set on X11 (SetIcon).
 	icon []byte
 
