@@ -309,6 +309,25 @@ func TestTouchPansList(t *testing.T) {
 	}
 }
 
+// A finger held still inside a disabled ancestor long-presses
+// nothing: not inside it, and not through it to one around it.
+func TestTouchLongPressDisabledAncestor(t *testing.T) {
+	long := 0
+	tt := NewTester(func() {
+		Box().Style(style.Width(style.Fill), style.Height(style.Fill)).OnLongPress(func() { long++ }).Children(func() {
+			Box().Style(style.Width(200), style.Height(200)).Disabled(true).Children(func() {
+				Box().Style(style.Width(100), style.Height(100)).OnLongPress(func() { long++ })
+			})
+		})
+	}, 300, 300)
+	tt.FingerDown(Point{50, 50})
+	tt.Advance(time.Second)
+	if long != 0 {
+		t.Errorf("long presses inside a disabled ancestor: %d", long)
+	}
+	tt.FingerUp(Point{50, 50})
+}
+
 // A finger held still long-presses, which clicks nothing; moved first, it
 // does not.
 func TestTouchLongPress(t *testing.T) {

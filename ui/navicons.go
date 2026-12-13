@@ -228,6 +228,20 @@ func (e *engine) disabledIn(id, top nodeID) bool {
 	return false
 }
 
+// aroundDisabled returns id, or the element around the outermost
+// disabled one of id and its ancestors: where scrolls, pans and
+// pinches over a disabled element go, as they pass to what is around
+// it rather than stop there as presses do.
+func (e *engine) aroundDisabled(id nodeID) nodeID {
+	at := id
+	for ; id != 0; id = e.n(id).parent {
+		if e.n(id).flags&flagDisabled != 0 {
+			at = e.n(id).parent
+		}
+	}
+	return at
+}
+
 // widgetOf returns the widget of the nearest of id and its ancestors
 // whose widget is a T.
 func widgetOf[T any](e *engine, id nodeID) (T, nodeID) {

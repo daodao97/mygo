@@ -308,7 +308,7 @@ func (d *drops) record(id nodeID) *dropRecord {
 		delete(d.targets, id)
 		return nil
 	}
-	if n.flags&flagDisabled != 0 {
+	if d.e.disabledIn(id, 0) {
 		return nil
 	}
 	return r
@@ -322,6 +322,9 @@ func (d *drops) at(p Point, ok func(*dropRecord) bool) (nodeID, *dropRecord) {
 		return 0, nil
 	}
 	for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+		if e.n(id).flags&flagDisabled != 0 {
+			return 0, nil
+		}
 		if r := d.record(id); r != nil && ok(r) {
 			return id, r
 		}

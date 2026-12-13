@@ -186,7 +186,7 @@ func (d *dragger) source(id nodeID) *dragSource {
 		delete(d.sources, id)
 		return nil
 	}
-	if n.flags&flagDisabled != 0 {
+	if d.e.disabledIn(id, 0) {
 		return nil
 	}
 	return s
@@ -206,6 +206,9 @@ func (d *dragger) press(p Point, button int) {
 	}
 	e := d.e
 	for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+		if e.n(id).flags&flagDisabled != 0 {
+			return
+		}
 		if d.source(id) != nil {
 			d.src, d.gen, d.from = id, e.n(id).gen, p
 			return
