@@ -454,6 +454,20 @@ th.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: s.RGB(0xc6, 0x78, 0xdd
 st.Theme = th
 ```
 
+Besides `Color`, `Bold` and `Italic`, a `TokenStyle` can draw a token
+`Underline`d or with a `Strikethrough`, in another `Font` family (inline
+code in prose), at a `SizeScale` of the line's font size, and raised or
+lowered by `BaselineShift` (superscripts and subscripts):
+
+```go
+th.Tokens[editor.TokenCode].Font = "monospace"
+th.Tokens[editor.TokenDeleted].Strikethrough = true
+```
+
+Decorations are painted over the shaped text, so changing only them (or
+`Color`) lays nothing out again. Rows keep the line's height: use
+`SetLineStyles` for larger lines, as headings.
+
 ### Bars and popups
 
 `RenderFindBar`, `RenderGoToLine`, `RenderCompletions`, and `RenderHover`

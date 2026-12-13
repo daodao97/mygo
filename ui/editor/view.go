@@ -45,10 +45,13 @@ type view struct {
 	// apart from the others' shared system (#1722). A view styled before
 	// a frame built it shapes in the shared one.
 	sys *text.System
-	// faces are the faces of the kinds of tokens, by the theme; styled
-	// tells whether any is not the regular one.
-	faces  [tokenKinds]uint8
-	styled bool
+	// faces maps each TokenKind to its index in faceTable (0 is the line's
+	// regular face); styled tells whether any token uses a non-regular face.
+	// hasDecorations tells whether any token draws underline or strikethrough.
+	faces          [tokenKinds]uint8
+	faceTable      []tokenFace
+	styled         bool
+	hasDecorations bool
 
 	heights heights
 	// inlays are texts shown in lines that are not part of them, sorted
@@ -102,9 +105,9 @@ type view struct {
 	faceScratch []faceRun
 	spanScratch []text.Span
 
-	// faceWidths measure the bold and italic faces, by face, as widths
-	// does the regular one (faceWidths[0] is unused).
-	faceWidths [4]charWidths
+	// faceWidths measure non-regular token faces by faceTable index, as
+	// widths does the regular one (faceWidths[0] is unused).
+	faceWidths []charWidths
 	// lineStyles are the app's styles of lines, sorted by line
 	// (State.SetLineStyles), laid out by the views of styleViews, one per
 	// font and line height, which styleGen marks in use; stylesDirty asks
@@ -192,14 +195,35 @@ type rowPiece struct {
 
 const pieceBytes = 2048
 
-// The faces of text: the font's regular one, or bold, italic or both,
-// as the styles of tokens ask.
-const (
-	faceBold uint8 = 1 << iota
-	faceItalic
-)
+// tokenFace holds the shaping-affecting attributes of a TokenStyle.
+// Zero value is the line's regular face.
+type tokenFace struct {
+	bold          bool
+	italic        bool
+	font          string
+	sizeScale     float32
+	baselineShift float32
+}
 
-// faceRun is a run of a line's displayed text in a face, up to the
+func normalizeTokenFace(ts TokenStyle) tokenFace {
+	scale := ts.SizeScale
+	if math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) || scale <= 0 || scale == 1 {
+		scale = 0
+	}
+	shift := ts.BaselineShift
+	if math.IsNaN(float64(shift)) || math.IsInf(float64(shift), 0) || shift == 0 {
+		shift = 0
+	}
+	return tokenFace{
+		bold:          ts.Bold,
+		italic:        ts.Italic,
+		font:          ts.Font,
+		sizeScale:     scale,
+		baselineShift: shift,
+	}
+}
+
+// faceRun is a run of a line's displayed text in a faceTable entry, up to the
 // displayed byte end; bytes past the last run are regular. A run of obj
 // is of inline objects that wide, the elements replacements show.
 type faceRun struct {
@@ -366,10 +390,13 @@ func (w *charWidths) width(s string) float32 {
 
 // widthsOf returns the widths of a face.
 func (v *view) widthsOf(face uint8) *charWidths {
-	if face == 0 {
+	if face == 0 || int(face) >= len(v.faceTable) {
 		return &v.widths
 	}
-	w := &v.faceWidths[face&3]
+	if len(v.faceWidths) <= int(face) {
+		v.faceWidths = append(v.faceWidths, make([]charWidths, int(face)+1-len(v.faceWidths))...)
+	}
+	w := &v.faceWidths[face]
 	w.reset(v.faceStyle(face), v.sys)
 	return w
 }
@@ -377,10 +404,20 @@ func (v *view) widthsOf(face uint8) *charWidths {
 // faceStyle returns the style of the editor's font in a face.
 func (v *view) faceStyle(face uint8) text.Style {
 	s := v.style
-	if face&faceBold != 0 {
+	if face == 0 || int(face) >= len(v.faceTable) {
+		return s
+	}
+	tf := v.faceTable[face]
+	if tf.font != "" {
+		s.Family = tf.font
+	}
+	if tf.sizeScale > 0 {
+		s.Size = v.style.Size * tf.sizeScale
+	}
+	if tf.bold {
 		s.Weight = v.boldWeight()
 	}
-	if face&faceItalic != 0 {
+	if tf.italic {
 		s.Italic = true
 	}
 	return s
@@ -456,7 +493,7 @@ func (v *view) setStyle(f Font, lineHeight, scale float32, tabSize int) {
 	if v.textGen != gen {
 		v.textGen = gen
 		v.widths.other = nil
-		v.faceWidths = [4]charWidths{}
+		clear(v.faceWidths)
 		v.shaped.prev, v.shaped.cur = nil, nil
 	}
 	v.font, v.style, v.lineHeight, v.tabSize, v.scale = f, style, lh, tabSize, scale
@@ -478,24 +515,50 @@ func (v *view) setStyle(f Font, lineHeight, scale float32, tabSize int) {
 }
 
 // setTheme sets the theme, laying out lines anew when the faces of
-// tokens change.
+// tokens change. Decoration-only changes (Color, Underline, Strikethrough)
+// keep existing shaped layouts.
 func (v *view) setTheme(ct *Theme) {
 	v.theme = ct
 	var faces [tokenKinds]uint8
+	var tableBuf [tokenKinds + 1]tokenFace
+	n := 1 // index 0 is always the regular face
 	styled := false
+	hasDecor := false
 	for k, ts := range ct.Tokens {
-		if ts.Bold {
-			faces[k] |= faceBold
+		if ts.Underline || ts.Strikethrough {
+			hasDecor = true
 		}
-		if ts.Italic {
-			faces[k] |= faceItalic
+		tf := normalizeTokenFace(ts)
+		if tf == (tokenFace{}) {
+			continue
 		}
-		styled = styled || faces[k] != 0
+		styled = true
+		idx := uint8(0)
+		for i := 1; i < n; i++ {
+			if tableBuf[i] == tf {
+				idx = uint8(i)
+				break
+			}
+		}
+		if idx == 0 {
+			idx = uint8(n)
+			tableBuf[n] = tf
+			n++
+		}
+		faces[k] = idx
 	}
-	if faces != v.faces {
-		v.faces, v.styled = faces, styled
+	v.hasDecorations = hasDecor
+	if faces != v.faces || !slices.Equal(tableBuf[:n], v.faceTable) {
+		v.faces = faces
+		v.faceTable = slices.Clone(tableBuf[:n])
+		v.styled = styled
+		v.faceWidths = nil
 		v.lines.m = nil
 		v.measured.reset()
+		if v.wrap {
+			v.heights.wraps.reset(v.text.LineCount(), true)
+			v.wrapAt = 0
+		}
 	}
 }
 
@@ -958,9 +1021,22 @@ func (v *view) spansIn(s string, faces []faceRun, a, b int) string {
 			continue
 		}
 		runes += utf8.RuneCountInString(s[from:to])
-		sp := text.Span{End: runes, Italic: r.face&faceItalic != 0}
-		if r.face&faceBold != 0 {
-			sp.Weight = v.boldWeight()
+		sp := text.Span{End: runes}
+		if r.face != 0 && int(r.face) < len(v.faceTable) {
+			tf := v.faceTable[r.face]
+			sp.Italic = tf.italic
+			if tf.bold {
+				sp.Weight = v.boldWeight()
+			}
+			if tf.font != "" {
+				sp.Family = tf.font
+			}
+			if tf.sizeScale > 0 {
+				sp.Size = v.style.Size * tf.sizeScale
+			}
+			if tf.baselineShift != 0 {
+				sp.BaselineShift = tf.baselineShift
+			}
 		}
 		if r.obj > 0 {
 			// Standing on the baseline as the font does, so that the row's

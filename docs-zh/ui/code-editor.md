@@ -326,6 +326,15 @@ th.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: s.RGB(0xc6, 0x78, 0xdd
 st.Theme = th
 ```
 
+除 `Color`、`Bold`、`Italic` 外，`TokenStyle` 还能给标记加 `Underline`（下划线）或 `Strikethrough`（删除线），换用另一个 `Font` 字体族（如正文里的行内代码），按 `SizeScale` 缩放行的字号，并用 `BaselineShift` 抬高或降低（上标、下标）：
+
+```go
+th.Tokens[editor.TokenCode].Font = "monospace"
+th.Tokens[editor.TokenDeleted].Strikethrough = true
+```
+
+装饰线画在排好的文字之上，只改它们（或 `Color`）不会重新排版。行高保持不变：要放大整行（如标题），用 `SetLineStyles`。
+
 ### 栏与浮层
 
 `RenderFindBar`、`RenderGoToLine`、`RenderCompletions` 和 `RenderHover` 自定义编辑器的内置部件，替代 `editor.DefaultFindBar`、`editor.DefaultGoToLine`、`editor.DefaultCompletions` 和 `editor.DefaultHover`：

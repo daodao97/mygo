@@ -54,11 +54,26 @@ type Theme struct {
 	Tokens [tokenKinds]TokenStyle
 }
 
-// TokenStyle is how a kind of token shows.
+// TokenStyle is how a kind of token shows. Zero fields inherit the line's font
+// and draw no decoration.
 type TokenStyle struct {
-	Color  style.Color
-	Italic bool
-	Bold   bool
+	Color         style.Color
+	Italic        bool
+	Bold          bool
+	Underline     bool
+	Strikethrough bool
+	// Font overrides the font family for this token (for example, monospace for
+	// inline code in proportional prose). Empty keeps the line's font family.
+	Font string
+	// SizeScale scales the line's font size for this token (for example, 0.78
+	// for superscripts and subscripts). Zero or negative keeps 1.0. Rows keep
+	// the line's height, so text scaled above 1 can reach into the rows next
+	// to it: a LineStyle's Font makes a whole line larger.
+	SizeScale float32
+	// BaselineShift raises glyphs that many DIPs above the baseline, or lowers
+	// them when negative, as ui.Span.BaselineShift does. It does not change row
+	// height; pair with SizeScale < 1 to stay within the line's leading.
+	BaselineShift float32
 }
 
 // DefaultTheme returns the code theme for a window's theme: its

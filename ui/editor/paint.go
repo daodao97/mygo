@@ -598,6 +598,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			ed.ruleRange(p, f, l, row, ox, y, da, dz, c)
 		}
 		ed.paintText(p, l, row, ox, y, &f.colors, link)
+		ed.paintTokenDecorations(p, f, l, row, ox, y)
 		ed.paintWhitespace(p, f, l, row, ox, y)
 		ed.paintMarked(p, f, l, row, ox, y)
 		// Diagnostics under the text.
@@ -825,6 +826,119 @@ func (ed *editor) paintMarked(p *ui.Painter, f *frame, l *lineLayout, row *rowLa
 		}
 		a, b := max(m.Start-l.start, 0), min(m.End-l.start, len(l.text))
 		ed.ruleRange(p, f, l, row, ox, y, l.toDisp(a, false), l.toDisp(b, true), ed.theme.Text)
+	}
+}
+
+// paintTokenDecorations draws Underline and Strikethrough rules for tokens
+// whose TokenStyle enables them, skipping inlays and inline-object replacements
+// and following SizeScale and BaselineShift.
+func (ed *editor) paintTokenDecorations(p *ui.Painter, f *frame, l *lineLayout, row *rowLayout, ox, y float32) {
+	v := &ed.view
+	if !v.hasDecorations || len(l.toks) == 0 {
+		return
+	}
+	ct := ed.theme
+	rowHeight, ascent, descent := l.rowHeight, l.ascent, l.descent
+	if rowHeight <= 0 {
+		rowHeight, ascent, descent = v.lineHeight, v.ascent, v.descent
+	}
+	baseline := y + (rowHeight-(ascent+descent))/2 + ascent
+
+	// Track Cmd+click link underline range in displayed bytes so underline is not doubled.
+	linkA, linkB := 0, 0
+	if a, z := ed.link[0], ed.link[1]; z > a && a >= l.start && z <= l.start+len(l.text) {
+		linkA, linkB = l.toDisp(a-l.start, false), l.toDisp(z-l.start, false)
+	}
+
+	// The token's displayed bytes, less inlays and widgets: on the stack
+	// unless a token runs past many of them.
+	type dispSpan struct{ a, b int }
+	var buf, nbuf [8]dispSpan
+	spans := buf[:0]
+
+	prev := 0
+	for _, tok := range l.toks {
+		tokStart, tokEnd := prev, tok.End
+		prev = tok.End
+		ts := ct.Tokens[tok.Kind]
+		if !ts.Underline && !ts.Strikethrough || tokEnd <= tokStart {
+			continue
+		}
+		da := max(l.toDisp(tokStart, false), row.from)
+		db := min(l.toDisp(tokEnd, false), row.to)
+		if da >= db {
+			continue
+		}
+		spans = append(spans[:0], dispSpan{da, db})
+		// Carve out inlays and element replacements (inline objects) so rules
+		// never cross widgets or ghost text.
+		for i, sg := range l.segs {
+			if sg.kind != segInlay && !(sg.kind == segReplace && l.reps[sg.rep].Content != nil) {
+				continue
+			}
+			sa, sb := sg.disp, sg.disp+segLen(l, i)
+			if sb <= da || sa >= db {
+				continue
+			}
+			next := nbuf[:0]
+			for _, sp := range spans {
+				if sb <= sp.a || sa >= sp.b {
+					next = append(next, sp)
+					continue
+				}
+				if sp.a < sa {
+					next = append(next, dispSpan{sp.a, sa})
+				}
+				if sb < sp.b {
+					next = append(next, dispSpan{sb, sp.b})
+				}
+			}
+			spans = append(buf[:0], next...)
+			if len(spans) == 0 {
+				break
+			}
+		}
+		if len(spans) == 0 {
+			continue
+		}
+
+		// Placed and as thick as ui's text decorations (ui/decorate.go),
+		// for the token's font size, snapped to device pixels.
+		tf := normalizeTokenFace(ts)
+		size := v.style.Size
+		if l.owner != nil {
+			size = l.owner.style.Size
+		}
+		if tf.sizeScale > 0 {
+			size *= tf.sizeScale
+		}
+		ds := p.Scale()
+		if ds <= 0 {
+			ds = 1
+		}
+		snap := func(v float32) float32 { return float32(math.Round(float64(v*ds))) / ds }
+		thick := float32(math.Max(1, math.Round(float64(size/14*ds)))) / ds
+		base := baseline - tf.baselineShift
+		underY := max(y, min(y+rowHeight-thick, snap(base+max(1, size*0.09))))
+		strikeY := max(y, min(y+rowHeight-thick, snap(base-size*0.28)-thick/2))
+		col := ct.TokenColor(tok.Kind)
+
+		for _, sp := range spans {
+			f.rects = mergeRects(v.rangeRects(l, row, sp.a, sp.b, f.rects[:0]))
+			if ts.Strikethrough {
+				for _, rc := range f.rects {
+					p.Fill(ui.Rect{X: ox + rc.X, Y: strikeY, W: rc.W, H: thick}, col, 0)
+				}
+			}
+			if ts.Underline {
+				if linkB > linkA && sp.a >= linkA && sp.b <= linkB {
+					continue
+				}
+				for _, rc := range f.rects {
+					p.Fill(ui.Rect{X: ox + rc.X, Y: underY, W: rc.W, H: thick}, col, 0)
+				}
+			}
+		}
 	}
 }
 
