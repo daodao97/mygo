@@ -89,12 +89,17 @@ Icon Composer `.icon`, the layered icon of macOS 26, which `mygo build`
 compiles with `actool` from Xcode 26 or later, with the `.icns` that
 `actool` renders from it in place of the PNG's. Building elsewhere, or when
 the compilation fails, skips the `.icon` with a message, and the app keeps
-the PNG's `.icns`. `mygo dev` shows the `.icns`.
+the PNG's `.icns`.
 
 `macos.icon` can also be an `.icns` of your own, which the app gets in place
 of the one rendered from the PNG: for an icon drawn per size, such as a
 closer crop for 16 and 32 points, made with `iconutil` from an `.iconset`.
-`mygo dev` still shows the PNG's.
+
+The development app of `mygo dev` on macOS shows `macos.icon` as the built
+app does, or its name with `-dev` (`AppIcon-dev.icon`, `Assets-dev.car`,
+`AppIcon-dev.icns`) beside it, when it exists, as Xcode's debug builds can
+have an icon of their own. `mygo dev` compiles a `.icon` when it starts and
+again when it changes.
 
 ```ts
 export default defineConfig({

@@ -117,7 +117,7 @@ Signed [auto-updates](updates.md). `publicKey` and one of `github` and
 
 | Field | Default | |
 |---|---|---|
-| `icon` | | the icon as an asset catalog, an `Assets.car` or an Icon Composer `.icon`, beside the `.icns` of `icon`; or an `.icns` in its place. See [the icon](distribution.md#name-icon-and-version) |
+| `icon` | | the icon as an asset catalog, an `Assets.car` or an Icon Composer `.icon`, beside the `.icns` of `icon`; or an `.icns` in its place. Its name with `-dev`, as `AppIcon-dev.icon`, beside it is the development app's, when it exists. See [the icon](distribution.md#name-icon-and-version) |
 | `minimumSystemVersion` | `13.0` | the oldest macOS the app runs on, 13.0 or later: Go's programs need macOS 13 |
 | `signingIdentity` | `-`, ad hoc | the identity that signs the app and its disk image, e.g. `Developer ID Application: Jane Doe (TEAMID)` |
 | `signCommand` | | instead of `codesign`, a command that signs the app bundle, with `%1` for its path, on any system, e.g. with rcodesign on Linux. See [signing off a Mac](distribution.md#signing-off-a-mac) |

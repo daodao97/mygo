@@ -205,6 +205,8 @@ type MacOS struct {
 	// which builds compile on a Mac with Xcode 26 or later and skip
 	// elsewhere. The .icns from icon remains the fallback. Or it is an .icns
 	// in place of the one rendered from icon, for an icon drawn per size.
+	// Beside it, the same name with -dev, as AppIcon-dev.icon, is the
+	// development app's, when it exists.
 	Icon string `json:"icon"`
 	// MinimumSystemVersion is the oldest macOS version supported (default
 	// "13.0", the oldest Go's programs run on).
@@ -1060,8 +1062,7 @@ func (c *Config) devIcon() string {
 	if c.Icon == "" {
 		return ""
 	}
-	ext := filepath.Ext(c.Icon)
-	dev := strings.TrimSuffix(c.Icon, ext) + "-dev" + ext
+	dev := devIconPath(c.Icon)
 	if !fileExists(c.path(dev)) {
 		return ""
 	}
@@ -1085,4 +1086,10 @@ func olderMacOS(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// devIconPath names the -dev sibling of icon, preserving its extension.
+func devIconPath(icon string) string {
+	ext := filepath.Ext(icon)
+	return strings.TrimSuffix(icon, ext) + "-dev" + ext
 }

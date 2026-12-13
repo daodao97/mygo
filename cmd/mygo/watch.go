@@ -29,7 +29,7 @@ import (
 type buildInputs struct {
 	sourceDirs []string // directories of compiled packages: their .go and .s files
 	fileDirs   []string // directories of embedded files: all their files
-	files      []string // go.mod and go.sum files, the configuration, the icon, entitlements
+	files      []string // go.mod and go.sum files, the configuration, icons, entitlements
 	// resources is the resources directory: everything in it but the
 	// platform directories of other platforms.
 	resources string
@@ -81,6 +81,15 @@ func listBuildInputs(c *Config) (*buildInputs, error) {
 	for _, icon := range []string{c.IOS.DarkIcon, c.IOS.TintedIcon} {
 		if icon != "" {
 			in.files = append(in.files, c.path(icon))
+		}
+	}
+	if icon := c.MacOS.Icon; icon != "" {
+		// Watch the missing sibling too, so adding it switches the dev icon.
+		icons := []string{c.path(icon), c.path(devIconPath(icon))}
+		if strings.EqualFold(filepath.Ext(icon), ".icon") {
+			in.trees = append(in.trees, icons...)
+		} else {
+			in.files = append(in.files, icons...)
 		}
 	}
 	if a := c.Android.AdaptiveIcon; a != nil {
