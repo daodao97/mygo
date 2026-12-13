@@ -374,7 +374,9 @@ func newSession(comp Composition) *session {
 	s.rec = ui.NewRecorder(func() {
 		c := ui.Current()
 		if transparent || bg != (style.Color{}) {
-			t := *c.Theme()
+			// The recorder's theme does not change while it renders: read
+			// once, on purpose.
+			t := *ui.Untrack(c.Theme)
 			t.Background = bg
 			if transparent {
 				t.Background = style.Transparent

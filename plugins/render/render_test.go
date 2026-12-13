@@ -192,6 +192,26 @@ func TestTransparent(t *testing.T) {
 	}
 }
 
+// A composition's background is set without reading the theme outside
+// a binding: the read is the render's, not the app's.
+func TestBackgroundReadsNoSignal(t *testing.T) {
+	tt := ui.NewTester(func() {}, 1, 1)
+	defer tt.Close()
+	from := len(tt.Untracked())
+	comp := boxes(40, 30, 1)
+	comp.Background = style.RGB(10, 20, 30)
+	if _, err := Still(comp, 0, Options{Renderer: CPU}); err != nil {
+		t.Fatal(err)
+	}
+	comp.Transparent = true
+	if _, err := Still(comp, 0, Options{Renderer: CPU}); err != nil {
+		t.Fatal(err)
+	}
+	if u := tt.Untracked()[from:]; len(u) > 0 {
+		t.Errorf("signals read outside any binding at %v", u)
+	}
+}
+
 // TestGPU draws the same frames on the GPU as on the CPU.
 func TestGPU(t *testing.T) {
 	comp := Composition{
