@@ -507,6 +507,19 @@ jobs:
         if: startsWith(matrix.platform, 'android')
         with:
           packages: platform-tools platforms;android-36 ndk;27.1.12297006 cmake;3.22.1
+      # Maven Central often refuses the Linux runners (429 Too Many
+      # Requests), which fails the build: Gradle takes the modules it has
+      # from here, without asking it.
+      - name: Restore Gradle's downloads
+        if: startsWith(matrix.platform, 'android') && runner.os == 'Linux'
+        id: gradle
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+          key: gradle-${{ runner.os }}-${{ hashFiles('internal/mobile/android/**/*.gradle.kts', 'internal/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'plugins/*/mygo-plugin.json') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Build the app
         run: go run ./cmd/mygo build -platform ${{ matrix.platform }} examples/counter-native
       # What Android added after the host's minSdk, called with no check of
@@ -525,6 +538,14 @@ jobs:
           done
           deps=$(jq -r '.mobile.android.dependencies[]? // empty' plugins/*/mygo-plugin.json | sort -u | paste -sd, -)
           cd "$dir" && ./gradlew --no-daemon :mygo:lintDebug -PmygoPluginDependencies="$deps"
+      - name: Save Gradle's downloads
+        if: startsWith(matrix.platform, 'android') && runner.os == 'Linux' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
 
   # Native modules on phones, which go test does not reach: the round trip
   # of every kind of value through a module's Swift on the iOS simulator
@@ -589,6 +610,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # Saved by the Android app's job, which needs these and more.
+      - name: Restore Gradle's downloads
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+          key: gradle-${{ runner.os }}-${{ hashFiles('internal/mobile/android/**/*.gradle.kts', 'internal/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'plugins/*/mygo-plugin.json') }}
+          restore-keys: gradle-${{ runner.os }}-
       - name: Build for Android
         if: runner.os == 'Linux'
         run: go run ./cmd/mygo build -platform android/amd64 native/internal/roundtrip/app
