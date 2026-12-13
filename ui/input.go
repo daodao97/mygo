@@ -887,19 +887,22 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 		e.gesture.press(p, button)
 	}
 	id := e.hit(p)
+	deep := e.deepHit(p)
 	// The secondary button, or Control with the primary one on macOS,
 	// opens the innermost context menu.
 	if button == 1 || button == 0 && mods&Ctrl != 0 && macOS {
-		if e.contextMenu(e.deepHit(p), p, false) {
+		if e.contextMenu(deep, p, false) {
 			return
 		}
 	}
-	// A press over a disabled subtree under the hit takes nothing,
-	// even where the hit is a handler around that subtree: hit()
-	// stops at taking nodes, so the chain below would never see the
-	// disabled middle the point geometrically sits in.
-	if deep := e.deepHit(p); deep != 0 && id != 0 && e.within(deep, id) && e.disabledIn(deep, id) {
-		id = 0
+	if id != 0 {
+		// A decoration over a control lets the press through to it.
+		// Inside the control, a disabled subtree blocks the press.
+		if !e.within(deep, id) {
+			deep = id
+		} else if e.disabledIn(deep, id) {
+			id = 0
+		}
 	}
 	// The innermost that takes presses, or the focus, unless it or what
 	// holds it is disabled.
@@ -934,7 +937,7 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	}
 	if !keep {
 		// Or on what is inside an element that keeps it (KeepFocus).
-		e.chain(id, func(a nodeID) bool {
+		e.chain(deep, func(a nodeID) bool {
 			x := e.ext[a]
 			keep = x != nil && x.keepFocusIn
 			return keep
