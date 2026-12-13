@@ -36,6 +36,8 @@ ui.Button("Commit").
   feels instant.
 - **Placement.** The tip goes above the element, centered (`SideTop`, offset
   `6`), or flips below it when there is no room above.
+  [`TooltipPlacement` and `TooltipFollowsPointer`](#placement) place it
+  otherwise.
 - **Dismissal.** Moving the pointer off the element hides the tip. Pressing
   the element or pressing Escape hides it until the pointer (or focus) leaves
   and returns.
@@ -60,6 +62,33 @@ t := *c.Theme()
 t.TooltipDelay = 300 * time.Millisecond
 c.SetTheme(&t)
 ```
+
+## Placement
+
+`TooltipPlacement` places an element's tip on another side, aligned
+another way, or further from it, as any overlay's
+[`ui.Placement`](overlays.md); it still flips where there is no room and
+stays in the window:
+
+```go
+ui.Button("Back").Tooltip("Go back").TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
+```
+
+`TooltipFollowsPointer` has the tip follow the pointer while it is on the
+element. With no axis, the tip goes by the pointer itself, so a wide row's
+preview shows where the pointer is rather than over the row's middle.
+Along `s.Horizontal` alone, it stays beside the element and follows the
+pointer's x, as a chart's value above its plot does, and along
+`s.Vertical` its y. A tip shown for the keyboard focus goes by the element:
+
+```go
+ui.For(results, key, func(r Result) {
+	ui.Row().Style(s.Width(s.Fill)).Tooltip(r.Snippet).TooltipFollowsPointer()
+})
+chart.Tooltip(value).TooltipFollowsPointer(s.Horizontal)
+```
+
+Both work for `ui.TooltipBase`'s tips too.
 
 ## Custom tips
 

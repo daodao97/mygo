@@ -27,7 +27,7 @@ ui.Button("Commit").
 ## 行为
 
 - **时机。** 指针在元素上停留 `0.6` 秒（`Theme.TooltipDelay`）后出现提示；键盘焦点落到元素上时则立即出现。一条提示隐藏后，在延迟的三分之二时间内（默认 `0.4` 秒），下一条提示会立即出现，因此在工具栏上移动时感觉不到等待。
-- **位置。** 提示位于元素上方居中（`SideTop`，偏移 `6`），上方没有空间时翻到下方。
+- **位置。** 提示位于元素上方居中（`SideTop`，偏移 `6`），上方没有空间时翻到下方。[`TooltipPlacement` 和 `TooltipFollowsPointer`](#位置) 可以把它放到别处。
 - **消失。** 指针离开元素时提示隐藏。按下元素或按 Escape 会隐藏提示，直到指针（或焦点）离开后再回来。
 - **嵌套和禁用的元素。** 在嵌套的元素上，显示最内层元素的提示，且同一时间只显示一条。禁用的元素在指针下仍会显示提示，以便说明它为何不可用；它仍然不接受单击和键盘焦点。
 
@@ -43,6 +43,25 @@ t := *c.Theme()
 t.TooltipDelay = 300 * time.Millisecond
 c.SetTheme(&t)
 ```
+
+## 位置
+
+`TooltipPlacement` 把元素的提示放到另一侧、以另一种方式对齐或离它更远，与任何浮层的 [`ui.Placement`](overlays.md) 相同；没有空间时它仍会翻转，并留在窗口内：
+
+```go
+ui.Button("Back").Tooltip("Go back").TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
+```
+
+`TooltipFollowsPointer` 让提示在指针位于元素上时跟随指针。不指定轴时，提示位于指针本身旁边，因此宽行的预览出现在指针所在处，而不是行的中间。只沿 `s.Horizontal` 时，提示留在元素旁边并跟随指针的 x，就像图表在绘图区上方显示的数值；沿 `s.Vertical` 时则跟随它的 y。为键盘焦点显示的提示位于元素旁边：
+
+```go
+ui.For(results, key, func(r Result) {
+	ui.Row().Style(s.Width(s.Fill)).Tooltip(r.Snippet).TooltipFollowsPointer()
+})
+chart.Tooltip(value).TooltipFollowsPointer(s.Horizontal)
+```
+
+两者同样适用于 `ui.TooltipBase` 的提示。
 
 ## 自定义提示
 

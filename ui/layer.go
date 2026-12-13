@@ -38,6 +38,11 @@ type layer struct {
 	anchorGen uint32
 	at        Rect
 	place     Placement
+	// follow narrows the anchor's box to the pointer at pt, as a tip
+	// following it (Element.TooltipFollowsPointer) is placed: across (1),
+	// down (2) or both (3).
+	follow uint8
+	pt     Point
 	// side is the side of its anchor it went to, flipped or not, and
 	// placed what the view reads of it (Element.AttachedPlacement), made
 	// as it first does.
@@ -548,7 +553,14 @@ func (e *engine) anchorRect(l *layer) (Rect, bool) {
 		return l.at, e.n(l.root).laid
 	}
 	l.at = e.shownBox(a)
-	return l.at, true
+	r := l.at
+	if l.follow&1 != 0 {
+		r.X, r.W = min(max(l.pt.X, r.X), r.X+r.W), 0
+	}
+	if l.follow&2 != 0 {
+		r.Y, r.H = min(max(l.pt.Y, r.Y), r.Y+r.H), 0
+	}
+	return r, true
 }
 
 // anchorShown reports whether an anchor, or what a layer was opened
