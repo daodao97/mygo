@@ -582,8 +582,18 @@ func TestOverscrollStretchKeepsGlyphScale(t *testing.T) {
 	if o == nil || o.over[1] >= 0 {
 		t.Fatalf("expected overscroll stretch, got %+v", o)
 	}
-	if ops := glyphOps(tt.scene()); len(ops) == 0 || !ops[0].Transform.Set {
-		t.Fatalf("expected stretched glyph transform, got %+v", ops)
+	var layerOp *scene.Op
+	for i := range tt.scene().Ops {
+		if op := &tt.scene().Ops[i]; op.Kind == scene.OpImage && op.Image != nil && op.Image.Scene != nil {
+			layerOp = op
+			break
+		}
+	}
+	if layerOp == nil || !layerOp.Transform.Set || layerOp.Transform.D <= 1 {
+		t.Fatalf("expected stretched layer op, got %+v", layerOp)
+	}
+	if ops := glyphOps(layerOp.Image.Scene); len(ops) == 0 {
+		t.Fatalf("expected glyphs inside stretch layer")
 	}
 	if got := tt.e.text.MaskAtlas.Version(); got != maskBefore {
 		t.Errorf("MaskAtlas version advanced from %d to %d during overscroll stretch (glyphs re-rasterized)", maskBefore, got)
@@ -632,11 +642,24 @@ func TestOverscrollStretchKeepsZoomScale(t *testing.T) {
 	}
 	ops := glyphOps(tt.scene())
 	if len(ops) == 0 {
+		for _, op := range tt.scene().Ops {
+			if op.Kind == scene.OpImage && op.Image != nil && op.Image.Scene != nil {
+				ops = glyphOps(op.Image.Scene)
+				break
+			}
+		}
+	}
+	if len(ops) == 0 {
 		t.Fatal("no glyphs")
 	}
 	// The zoomed text's glyphs, rasterized at twice the scale, are drawn
-	// half as large under the stretched zoom: about 1 across.
-	if a := ops[0].Transform.A; abs32(a-1) > 0.05 {
+	// at 1:1 across (identity inside the unstretched layer, or A ≈ 1 under
+	// a direct stretch transform).
+	a := float32(1)
+	if ops[0].Transform.Set {
+		a = ops[0].Transform.A
+	}
+	if abs32(a-1) > 0.05 {
 		t.Errorf("the zoomed text's glyphs are scaled by %.3f across under the stretch, want about 1 (rasterized at 2x)", a)
 	}
 }

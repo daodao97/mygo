@@ -230,6 +230,34 @@ type overState struct {
 	// fling took it past its ends, not a finger, which shows no pull to
 	// refresh's indicator.
 	fired, thrown bool
+	// layer caches the container's unstretched content in a temporary GPU
+	// canvas while Android's overscroll stretch is active, so stretch
+	// frames composite one transformed quad instead of re-rasterizing
+	// clip masks under a changing non-uniform scale every frame.
+	layer *stretchLayer
+}
+
+// stretchLayer is a temporary GPU layer caching a scroll container's
+// unstretched interior while Android's overscroll stretch is active.
+type stretchLayer struct {
+	img     *scene.Image
+	x0, y0  float32
+	w, h    int
+	scale   float32
+	sx, sy  float32
+	theme   *Theme
+	atlases [2]uint64
+	drawn   bool
+	// apart says the container holds what no layer can show (a native
+	// hole or backdrop effect), so stretch falls back to painting flat.
+	apart bool
+}
+
+func (l *stretchLayer) drop() {
+	if l != nil && l.img != nil {
+		l.img.Transient = true
+		l.img = nil
+	}
 }
 
 // touchPan is the finger on the screen.
@@ -312,7 +340,18 @@ func (f *fingers) surface(s platform.Surface) {
 }
 
 // lowMemory lets go of the text shaped, which the next frames shape again.
-func (f *fingers) lowMemory() { f.e.text.Forget() }
+func (f *fingers) lowMemory() {
+	for id, o := range f.over {
+		if o.layer != nil {
+			if o.layer.drawn && f.overOf(id) != nil {
+				f.e.forgetPaint(id)
+			}
+			o.layer.drop()
+			o.layer = nil
+		}
+	}
+	f.e.text.Forget()
+}
 
 // slop is how far a finger moves, in DIPs, before it pans rather than
 // presses: the system's (Android's ViewConfiguration), else touchSlop.
@@ -996,6 +1035,10 @@ func (f *fingers) overOf(id nodeID) *overState {
 		return nil
 	}
 	if int(id) >= len(f.e.nodes) || f.e.n(id).gen != o.gen || f.e.n(id).flags&flagRemoved != 0 {
+		if o.layer != nil {
+			o.layer.drop()
+			o.layer = nil
+		}
 		delete(f.over, id)
 		return nil
 	}
@@ -1164,8 +1207,26 @@ func (f *fingers) showOver(id nodeID, o *overState) {
 			e.mark(id, dirtyPaint)
 			return
 		}
-		// What it holds paints stretched anew.
-		e.markTree(id, dirtyPaint)
+		active := o.over != ([2]float32{}) && (!f.pulls(id) || o.over[0] != 0 || o.over[1] > 0)
+		if !active {
+			if o.layer != nil {
+				if o.layer.drawn {
+					e.forgetPaint(id)
+				}
+				o.layer.drop()
+				o.layer = nil
+			}
+			e.mark(id, dirtyPaint)
+			return
+		}
+		if o.layer != nil && o.layer.apart {
+			// Fallback without a stretch layer: what it holds paints stretched anew.
+			e.markTree(id, dirtyPaint)
+			return
+		}
+		// Only the scroll container's own stretched layer quad needs to update;
+		// children inside the layer only repaint when a descendant marks dirtyPaint.
+		e.mark(id, dirtyRedraw)
 		return
 	}
 	xe := e.x(id)
@@ -1779,6 +1840,23 @@ func (f *fingers) stretch(id nodeID, box Rect) (scene.Affine, bool) {
 		py += box.H
 	}
 	return scene.Translation(px, py).Mul(scene.Scaling(sx, sy)).Mul(scene.Translation(-px, -py)), true
+}
+
+// stretchLayer returns id's temporary overscroll stretch layer, creating
+// it on first use while stretch is active.
+func (f *fingers) stretchLayer(id nodeID) *stretchLayer {
+	o := f.overOf(id)
+	if o == nil {
+		return nil
+	}
+	if o.layer == nil {
+		o.layer = &stretchLayer{}
+	}
+	return o.layer
+}
+
+func (f *fingers) paintStretched(p *Painter, id nodeID, st *cstyle, box, inner Rect, ox, oy, sx, sy float32, m scene.Affine, clips bool) bool {
+	return p.paintStretchLayer(id, st, box, inner, ox, oy, sx, sy, m, f.stretchLayer(id), clips)
 }
 
 // bars returns how much the scroll indicators of id show, from 0 to 1:

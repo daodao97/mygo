@@ -868,7 +868,10 @@ func (r *Renderer) drawCanvas(c *scene.Image) error {
 			return err
 		}
 	}
-	if err := r.drawScene(cs, &t.b); err != nil {
+	t.b.ShareMasks(&r.b)
+	err := r.drawScene(cs, &t.b)
+	t.b.ReturnMasks(&r.b)
+	if err != nil {
 		return err
 	}
 	t.ver = c.Version()
