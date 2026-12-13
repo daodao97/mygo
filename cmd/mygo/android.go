@@ -344,7 +344,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 		banner = "\n        android:banner=\"@drawable/mygo_tv_banner\""
 		leanback = "\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\" />"
 	}
-	theme := "Theme.MyGo"
+	theme := c.Android.windowTheme()
 	if c.Android.Splash != "" || c.Android.HideSplashIcon {
 		theme = androidSplashTheme
 	}
@@ -554,6 +554,35 @@ func flattenAdaptiveIcon(fg image.Image, background string) (image.Image, error)
 // icon.
 const androidSplashTheme = "Theme.MyGo.Splash"
 
+const androidTransparentNavigationTheme = "Theme.MyGo.TransparentNavigation"
+
+func (o Android) windowTheme() string {
+	if o.DisableNavigationBarContrast {
+		return androidTransparentNavigationTheme
+	}
+	return "Theme.MyGo"
+}
+
+func writeAndroidTheme(res string, options Android) error {
+	if options.DisableNavigationBarContrast {
+		style := func(items string) string {
+			return "<resources>\n    <style name=\"" + androidTransparentNavigationTheme +
+				"\" parent=\"Theme.MyGo\">\n" + items + "    </style>\n</resources>\n"
+		}
+		const item = "        <item name=\"android:enforceNavigationBarContrast\">false</item>\n"
+		if err := writeResFiles(res, map[string]string{
+			filepath.Join("values", "mygo_navigation.xml"):     style(""),
+			filepath.Join("values-v29", "mygo_navigation.xml"): style(item),
+		}); err != nil {
+			return err
+		}
+	}
+	if options.Splash != "" || options.HideSplashIcon {
+		return writeAndroidSplash(res, options)
+	}
+	return nil
+}
+
 // writeAndroidSplash writes the style of the splash screen into res. Android
 // 12 and later take its color from windowSplashScreenBackground and show
 // the app's icon on it unless windowSplashScreenAnimatedIcon hides it, and
@@ -562,7 +591,7 @@ const androidSplashTheme = "Theme.MyGo.Splash"
 func writeAndroidSplash(res string, o Android) error {
 	style := func(items string) string {
 		return `<resources>
-    <style name="` + androidSplashTheme + `" parent="Theme.MyGo">
+    <style name="` + androidSplashTheme + `" parent="` + o.windowTheme() + `">
 ` + items + `    </style>
 </resources>
 `
@@ -687,10 +716,8 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
 	if err != nil {
 		return err
 	}
-	if dc.Android.Splash != "" || dc.Android.HideSplashIcon {
-		if err := writeAndroidSplash(res, dc.Android); err != nil {
-			return err
-		}
+	if err := writeAndroidTheme(res, dc.Android); err != nil {
+		return err
 	}
 	if b := dc.Android.TVBanner; b != "" {
 		if err := writeTVBanner(dc.path(b), res); err != nil {

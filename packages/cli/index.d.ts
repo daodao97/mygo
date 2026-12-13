@@ -478,6 +478,8 @@ export interface AndroidConfig {
    * activity under this name, the only one the launcher shows.
    */
   launcherAlias?: string;
+  /** Let the app supply the three-button navigation bar background on Android 10 and later (default: `false`). */
+  disableNavigationBarContrast?: boolean;
   /**
    * The banner of Android TV's launcher, a 320x180dp PNG or vector drawable
    * (`.xml`): with it the app has an entry on a TV's launcher

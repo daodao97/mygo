@@ -439,6 +439,9 @@ type Android struct {
 	// activity-alias of MyGoActivity under this name, and MyGoActivity
 	// itself has none, so the launcher shows one icon.
 	LauncherAlias string `json:"launcherAlias"`
+	// DisableNavigationBarContrast lets app content supply the background
+	// for the three-button navigation bar on Android 10 and later.
+	DisableNavigationBarContrast bool `json:"disableNavigationBarContrast"`
 	// TVBanner puts the app on Android TV's launcher: the banner it shows
 	// there, a 320x180dp PNG or vector drawable (.xml). The manifest then
 	// declares LEANBACK_LAUNCHER, and leanback and a touchscreen as not
