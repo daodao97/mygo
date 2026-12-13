@@ -68,7 +68,15 @@ func View(t *Terminal) ui.Element {
 	})
 	root.OnHover(v.hovered)
 	root.OnScroll(v.scroll)
-	root.ContextMenu(v.menu)
+	// A drawn menu can rebuild while it is open. Only the first build
+	// after a press can send the click or act on it.
+	var menuPress bool
+	root.OnMenuPress(func(ui.Point) { menuPress = true })
+	root.ContextMenu(func(m *ui.Menu) {
+		press := menuPress
+		menuPress = false
+		v.menu(m, press)
+	})
 	root.OnFileDrop(func(files []string) {
 		if on := t.opts.OnDrop; on == nil || !on(files) {
 			t.dropFiles(files)
@@ -1058,19 +1066,21 @@ func (v *view) caret() ui.Rect {
 
 // menu is the terminal's context menu: none while a secondary click
 // does something else (Options.RightClick), or goes to a program that
-// takes the mouse.
-func (v *view) menu(m *ui.Menu) {
+// takes the mouse. press says a secondary press opened it: a drawn menu
+// rebuilt while it shows, as for another language, only lists its items.
+func (v *view) menu(m *ui.Menu, press bool) {
 	t := v.t
 	t.mu.Lock()
-	action := t.opts.RightClick
-	text, selected, alt := "", false, false
+	action := RightClickContextMenu
 	tracking := false
-	if t.term != nil {
-		tracking = t.term.MouseTracking() && v.c.Modifiers()&ui.Shift == 0
-		if !tracking && action == RightClickContextMenu {
-			text, selected = t.term.SelectionText()
-			alt = t.term.AltScreen()
-		}
+	if press {
+		action = t.opts.RightClick
+		tracking = t.term != nil && t.term.MouseTracking() && v.c.Modifiers()&ui.Shift == 0
+	}
+	text, selected, alt := "", false, false
+	if t.term != nil && !tracking && action == RightClickContextMenu {
+		text, selected = t.term.SelectionText()
+		alt = t.term.AltScreen()
 	}
 	t.mu.Unlock()
 	if tracking {

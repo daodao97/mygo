@@ -1139,6 +1139,51 @@ func TestSetRightClick(t *testing.T) {
 	}
 }
 
+// A drawn menu follows the window's language. Rebuilding it must not
+// send another click to the program or run a newly chosen action.
+func TestRightClickMenuRefresh(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	term, err := New(Options{Conn: conn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	defer tt.Close()
+	tt.SetSystemMenus(false)
+	x, y := cellCenter(term, 1, 0)
+	tt.SetClipboard("paste")
+	tt.RightClickAt(x, y)
+	if !tt.HasText("Paste") {
+		t.Fatal("the secondary click opened no menu")
+	}
+	term.SetRightClick(RightClickPaste)
+	tt.SetLocale("zh-Hant")
+	defer tt.SetLocale("")
+	if got := conn.take(term); got != "" || !tt.HasText("貼上") {
+		t.Errorf("changing language sent %q, menu %q", got, tt.Texts())
+	}
+	if tt.HasText("貼上") {
+		tt.Key(0, ui.KeyEscape)
+	}
+	tt.RightClickAt(x, y)
+	if got := conn.take(term); got != "paste" {
+		t.Errorf("the next click sent %q, want paste", got)
+	}
+
+	term.SetRightClick(RightClickContextMenu)
+	term.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	tt.Frame()
+	tt.HoldModifiers(ui.Shift)
+	tt.PressButton(pt(x, y), 1, 1)
+	tt.ReleaseButton(pt(x, y), 1)
+	tt.HoldModifiers(0)
+	if got := conn.take(term); got != "" || !tt.HasText("貼上") {
+		t.Errorf("releasing Shift sent %q, menu %q", got, tt.Texts())
+	}
+}
+
 // A program taking the mouse receives the secondary click even when
 // the terminal would paste. Shift gives the click to the terminal.
 func TestRightClickMouseTracking(t *testing.T) {
