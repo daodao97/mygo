@@ -883,6 +883,37 @@ func TestValidateVersion(t *testing.T) {
 	}
 }
 
+// Name, comment, maintainer and categories land raw on lines of the
+// .desktop entry and the deb control file, so a line break in any of
+// them would forge whole extra fields (an Exec line, a Depends:).
+func TestValidateLinuxLines(t *testing.T) {
+	base := func() *Config {
+		return &Config{Name: "App", Version: "1.0.0", Identifier: "com.example.app"}
+	}
+	for _, tc := range []struct {
+		name  string
+		apply func(*Config)
+	}{
+		{"name", func(c *Config) { c.Name = "App\nExec=/tmp/pwned" }},
+		{"comment", func(c *Config) { c.Linux.Comment = "Nice\nExec=/tmp/pwned" }},
+		{"maintainer", func(c *Config) { c.Linux.Maintainer = "A <a@example.com>\nDepends: evil" }},
+		{"categories", func(c *Config) { c.Linux.Categories = []string{"Utility\nExec=/tmp/pwned"} }},
+	} {
+		c := base()
+		tc.apply(c)
+		if err := c.validate(); err == nil {
+			t.Errorf("%s with a line break validated", tc.name)
+		}
+	}
+	c := base()
+	c.Linux.Comment = "Take notes"
+	c.Linux.Maintainer = "Jane Doe <jane@example.com>"
+	c.Linux.Categories = []string{"Utility", "Office"}
+	if err := c.validate(); err != nil {
+		t.Errorf("ordinary linux lines: %v", err)
+	}
+}
+
 // -max-size fails a compiled program over it, and none at or under it.
 func TestBuildMaxSize(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "app")

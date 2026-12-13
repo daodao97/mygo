@@ -644,6 +644,24 @@ func (c *Config) validate() error {
 			return fmt.Errorf("linux.command names %q twice", cmd)
 		}
 	}
+	// Name, comment, maintainer and categories land raw on lines of
+	// the .desktop entry and the deb control file, as the catalog
+	// strings in languages.go are already held to: a break in any of
+	// them would forge whole extra fields there.
+	for _, f := range []struct{ what, v string }{
+		{"name", c.Name},
+		{"linux.comment", c.Linux.Comment},
+		{"linux.maintainer", c.Linux.Maintainer},
+	} {
+		if strings.ContainsFunc(f.v, unicode.IsControl) {
+			return fmt.Errorf("%s %q cannot hold control characters, such as line breaks", f.what, f.v)
+		}
+	}
+	for _, cat := range c.Linux.Categories {
+		if strings.ContainsFunc(cat, unicode.IsControl) {
+			return fmt.Errorf("linux.categories %q cannot hold control characters, such as line breaks", cat)
+		}
+	}
 	for _, f := range c.MacOS.Formats {
 		if !slices.Contains(macOSFormats, f) {
 			return fmt.Errorf("macos.formats %q is not a macOS package format, which are %s", f, strings.Join(macOSFormats, ", "))
