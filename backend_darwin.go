@@ -34,6 +34,8 @@ func linkMenuIcons() { darwin.LinkMenuIcons() }
 
 func linkContextMenus() { darwin.LinkContextMenus() }
 
+func linkTrayFileDrop() { darwin.LinkTrayFileDrop() }
+
 func supportsSessionProxy() bool {
 	version, err := syscall.Sysctl("kern.osrelease")
 	major, _, _ := strings.Cut(version, ".")

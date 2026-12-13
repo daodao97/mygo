@@ -1688,6 +1688,12 @@ type TrayHandler interface {
 	// AppearanceChanged tells that the bar the icon shows on turned dark
 	// or light.
 	AppearanceChanged()
+	// FileDragOver reports local files entering or leaving the icon when
+	// file drops are enabled (macOS).
+	FileDragOver(over bool)
+	// FilesDropped delivers local file paths dropped onto the icon when
+	// file drops are enabled (macOS).
+	FilesDropped(paths []string)
 	// VisibleChanged tells that the icon became visible or hidden (for
 	// example, when the user ⌘-drags a removable icon out of the macOS
 	// menu bar).
@@ -1708,6 +1714,16 @@ type Tray interface {
 	// Dark reports whether the bar the icon shows on is dark.
 	Dark() bool
 	SetImage(png []byte, template bool) error
+	// SetImageSize replaces the icon with a PNG image at an explicit logical
+	// size in points where supported (macOS); an empty png clears the image.
+	// Platforms without explicit logical sizing fall back to SetImage.
+	SetImageSize(png []byte, template bool, width, height int) error
+	// SetAccessibilityLabel sets the accessibility label describing an
+	// image-only status item (macOS). Other platforms ignore it.
+	SetAccessibilityLabel(label string)
+	// SetFileDropEnabled opts the status icon into native file drops (macOS).
+	// Other platforms ignore it.
+	SetFileDropEnabled(enabled bool)
 	SetTitle(title string)
 	// SetTitleMonospaced draws the title in the system's monospaced font,
 	// every character as wide as the others, where the icon has a title

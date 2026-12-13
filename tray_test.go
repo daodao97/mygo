@@ -173,6 +173,88 @@ func TestTrayClicksAndBounds(t *testing.T) {
 	}
 }
 
+func TestTrayAccessibilitySizeAndFileDrop(t *testing.T) {
+	tray, err := NewTray(TrayOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tray.Destroy()
+	i := len(fb.TrayStates()) - 1
+
+	tray.SetAccessibilityLabel("Upload shelf")
+	if got := fb.TrayStates()[i].AccessibilityLabel; got != "Upload shelf" {
+		t.Fatalf("AccessibilityLabel = %q, want %q", got, "Upload shelf")
+	}
+
+	// Sizes that aren't positive are rejected without reaching the backend.
+	for _, dims := range [][2]int{{0, 18}, {-1, 18}, {18, 0}, {18, -22}} {
+		if err := tray.SetIconSize([]byte("png"), true, dims[0], dims[1]); err == nil {
+			t.Errorf("SetIconSize(%d, %d) = nil, want error", dims[0], dims[1])
+		}
+	}
+	if err := tray.SetIconSize([]byte("spark"), false, 64, 22); err != nil {
+		t.Fatalf("SetIconSize valid: %v", err)
+	}
+	st := fb.TrayStates()[i]
+	if string(st.Image) != "spark" || st.ImageIsTemplate || st.ImageWidth != 64 || st.ImageHeight != 22 {
+		t.Fatalf("SetIconSize state = %+v", st)
+	}
+	// Empty png clears the image while preserving explicit dimensions.
+	if err := tray.SetIconSize(nil, false, 18, 18); err != nil {
+		t.Fatalf("SetIconSize clear: %v", err)
+	}
+	if got := fb.TrayStates()[i].Image; len(got) != 0 {
+		t.Fatalf("cleared image = %q, want empty", got)
+	}
+
+	tray.SetFileDropEnabled(true)
+	if !fb.TrayStates()[i].FileDropEnabled {
+		t.Fatal("FileDropEnabled = false, want true")
+	}
+	var hovers []bool
+	var drops [][]string
+	offHover := tray.OnFileDragOver(func(over bool) { hovers = append(hovers, over) })
+	offDrop := tray.OnFileDrop(func(paths []string) { drops = append(drops, paths) })
+
+	onMain(func() {
+		fb.DragFilesOverTray(i, true)
+		fb.DropFilesOnTray(i, []string{"/tmp/a.png", "/tmp/b.txt"})
+		fb.DragFilesOverTray(i, false)
+	})
+	if len(hovers) != 2 || !hovers[0] || hovers[1] {
+		t.Fatalf("hovers = %v, want [true false]", hovers)
+	}
+	if len(drops) != 1 || len(drops[0]) != 2 || drops[0][0] != "/tmp/a.png" || drops[0][1] != "/tmp/b.txt" {
+		t.Fatalf("drops = %v", drops)
+	}
+
+	// While listeners are still registered, disabling file drops suppresses
+	// drag/drop delivery just like the real backend.
+	tray.SetFileDropEnabled(false)
+	if fb.TrayStates()[i].FileDropEnabled {
+		t.Fatal("FileDropEnabled = true after disable")
+	}
+	onMain(func() {
+		fb.DragFilesOverTray(i, true)
+		fb.DropFilesOnTray(i, []string{"/tmp/c.txt"})
+	})
+	if len(hovers) != 2 || len(drops) != 1 {
+		t.Fatalf("disabled tray still delivered drag/drop: hovers=%v drops=%v", hovers, drops)
+	}
+
+	// Re-enabling after unsubscribing delivers nothing to removed listeners.
+	offHover()
+	offDrop()
+	tray.SetFileDropEnabled(true)
+	onMain(func() {
+		fb.DragFilesOverTray(i, true)
+		fb.DropFilesOnTray(i, []string{"/tmp/d.txt"})
+	})
+	if len(hovers) != 2 || len(drops) != 1 {
+		t.Fatalf("unsubscribed listeners still fired: hovers=%v drops=%v", hovers, drops)
+	}
+}
+
 // Removable configures whether the user may ⌘-drag the icon out of the menu
 // bar, Visible reports its current visibility, SetVisible changes it, and
 // OnVisibleChange fires when it changes.
