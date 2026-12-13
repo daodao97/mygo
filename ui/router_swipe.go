@@ -201,7 +201,7 @@ func (v *routeView) peekGiveUp() {
 	if p.settle != nil {
 		p.settle()
 	}
-	p.settle = e.schedule(d+anim.Delay, func() {
+	p.settle = e.settleAfter(d+anim.Delay, func() {
 		p.settle = nil
 		if v.peek == p {
 			p.end(true)

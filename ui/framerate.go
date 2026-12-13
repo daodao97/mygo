@@ -117,6 +117,17 @@ func (e *engine) tellRate(pc *pacer, rate float32) {
 	}
 }
 
+// frameInterval returns one refresh period of the window's display, or
+// 1/60 s when the host does not report its refresh rate.
+func (e *engine) frameInterval() time.Duration {
+	if rh, ok := e.host.(refreshHost); ok {
+		if hz := rh.refreshRate(); hz > 0 {
+			return time.Duration(float64(time.Second) / float64(hz))
+		}
+	}
+	return time.Second / 60
+}
+
 // refreshRate returns how often the window's display refreshes, 0 when it
 // does not tell.
 func (h *windowHost) refreshRate() float32 {
