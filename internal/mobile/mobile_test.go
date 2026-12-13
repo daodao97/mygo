@@ -315,3 +315,40 @@ func TestMessageBox(t *testing.T) {
 		t.Errorf("Response = %d, want 1", r)
 	}
 }
+
+// A plugin view the host refuses (no view of that type in this app,
+// the Swift host's error reply) must not stay registered as a child
+// of its parent: every retried creation would otherwise leave
+// another dead child behind for the parent's lifetime.
+func TestFailedPluginViewNotRetained(t *testing.T) {
+	b, h := startBackend(t)
+	wh := &winHandler{}
+	var parent *window
+	onMain(b, func() {
+		w, err := b.NewWindow(&platform.WindowOptions{Surface: true}, wh)
+		if err != nil {
+			t.Fatalf("parent window: %v", err)
+		}
+		parent = w.(*window)
+	})
+	h.answer = func(op uint64, r *wire.Reader) []byte {
+		if op != wire.CallCreateWindow {
+			return nil
+		}
+		// The host's refusal of a view type this app lacks.
+		var w wire.Writer
+		w.String("mygo: no view no.such.view in this app")
+		w.Int(0)
+		return w.Buf
+	}
+	for i := range 3 {
+		onMain(b, func() {
+			if _, err := b.makeWindow(&platform.WindowOptions{}, wh, parent, "no.such.view", "{}"); err == nil {
+				t.Fatalf("attempt %d: makeWindow succeeded, want host error", i)
+			}
+		})
+	}
+	if len(parent.children) != 0 {
+		t.Fatalf("after 3 refused plugin views, parent.children has %d dead entries, want 0", len(parent.children))
+	}
+}

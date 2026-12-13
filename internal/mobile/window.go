@@ -118,7 +118,6 @@ func (b *Backend) makeWindow(opts *platform.WindowOptions, h platform.WindowHand
 	}
 	if parent != nil {
 		c.Parent = parent.id
-		parent.children = append(parent.children, w)
 	}
 	if opts.BackgroundColor != nil {
 		c.Background, c.HasBackground = rgba(*opts.BackgroundColor), true
@@ -134,6 +133,11 @@ func (b *Backend) makeWindow(opts *platform.WindowOptions, h platform.WindowHand
 		w.s.handle = uintptr(r.Layer) // iOS's layer; Android's window comes with SurfaceChanged
 	}
 	b.windows[w.id] = w
+	if parent != nil {
+		// Only a window the host made joins its parent's children:
+		// a refused creation leaves nothing to close or retain.
+		parent.children = append(parent.children, w)
+	}
 	if w.zoom != 1 && !opts.Surface {
 		b.call(&wire.SetZoom{ID: w.id, Factor: w.zoom}, nil)
 	}
