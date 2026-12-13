@@ -541,3 +541,65 @@ func TestTooltipTakesNoWheel(t *testing.T) {
 		t.Error("the wheel over the tip did not scroll the content under it")
 	}
 }
+
+// TestTooltipHidesWithContextMenuBase: the tip of ContextMenuBase's
+// target does not show while its menu does, as a drawn context menu's
+// target's does not, though the pointer went onto the menu and came back
+// to the target beside it.
+func TestTooltipHidesWithContextMenuBase(t *testing.T) {
+	open := NewSignal(false)
+	tt := NewTester(func() {
+		Column().Style(style.Padding(60), style.Align(style.Start)).Children(func() {
+			m := ContextMenuBase(Box().Label("Target").Tooltip("Target's tip").Style(style.Width(200), style.Height(40)), open)
+			m.Popup(func(Element) { m.Item().Children(func() { Text("Duplicate") }) })
+		})
+	}, 400, 400)
+	target := box(t, tt, "Target")
+	at := Point{target.X + 100, target.Y + 20}
+	tt.MoveTo(at)
+	tt.Advance(time.Second)
+	if !tt.HasText("Target's tip") {
+		t.Fatal("no tip over the target")
+	}
+	tt.RightClickAt(at)
+	tt.Advance(16 * time.Millisecond)
+	if !tt.HasText("Duplicate") || tt.HasText("Target's tip") {
+		t.Fatalf("the menu shows %v; the tip shows with it %v", tt.HasText("Duplicate"), tt.HasText("Target's tip"))
+	}
+	tt.MoveTo(box(t, tt, "Duplicate").Center())
+	tt.Advance(100 * time.Millisecond)
+	tt.MoveTo(Point{target.X + 20, target.Y + 20}) // on the target, left of the menu
+	tt.Advance(time.Second)
+	if !tt.HasText("Duplicate") || tt.HasText("Target's tip") {
+		t.Errorf("back on the target: the menu shows %v, the target's tip %v; want the menu alone", tt.HasText("Duplicate"),
+			tt.HasText("Target's tip"))
+	}
+}
+
+// TestContextMenuBaseOpenedByTheAppAfterARightClickIsNotItsTargets: once
+// a right-click's menu closed, the app opening the menu itself opens it
+// as before, though its target has gone out of view meanwhile.
+func TestContextMenuBaseOpenedByTheAppAfterARightClickIsNotItsTargets(t *testing.T) {
+	open, hide := NewSignal(false), NewSignal(false)
+	tt := NewTester(func() {
+		Column().Style(style.Padding(60), style.Align(style.Start)).Children(func() {
+			m := ContextMenuBase(Box().Label("Target").Hidden(hide.Get).Style(style.Width(200), style.Height(40)), open)
+			m.Popup(func(Element) { m.Item().Children(func() { Text("Duplicate") }) })
+		})
+	}, 400, 400)
+	target := box(t, tt, "Target")
+	tt.RightClickAt(Point{target.X + 100, target.Y + 20})
+	tt.Advance(16 * time.Millisecond)
+	if !tt.HasText("Duplicate") {
+		t.Fatal("no menu at the right-click")
+	}
+	tt.Key(0, KeyEscape)
+	tt.Advance(time.Second)
+	hide.Set(true)
+	tt.Advance(16 * time.Millisecond)
+	open.Set(true)
+	tt.Advance(time.Second)
+	if !tt.HasText("Duplicate") {
+		t.Error("the menu the app opened does not show")
+	}
+}
