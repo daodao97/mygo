@@ -197,6 +197,17 @@ func (w *window) keyboardMoved() {
 	}
 }
 
+// flyoutHasKeyboard reports whether a flyout's popover in the window has
+// the keyboard (keyboardMoved), which the window has again as it hides.
+func (w *window) flyoutHasKeyboard() bool {
+	for _, f := range w.b.flyouts {
+		if f.popover && !f.closed && f.isActive() && f.toplevel() == w {
+			return true
+		}
+	}
+	return false
+}
+
 var (
 	cbPresentFlyouts ptr
 	// flyoutsMoving tells that cbPresentFlyouts is to run.

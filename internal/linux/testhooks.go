@@ -649,6 +649,21 @@ func TestResizeCursor(handle uintptr) string {
 	return ""
 }
 
+// TestNotifyActive has GTK tell again that the window is active or not
+// (notify::is-active), as GDK does on X11 when a popover's grab takes X's
+// focus from the window and gives it back.
+func TestNotifyActive(handle uintptr) {
+	var notify func(obj ptr, name *byte)
+	if !bind(libGObject, &notify, "g_object_notify") {
+		return
+	}
+	for _, w := range theBackend.windows {
+		if w.win == handle && !w.popover && !w.closed {
+			notify(w.win, cs("is-active"))
+		}
+	}
+}
+
 // TestUsePortalShortcuts makes global shortcuts bind through the XDG desktop
 // portal, as on Wayland, and reports whether the desktop offers it.
 func TestUsePortalShortcuts(on bool) bool {

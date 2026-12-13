@@ -1905,6 +1905,12 @@ func initWindowCallbacks() {
 			return
 		}
 		if gtkWindowIsActive(w.win) {
+			// The keyboard stays with a flyout's popover that has it:
+			// on X11 its grab takes X's focus from the window and gives
+			// it back, which GDK tells as the window active again.
+			if w.flyoutHasKeyboard() {
+				return
+			}
 			w.h.Focused()
 			return
 		}
