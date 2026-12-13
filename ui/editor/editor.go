@@ -56,6 +56,7 @@ type options struct {
 	backgrounds         []LineBackground
 	textBgs             []TextBackground
 	diffBase            *Buffer
+	changeColumn        bool
 	onCompletion        func(CompletionRequest)
 	onHover             func(HoverRequest)
 	onDefinition        func(int)
@@ -1107,7 +1108,7 @@ func (ed *editor) gutterWidth() float32 {
 	if ed.o.folding && ed.o.decor == nil {
 		w += v.lineHeight * 0.8
 	}
-	if ed.o.diffBase != nil {
+	if ed.o.diffBase != nil || ed.o.changeColumn {
 		w += 6
 	}
 	if len(ed.o.gutterMarks) > 0 && !ed.numbersOn() {

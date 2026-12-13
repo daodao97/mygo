@@ -637,7 +637,7 @@ func (ed *editor) optionsKey() uint64 {
 	h.f32(o.gutterPad)
 	h.int(int(o.wrapIndent))
 	h.bool(o.signs)
-	h.bool(o.diffBase != nil)
+	h.bool(o.diffBase != nil || o.changeColumn)
 	h.bool(ed.toggledWrap)
 	h.bool(ed.toggledNumbers)
 	return h.sum()

@@ -249,6 +249,8 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `CursorShape` (`CursorBar`, `CursorBlock`, `CursorUnderline`, `CursorNone`).
 - `DiffBase` (`*editor.Buffer`) shows added/changed/deleted markers in the
   gutter (Cmd+F8 next change, Cmd+Alt+Z revert change).
+- `ChangeColumn` keeps room for those markers while `DiffBase` is not set, so
+  the text stays put when a base read after the file arrives.
 - `ContextMenu func(m *ui.Menu)` appends custom items to the context menu.
 
 ## Languages and highlighting
