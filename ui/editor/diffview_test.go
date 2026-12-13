@@ -1703,6 +1703,48 @@ func TestDiffSplitAligned(t *testing.T) {
 	}
 }
 
+// ScrollX and MaxScrollX tell how far a side's lines are scrolled
+// sideways and how far they scroll, as an app around the viewer reads
+// whether a touchpad's sideways swipe is the viewer's to scroll. A
+// unified view shows its lines in the new side's viewer.
+func TestDiffStateScrollX(t *testing.T) {
+	for _, layout := range []DiffLayout{DiffSplit, DiffUnified} {
+		d := splitDiff(true)
+		d.Layout = layout
+		tt := newTester(func() { DiffView(d).Style(fillStyle) }, 901, 400)
+		tt.Frame()
+		nw := &d.eds[1]
+		if got, m := d.ScrollX(DiffNew), d.MaxScrollX(DiffNew); got != 0 || m <= 0 || m != nw.maxScrollX() {
+			t.Fatalf("layout %v at rest: the new side at %v of %v; want 0 of %v", layout, got, m, nw.maxScrollX())
+		}
+		x := float32(nw.r.X + nw.r.W/2)
+		tt.Scroll(x, 200, 40, 0)
+		tt.Frame()
+		if got := d.ScrollX(DiffNew); got != 40 || got != nw.scrollX {
+			t.Fatalf("layout %v: scrolled 40 sideways, ScrollX %v, the side at %v", layout, got, nw.scrollX)
+		}
+		tt.Scroll(x, 200, 1e5, 0)
+		tt.Frame()
+		if got, m := d.ScrollX(DiffNew), d.MaxScrollX(DiffNew); got != m || m <= 40 {
+			t.Fatalf("layout %v: scrolled to the end, ScrollX %v of %v", layout, got, m)
+		}
+		if layout == DiffSplit {
+			old := &d.eds[0]
+			if got, m := d.ScrollX(DiffOld), d.MaxScrollX(DiffOld); got != old.scrollX || m != old.maxScrollX() || m <= 0 {
+				t.Fatalf("the old side: ScrollX %v, MaxScrollX %v; the side at %v of %v", got, m, old.scrollX, old.maxScrollX())
+			}
+			d.Layout = DiffUnified
+			d.Refresh()
+			tt.Frame()
+			tt.Frame()
+			if d.ScrollX(DiffOld) != d.ScrollX(DiffNew) || d.MaxScrollX(DiffOld) != d.MaxScrollX(DiffNew) {
+				t.Fatalf("made unified: the old side at %v of %v, the new at %v of %v; want the one viewer's", d.ScrollX(DiffOld),
+					d.MaxScrollX(DiffOld), d.ScrollX(DiffNew), d.MaxScrollX(DiffNew))
+			}
+		}
+	}
+}
+
 // A diff whose state is reset between frames, as an app does while it
 // reads the next file's texts, can get a pointer move before the next
 // frame lays its editors out. The move must not panic.

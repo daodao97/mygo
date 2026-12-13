@@ -106,7 +106,7 @@ ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 
 ### 用 `OnView` 实现缩略图
 
-`ScrollY`、`SetScrollY`、`ViewportHeight` 和 `LineTop(side, line)` 报告和控制滚动的几何信息；差异视图滚动、改变尺寸或改变高度时，`OnView` 都会运行，这样自定义的缩略图只在需要时重绘：
+`ScrollX(side)` 和 `MaxScrollX(side)` 报告某一侧的行横向滚动了多少、最多能滚多少，供查看器外层的 `OnScroll` 判断一次横向滑动是否该交给查看器。`ScrollY`、`SetScrollY`、`ViewportHeight` 和 `LineTop(side, line)` 报告和控制滚动的几何信息；差异视图滚动、改变尺寸或改变高度时，`OnView` 都会运行，这样自定义的缩略图只在需要时重绘：
 
 ```go
 var scale float64

@@ -183,6 +183,9 @@ ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 
 ### Minimap with `OnView`
 
+`ScrollX(side)` and `MaxScrollX(side)` tell how far a side's lines are
+scrolled sideways and how far they scroll, as an `OnScroll` around the viewer
+reads whether a sideways swipe is the viewer's.
 `ScrollY`, `SetScrollY`, `ViewportHeight`, and `LineTop(side, line)` report
 and control the scroll geometry, and `OnView` runs whenever the diff scrolls,
 resizes, or changes height so a custom minimap repaints only when needed:

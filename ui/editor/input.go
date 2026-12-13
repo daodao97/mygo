@@ -552,6 +552,15 @@ func (ed *editor) maxScrollX() float32 {
 	return max(0, ed.contentWidth()+ed.view.charWidth*4-(ed.r.W-ed.textX))
 }
 
+// laidScrollX is how far the content scrolls right as the last frame
+// laid it out: 0 before it is laid out and while the lines wrap.
+func (ed *editor) laidScrollX() float32 {
+	if ed.r.W <= 0 || ed.view.wrap {
+		return 0
+	}
+	return ed.maxScrollX()
+}
+
 // scrollbarPress grabs a thumb, or jumps to where the track was pressed.
 func (ed *editor) scrollbarPress(ev InputEvent, horizontal bool) bool {
 	t0, n := ed.bar(horizontal).Thumb()

@@ -117,7 +117,7 @@ ui.Button("Sort lines").OnClick(func() {
 - `Selections`、`Selection`、`SetSelections`、`Select`、`Cursor`、`CursorPos`、`SelectedText`、`Insert`、`GoTo` 和 `ScrollTo`；
 - `Find`、`FindMatches`、`FindQuery` 和 `SetFindQuery`；
 - `Fold`、`Unfold`、`Folded` 和 `FoldImports`；
-- `Focused`、`VisibleLines`、`ScrollY`、`SetScrollY`、`ScrollX`、`SetScrollX`、`ViewportHeight` 和 `LineTop`（`LineTop(buf.LineCount())` 是内容的总高度）。
+- `Focused`、`VisibleLines`、`ScrollY`、`SetScrollY`、`ScrollX`、`MaxScrollX`、`SetScrollX`、`ViewportHeight` 和 `LineTop`（`LineTop(buf.LineCount())` 是内容的总高度）。
 
 `OnInput` 在编辑器处理之前截获 `editor.InputEvent` 值（按键、`editor.InputText`、`editor.InputCommand`、指针、滚动）；返回 true 表示消费了该事件。`NoInputMethod` 在获得焦点期间禁用系统输入法，让按键以 `editor.InputText` 的形式直接到达 `OnInput`（适用于模式编辑，例如 Vim 的普通模式；浏览器无法禁用输入法）：
 

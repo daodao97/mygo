@@ -412,11 +412,15 @@ func (st *State) SetScrollY(y float64) {
 }
 
 // ScrollX returns how far the editor's lines are scrolled sideways, in
-// DIPs, 0 when SoftWrap is on; SetScrollX scrolls them, clamped to how
-// far they scroll once the visible lines are laid out. It overrides a
-// pending horizontal reveal of the selections without cancelling vertical
-// scrolling.
+// DIPs, 0 when SoftWrap is on; MaxScrollX returns how far they scroll, as
+// the last frame laid them out, 0 when they fit or wrap, as an OnScroll
+// around the editor reads whether a sideways swipe is the editor's.
+// SetScrollX scrolls them, clamped to how far they scroll once the
+// visible lines are laid out. It overrides a pending horizontal reveal of
+// the selections without cancelling vertical scrolling.
 func (st *State) ScrollX() float32 { return st.ed.scrollX }
+
+func (st *State) MaxScrollX() float32 { return st.ed.laidScrollX() }
 
 func (st *State) SetScrollX(x float32) {
 	if math.IsNaN(float64(x)) {

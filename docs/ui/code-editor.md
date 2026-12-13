@@ -175,9 +175,9 @@ Programmatic control on `State`:
   `SelectedText`, `Insert`, `GoTo`, and `ScrollTo`;
 - `Find`, `FindMatches`, `FindQuery`, and `SetFindQuery`;
 - `Fold`, `Unfold`, `Folded`, and `FoldImports`;
-- `Focused`, `VisibleLines`, `ScrollY`, `SetScrollY`, `ScrollX`, `SetScrollX`,
-  `ViewportHeight`, and `LineTop` (`LineTop(buf.LineCount())` is the total
-  content height).
+- `Focused`, `VisibleLines`, `ScrollY`, `SetScrollY`, `ScrollX`, `MaxScrollX`,
+  `SetScrollX`, `ViewportHeight`, and `LineTop` (`LineTop(buf.LineCount())`
+  is the total content height).
 
 `OnInput` intercepts `editor.InputEvent` values (keys, `editor.InputText`,
 `editor.InputCommand`, pointer, scroll) before the editor handles them;
