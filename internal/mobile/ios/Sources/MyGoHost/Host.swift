@@ -647,15 +647,21 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
         return AudioCloseReply()
     }
 
+    private lazy var selectionHaptic = UISelectionFeedbackGenerator()
+    private lazy var lightHaptic = UIImpactFeedbackGenerator(style: .light)
+    private lazy var mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private lazy var heavyHaptic = UIImpactFeedbackGenerator(style: .heavy)
+    private lazy var notificationHaptic = UINotificationFeedbackGenerator()
+
     func haptic(_ c: HapticCall) {
         switch c.kind {
-        case "selection": UISelectionFeedbackGenerator().selectionChanged()
-        case "light": UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case "heavy": UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        case "error": UINotificationFeedbackGenerator().notificationOccurred(.error)
-        default: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case "selection": selectionHaptic.selectionChanged()
+        case "light": lightHaptic.impactOccurred()
+        case "heavy": heavyHaptic.impactOccurred()
+        case "success": notificationHaptic.notificationOccurred(.success)
+        case "warning": notificationHaptic.notificationOccurred(.warning)
+        case "error": notificationHaptic.notificationOccurred(.error)
+        default: mediumHaptic.impactOccurred()
         }
     }
 
