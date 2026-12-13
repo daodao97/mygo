@@ -187,6 +187,12 @@ up with the container's content box, inside its padding.
   settle or let go.
 - `s.SnapProximity` rests at a place only where the scrolling stops
   within a third of the view of it.
+- `s.SnapPaged` rests at a place as `s.SnapMandatory` does, and a
+  finger goes one place at a time, as a pager's (UIScrollView's
+  `isPagingEnabled`, Android's `PagerSnapHelper`): a flick, however
+  fast, goes on to the next place its way, and a finger let go of still
+  settles at the nearest. Use it for a carousel of photos or stories,
+  one a swipe. Wheels and touchpads scroll it as `s.SnapMandatory`.
 
 ```go
 ui.Row().ScrollSnap(s.SnapMandatory).Style(s.Overflow(s.ScrollX), s.Gap(12), s.Padding(16)).Children(func() {

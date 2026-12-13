@@ -122,6 +122,7 @@ ui.ScrollView().FollowEnd().Children(func() {
 
 - `s.SnapMandatory` 总是停在某个位置：滚轮的一格、滚动按键和在滚动条轨道上的按下会前进到那个方向的下一个位置；触控板、手指和拖动的滑块在停稳或松开后滑到最近的位置。
 - `s.SnapProximity` 只在滚动停在离某个位置不到视图三分之一的地方时才停到那里。
+- `s.SnapPaged` 像 `s.SnapMandatory` 一样总是停在某个位置，而手指一次只前进一个位置，如同分页器（UIScrollView 的 `isPagingEnabled`、Android 的 `PagerSnapHelper`）：无论多快，一次轻扫都前进到那个方向的下一个位置，静止后松开的手指则停到最近的位置。适合一次滑动一张的照片或故事轮播。滚轮和触控板的滚动与 `s.SnapMandatory` 相同。
 
 ```go
 ui.Row().ScrollSnap(s.SnapMandatory).Style(s.Overflow(s.ScrollX), s.Gap(12), s.Padding(16)).Children(func() {

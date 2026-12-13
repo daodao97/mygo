@@ -481,3 +481,35 @@ func TestRouterPageSlide(t *testing.T) {
 		t.Errorf("PageSlide reduced motion should fade in place: %q at %v", tt.Texts(), shownX(tt, "Settings"))
 	}
 }
+
+// TestRouterReplaceForward slides the page in as Push does under PageSlide,
+// with nothing to go back to, and shows it as Replace under other transitions.
+func TestRouterReplaceForward(t *testing.T) {
+	r := NewRouter("/notes")
+	r.Transition = PageSlide
+	tt := transitionTester(r)
+
+	r.ReplaceForward("/settings")
+	tt.Frame()
+	if !tt.HasText("All notes") || !tt.HasText("Settings") {
+		t.Fatalf("ReplaceForward should show both pages while sliding: %q", tt.Texts())
+	}
+	x0 := shownX(tt, "Settings")
+	tt.Advance(100 * time.Millisecond)
+	x1 := shownX(tt, "Settings")
+	if !(x0 > x1 && x1 > 0) || shownX(tt, "All notes") >= 0 {
+		t.Errorf("ReplaceForward: Settings (%v -> %v), All notes (%v)", x0, x1, shownX(tt, "All notes"))
+	}
+	tt.Advance(slideTime)
+	tt.Frame()
+	if tt.HasText("All notes") || shownX(tt, "Settings") != 0 || r.CanGoBack() {
+		t.Errorf("ReplaceForward should end on Settings alone, with no way back: %q, back %v", tt.Texts(), r.CanGoBack())
+	}
+
+	r.Transition = PageAuto
+	r.ReplaceForward("/notes")
+	tt.Frame()
+	if tt.HasText("Settings") || shownX(tt, "All notes") != 0 {
+		t.Errorf("ReplaceForward under PageAuto should fade in place: %q at %v", tt.Texts(), shownX(tt, "All notes"))
+	}
+}

@@ -55,6 +55,10 @@ returns the page's column element if you want to style it.
   (`Push("?tab=info")`, `Push("edit")`, `Push("../")`).
 - `Replace(target)` replaces the current history entry without adding a
   new one.
+- `ReplaceForward(target)` replaces it too, but goes forward as `Push`
+  does under `ui.PageSlide`, sliding the page in: for a page Back should
+  not return from, as the first page after a splash or a sign-in. Under
+  other transitions it is `Replace`.
 - `Back()`, `Forward()` and `Go(n)` move through the history.
 - A [`ui.Link`](link.md) whose target is a path navigates within its
   enclosing router: `ui.Link("Open note", "/notes/42")`.
@@ -111,7 +115,8 @@ and `Alt+Left` forward.
 - `ui.PageSlide` slides a page in from the right going forward in the
   history and out to the right going back, whatever the paths, as from
   `/explore` to `/item/42`, as a phone's navigation stack does; a page
-  replacing another (`Replace`) fades in.
+  replacing another (`Replace`) fades in, and one `ReplaceForward`
+  brings slides in as `Push`'s.
 - `ui.PageFade` fades pages in.
 - `ui.PageNone` shows pages at once.
 - `ui.PageMatch` fades the page going out as the page coming fades in,
