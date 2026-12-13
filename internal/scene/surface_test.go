@@ -127,6 +127,35 @@ func checkNV12(t *testing.T, p []byte, x, y int, r, g, b byte) {
 	}
 }
 
+// Planes shorter than their stride and size promise convert to
+// nothing, as sampleNV12 draws nothing for them, rather than
+// panicking the paint that asked for the frame's pixels.
+func TestSurfaceRGBATruncatedPlanes(t *testing.T) {
+	bg := Surface{Format: SurfaceBGRA, Planes: [2]Plane{{Pix: make([]byte, 4), Stride: 8}}}
+	if p := bg.RGBA(nil, 2, 2); p != nil {
+		t.Errorf("RGBA of a short BGRA plane = %d bytes, want nil", len(p))
+	}
+	bg = Surface{Format: SurfaceBGRA, Planes: [2]Plane{{Pix: make([]byte, 16), Stride: 4}}}
+	if p := bg.RGBA(nil, 2, 2); p != nil {
+		t.Errorf("RGBA of a BGRA plane with a short stride = %d bytes, want nil", len(p))
+	}
+	nv := Surface{Format: SurfaceNV12, Matrix: BT601 + FullRange, Planes: [2]Plane{
+		{Pix: make([]byte, 16), Stride: 4},
+	}}
+	if p := nv.RGBA(nil, 4, 4); p != nil {
+		t.Errorf("RGBA of NV12 without chroma = %d bytes, want nil", len(p))
+	}
+	nv.Planes[1] = Plane{Pix: []byte{128}, Stride: 4}
+	if p := nv.RGBA(nil, 4, 4); p != nil {
+		t.Errorf("RGBA of NV12 with short chroma = %d bytes, want nil", len(p))
+	}
+	nv.Planes[0] = Plane{Pix: make([]byte, 4), Stride: 4}
+	nv.Planes[1] = Plane{Pix: []byte{128, 128, 128, 128}, Stride: 4}
+	if p := nv.RGBA(nil, 4, 4); p != nil {
+		t.Errorf("RGBA of NV12 with short luma = %d bytes, want nil", len(p))
+	}
+}
+
 // TestSurfaceHelpers checks the small conversions the frames read through.
 func TestSurfaceHelpers(t *testing.T) {
 	if v := floor(2.9); v != 2 {
