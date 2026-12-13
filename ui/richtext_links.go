@@ -183,14 +183,19 @@ func (tn *textNode) accessLinks(t *platform.AccessTree, parent int) {
 		}
 		b := tn.shownLinkBox(k, linkBox(lay, box, l, top, start, end, false))
 		id := linkNodeID | uint64(k)<<32 | uint64(tn.id)
-		label, value := sp.Text, ""
+		label, value, role := sp.Text, "", platform.RoleLink
 		if x := e.ext[tn.runs[k]]; x != nil {
 			if x.label != "" {
 				label = x.label
 			}
 			value = x.value
+			if x.role == platform.RoleButton {
+				// An action among the words, told it is a button, reads as
+				// one; a role with states of its own stays a link's.
+				role = x.role
+			}
 		}
-		an := platform.AccessNode{ID: id, Parent: parent, Role: platform.RoleLink, Label: label, Value: value,
+		an := platform.AccessNode{ID: id, Parent: parent, Role: role, Label: label, Value: value,
 			Bounds: rectF(b), States: platform.AccessFocusable, Actions: platform.ActionFocus | platform.ActionPress | platform.ActionScrollIntoView}
 		if tn.runPosed(tn.runs[k]) && tn.runAway(tn.runs[k]) {
 			// Its back turned and hidden, none of it shows, as of an
