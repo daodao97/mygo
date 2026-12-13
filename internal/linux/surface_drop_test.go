@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -16,10 +17,10 @@ import (
 // own, Move alone is that.
 func TestFilesHyprlandOffersToMove(t *testing.T) {
 	savedActions, savedFormats, savedDrag := gdkDropGetActions, gdkDropGetFormats, gdkDropGetDrag
-	savedTypes, savedBackend := gdkContentFormatsGetMimeTypes, theBackend
+	savedTypes, savedBackend, savedHasFileList := gdkContentFormatsGetMimeTypes, theBackend, hasFileList
 	t.Cleanup(func() {
 		gdkDropGetActions, gdkDropGetFormats, gdkDropGetDrag = savedActions, savedFormats, savedDrag
-		gdkContentFormatsGetMimeTypes, theBackend = savedTypes, savedBackend
+		gdkContentFormatsGetMimeTypes, theBackend, hasFileList = savedTypes, savedBackend, savedHasFileList
 		delete(dragSources, 5)
 	})
 	var actions int32
@@ -32,6 +33,7 @@ func TestFilesHyprlandOffersToMove(t *testing.T) {
 		*n = 1
 		return ptr(unsafe.Pointer(&mimes[0]))
 	}
+	hasFileList = func(ptr) bool { return false }
 	dragSources[5] = &surface{dragRequest: &platform.DragRequest{}}
 
 	const both = gdkActionCopy | gdkActionMove
@@ -59,7 +61,7 @@ func TestFilesHyprlandOffersToMove(t *testing.T) {
 			t.Setenv("HYPRLAND_INSTANCE_SIGNATURE", signature)
 			theBackend = &Backend{onX11: tc.onX11}
 			actions, drag, mimes[0] = tc.actions, tc.drag, cs(tc.mime)
-			d, _ := gtkOffer(1)
+			d, _, _, _ := gtkOffer(1)
 			got := transfer.Negotiate(d.Offer.Operations, transfer.Copy, d.Offer.Suggested)
 			if got != tc.want {
 				t.Errorf("offered %v, copying it is %v, want %v", d.Offer.Operations, got, tc.want)
@@ -68,5 +70,109 @@ func TestFilesHyprlandOffersToMove(t *testing.T) {
 				t.Errorf("finishes with %d, want %d", finish, tc.finish)
 			}
 		})
+	}
+}
+
+func TestOfferedLinuxFileFormats(t *testing.T) {
+	cases := []struct {
+		name     string
+		mimes    []string
+		wantMime string
+	}{
+		{
+			name:     "uri_list",
+			mimes:    []string{"text/uri-list"},
+			wantMime: "text/uri-list",
+		},
+		{
+			name:     "portal_filetransfer",
+			mimes:    []string{portalFileTransferMIME},
+			wantMime: portalFileTransferMIME,
+		},
+		{
+			name:     "portal_files",
+			mimes:    []string{portalFilesMIME},
+			wantMime: portalFilesMIME,
+		},
+		{
+			name:     "gnome_copied_files",
+			mimes:    []string{gnomeCopiedFilesMIME},
+			wantMime: gnomeCopiedFilesMIME,
+		},
+		{
+			name:     "portal_and_uri_list_prefers_uri_list",
+			mimes:    []string{portalFileTransferMIME, "text/uri-list", gnomeCopiedFilesMIME},
+			wantMime: "text/uri-list",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			formats, from := offered(tc.mimes)
+			if !slices.Contains(formats, transfer.FileList) {
+				t.Fatalf("formats %v missing FileList", formats)
+			}
+			if !slices.Contains(formats, transfer.URIList) {
+				t.Fatalf("formats %v missing URIList", formats)
+			}
+			if got := from[transfer.FileList]; got != tc.wantMime {
+				t.Fatalf("from[FileList] = %q, want %q", got, tc.wantMime)
+			}
+		})
+	}
+}
+
+func TestGTKURIFileListTrimsNULAndGnomeHeader(t *testing.T) {
+	raw := []byte("copy\nfile:///tmp/a.mp4\r\nfile:///tmp/b%20c.mov\x00\n")
+	got := string(gtkURIFileList(raw))
+	want := "file:///tmp/a.mp4\r\nfile:///tmp/b%20c.mov"
+	if got != want {
+		t.Fatalf("gtkURIFileList = %q, want %q", got, want)
+	}
+}
+
+func TestGTKTargetAction(t *testing.T) {
+	if got := gtkTargetAction(0, transfer.Copy); got != gdkActionCopy {
+		t.Fatalf("rawActions=0 Copy => %d, want %d", got, gdkActionCopy)
+	}
+	if got := gtkTargetAction(gdkActionLink, transfer.Copy); got != gdkActionLink {
+		t.Fatalf("rawActions=LINK Copy => %d, want %d", got, gdkActionLink)
+	}
+	if got := gtkTargetAction(gdkActionCopy|gdkActionMove, transfer.Copy); got != gdkActionCopy {
+		t.Fatalf("rawActions=COPY|MOVE Copy => %d, want %d", got, gdkActionCopy)
+	}
+	if got := gtkTargetAction(gdkActionCopy|gdkActionMove, transfer.Move); got != gdkActionMove {
+		t.Fatalf("rawActions=COPY|MOVE Move => %d, want %d", got, gdkActionMove)
+	}
+	if got := gtkTargetAction(gdkActionCopy, transfer.None); got != 0 {
+		t.Fatalf("None => %d, want 0", got)
+	}
+}
+
+func TestDropContentFormatsIncludeFileList(t *testing.T) {
+	if err := load(); err != nil {
+		t.Skip("GTK4 unavailable:", err)
+	}
+	if !gtkInitCheck() {
+		t.Skip("no display for GTK4")
+	}
+	initContentCallbacks()
+	loadDrops()
+
+	f := newDropContentFormats([]transfer.Format{transfer.FileList, transfer.URIList})
+	defer gdkContentFormatsUnref(f)
+	if !formatsHaveFileList(f) {
+		t.Fatal("newDropContentFormats(FileList) does not deserialize GdkFileList")
+	}
+
+	portal := newContentFormats([]string{portalFileTransferMIME})
+	defer gdkContentFormatsUnref(portal)
+	if !formatsHaveFileList(portal) {
+		t.Fatal("application/vnd.portal.filetransfer does not deserialize GdkFileList")
+	}
+
+	uri := newContentFormats([]string{"text/uri-list"})
+	defer gdkContentFormatsUnref(uri)
+	if !formatsHaveFileList(uri) {
+		t.Fatal("text/uri-list does not deserialize GdkFileList")
 	}
 }

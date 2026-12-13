@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -37,11 +38,14 @@ var (
 	cbDragCancel, cbDragFinished                                     ptr
 	// dragSources finds the surfaces by the drags they began.
 	dragSources = map[ptr]*surface{}
+	hasFileList = formatsHaveFileList
 )
 
 const (
 	gdkActionCopy = 1 << 0
 	gdkActionMove = 1 << 1
+	gdkActionLink = 1 << 2
+	gdkActionAsk  = 1 << 3
 )
 
 type gtkDataDrop struct {
@@ -50,6 +54,7 @@ type gtkDataDrop struct {
 	x, y    float64
 	pending int
 	reps    []transfer.Representation
+	files   []string
 	failed  bool
 }
 
@@ -80,16 +85,19 @@ func initDropCallbacks() {
 		if s == nil {
 			return 0
 		}
-		d, _ := gtkOffer(drop)
+		d, _, rawActions, _ := gtkOffer(drop)
 		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Drag: d}) {
 			return 0
 		}
-		return gtkOperations(d.Operation)
+		return gtkTargetAction(rawActions, d.Operation)
 	}
 	cbDropEnter = purego.NewCallback(func(target, drop ptr, x, y float64, data ptr) int32 { return over(drop, x, y, data) })
 	cbDropMotion = purego.NewCallback(func(target, drop ptr, x, y float64, data ptr) int32 { return over(drop, x, y, data) })
 	cbDropLeave = purego.NewCallback(func(target, drop, data ptr) {
 		if s := b().surfaceOf(data); s != nil {
+			if s.dataDrop != nil && s.dataDrop.drop == drop {
+				return
+			}
 			s.send(platform.SurfaceEvent{Kind: platform.DataDragLeave, Drag: &platform.DataDragEvent{}})
 		}
 	})
@@ -98,11 +106,11 @@ func initDropCallbacks() {
 		if s == nil {
 			return false
 		}
-		d, from := gtkOffer(drop)
+		d, from, _, canFileList := gtkOffer(drop)
 		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Drag: d}) {
 			return false
 		}
-		if len(d.Data.Formats()) > 0 {
+		if d.Local != nil || len(d.Data.Formats()) > 0 {
 			// A recognized local source preserves item boundaries and typed values.
 			taken := s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: x, Y: y, Drag: d})
 			gdkDropFinish(drop, dropAction(drop, taken, d.Operation))
@@ -110,9 +118,16 @@ func initDropCallbacks() {
 		}
 		s.cancelPendingDrop()
 		drop2 := &gtkDataDrop{drop: gObjectRef(drop), event: d, x: x, y: y}
+		var fileFormats []transfer.Format
 		reads := map[string][]transfer.Format{}
 		var order []string
 		for _, f := range d.Formats {
+			if canFileList && (f == transfer.FileList || f == transfer.URIList) {
+				if !slices.Contains(fileFormats, f) {
+					fileFormats = append(fileFormats, f)
+				}
+				continue
+			}
 			if mime := from[f]; mime != "" {
 				if reads[mime] == nil {
 					order = append(order, mime)
@@ -120,13 +135,31 @@ func initDropCallbacks() {
 				reads[mime] = append(reads[mime], f)
 			}
 		}
-		if len(order) == 0 {
+		total := len(order)
+		if len(fileFormats) > 0 {
+			total++
+		}
+		if total == 0 {
 			gdkDropFinish(drop, 0)
 			gObjectUnref(drop2.drop)
 			return true
 		}
 		s.dataDrop = drop2
-		drop2.pending = len(order)
+		drop2.pending = total
+		if len(fileFormats) > 0 {
+			fallbackMime := ""
+			for _, f := range fileFormats {
+				if m := from[f]; m == string(transfer.URIList) || m == gnomeCopiedFilesMIME {
+					fallbackMime = m
+					if m == string(transfer.URIList) {
+						break
+					}
+				}
+			}
+			readDropFileList(drop, func(paths, uris []string, ok bool) {
+				s.dropReadFileList(drop2, fileFormats, fallbackMime, paths, uris, ok)
+			})
+		}
 		for _, mime := range order {
 			formats := reads[mime]
 			readDrop(drop, mime, func(buf []byte) { s.dropRead(drop2, mime, formats, buf) })
@@ -153,6 +186,44 @@ func initDropCallbacks() {
 	})
 }
 
+// dropReadFileList handles an async GdkFileList read (portal file transfers,
+// in-process GdkFileList, and text/uri-list), falling back to a raw MIME read
+// when needed.
+func (s *surface) dropReadFileList(drop *gtkDataDrop, formats []transfer.Format, fallbackMime string, paths, uris []string, ok bool) {
+	if s.dataDrop != drop {
+		return
+	}
+	if !ok {
+		if fallbackMime != "" {
+			readDrop(drop.drop, fallbackMime, func(buf []byte) { s.dropRead(drop, fallbackMime, formats, buf) })
+			return
+		}
+		drop.pending--
+		drop.failed = true
+		s.finishDropRead(drop)
+		return
+	}
+	drop.pending--
+	if len(paths) > 0 {
+		drop.files = append(drop.files, paths...)
+	}
+	uriBody := []byte(strings.Join(uris, "\r\n"))
+	fileBody := gtkURIFileList(uriBody)
+	for _, f := range formats {
+		switch f {
+		case transfer.FileList:
+			if len(fileBody) > 0 {
+				drop.reps = append(drop.reps, transfer.Bytes(f, fileBody))
+			}
+		case transfer.URIList:
+			if len(uriBody) > 0 {
+				drop.reps = append(drop.reps, transfer.Bytes(f, uriBody))
+			}
+		}
+	}
+	s.finishDropRead(drop)
+}
+
 // dropRead takes the data of a drop read in a MIME type, the formats it
 // stands for, and sends the drop once all its reads came.
 func (s *surface) dropRead(drop *gtkDataDrop, mime string, formats []transfer.Format, buf []byte) {
@@ -165,7 +236,16 @@ func (s *surface) dropRead(drop *gtkDataDrop, mime string, formats []transfer.Fo
 	} else {
 		for _, f := range formats {
 			data := buf
-			if f == transfer.FileList && mime == string(transfer.URIList) {
+			if f == transfer.FileList && (mime == string(transfer.URIList) || mime == gnomeCopiedFilesMIME) {
+				data = gtkURIFileList(buf)
+				if len(data) == 0 {
+					continue
+				}
+				if len(drop.files) == 0 {
+					drop.files = uriListPaths(data)
+				}
+			}
+			if f == transfer.URIList && mime == gnomeCopiedFilesMIME {
 				data = gtkURIFileList(buf)
 				if len(data) == 0 {
 					continue
@@ -185,6 +265,10 @@ func (s *surface) dropRead(drop *gtkDataDrop, mime string, formats []transfer.Fo
 			drop.reps = append(drop.reps, transfer.Bytes(f, data))
 		}
 	}
+	s.finishDropRead(drop)
+}
+
+func (s *surface) finishDropRead(drop *gtkDataDrop) {
 	if drop.pending > 0 {
 		return
 	}
@@ -192,10 +276,31 @@ func (s *surface) dropRead(drop *gtkDataDrop, mime string, formats []transfer.Fo
 	taken := false
 	if !drop.failed && !s.w.closed {
 		drop.event.Data = transfer.New(transfer.NewItem(drop.reps...))
-		taken = s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: drop.x, Y: drop.y, Drag: drop.event})
+		taken = s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: drop.x, Y: drop.y, Drag: drop.event, Files: drop.files})
+	} else if !s.w.closed {
+		s.send(platform.SurfaceEvent{Kind: platform.DataDragLeave, Drag: &platform.DataDragEvent{}})
 	}
 	gdkDropFinish(drop.drop, dropAction(drop.drop, taken, drop.event.Operation))
 	gObjectUnref(drop.drop)
+}
+
+// gtkTargetAction maps a negotiated transfer.Operation onto a single
+// GdkDragAction supported by the drop source.
+func gtkTargetAction(rawActions int32, op transfer.Operation) int32 {
+	switch op {
+	case transfer.None:
+		return 0
+	case transfer.Move:
+		return gdkActionMove
+	default:
+		if rawActions == 0 || rawActions&gdkActionCopy != 0 {
+			return gdkActionCopy
+		}
+		if rawActions&gdkActionLink != 0 {
+			return gdkActionLink
+		}
+		return gdkActionCopy
+	}
 }
 
 // dropAction returns the action a drop finishes with: none unless taken.
@@ -204,15 +309,20 @@ func (s *surface) dropRead(drop *gtkDataDrop, mime string, formats []transfer.Fo
 // and with Move a compositor that tells the source what was chosen, as
 // Hyprland does after 0.57.2, has it delete the files the app only copied.
 func dropAction(drop ptr, taken bool, op transfer.Operation) int32 {
-	switch {
-	case !taken:
-		return 0
-	case op == transfer.Move:
-		return gdkActionMove
-	case gdkDropGetActions(drop)&gdkActionCopy == 0:
+	if !taken || op == transfer.None {
 		return 0
 	}
-	return gdkActionCopy
+	if op == transfer.Move {
+		return gdkActionMove
+	}
+	raw := gdkDropGetActions(drop)
+	if raw&gdkActionCopy != 0 {
+		return gdkActionCopy
+	}
+	if raw&gdkActionLink != 0 {
+		return gdkActionLink
+	}
+	return 0
 }
 
 // dragEnded ends the data drag the surface began.
@@ -254,18 +364,35 @@ func goGTKOperations(n int32) transfer.Operation {
 	return o
 }
 
-// gtkOffer returns what a drop offers, and the MIME type to read each
-// format from.
-func gtkOffer(drop ptr) (*platform.DataDragEvent, map[transfer.Format]string) {
-	actions := goGTKOperations(gdkDropGetActions(drop))
+// gtkOffer returns what a drop offers, the MIME type to read each format
+// from, the raw GDK actions bitmask, and whether GTK can deserialize a
+// GdkFileList from the drop.
+func gtkOffer(drop ptr) (*platform.DataDragEvent, map[transfer.Format]string, int32, bool) {
+	rawActions := gdkDropGetActions(drop)
+	actions := goGTKOperations(rawActions)
+	if actions == transfer.None {
+		// Wayland compositors may report 0 on drag-enter before the first
+		// status reply, or offer only LINK/ASK.
+		actions = transfer.Copy
+	}
 	suggested := transfer.Copy
 	if actions&transfer.Copy == 0 {
 		suggested = actions
 	}
 	d := &platform.DataDragEvent{Offer: transfer.Offer{Operations: actions, Suggested: suggested}}
-	formats, from := offered(contentFormats(gdkDropGetFormats(drop)))
+	fmts := gdkDropGetFormats(drop)
+	formats, from := offered(contentFormats(fmts))
+	canFileList := hasFileList(fmts)
+	if canFileList {
+		if !slices.Contains(formats, transfer.FileList) {
+			formats = append(formats, transfer.FileList)
+		}
+		if !slices.Contains(formats, transfer.URIList) {
+			formats = append(formats, transfer.URIList)
+		}
+	}
 	d.Offer.Formats = formats
-	d.HasFiles = slices.Contains(formats, transfer.URIList)
+	d.HasFiles = canFileList || slices.Contains(formats, transfer.FileList) || slices.Contains(formats, transfer.URIList)
 	if src := dragSources[gdkDropGetDrag(drop)]; src != nil && src.dragRequest != nil {
 		d.Session = src.dragRequest.Session
 	} else if d.HasFiles && actions == transfer.Move && onHyprland() {
@@ -274,7 +401,7 @@ func gtkOffer(drop ptr) (*platform.DataDragEvent, map[transfer.Format]string) {
 		// action alone: files of file managers can be copied too.
 		d.Offer.Operations, d.Offer.Suggested = transfer.Copy|transfer.Move, transfer.Copy
 	}
-	return d, from
+	return d, from, rawActions, canFileList
 }
 
 // onHyprland reports whether the app is a Wayland client of Hyprland.
@@ -284,14 +411,14 @@ func onHyprland() bool {
 
 func (s *surface) SetDropFormats(formats []transfer.Format) {
 	loadDrops()
-	f := newContentFormats(mimeTypes(formats))
+	f := newDropContentFormats(formats)
 	gtkDropTargetAsyncSetFmts(s.dropTarget, f)
 	gdkContentFormatsUnref(f)
 }
 
 func (s *surface) acceptFileDrops(data ptr) {
 	loadDrops()
-	s.dropTarget = gtkDropTargetAsyncNew(0, gdkActionCopy|gdkActionMove)
+	s.dropTarget = gtkDropTargetAsyncNew(0, gdkActionCopy|gdkActionMove|gdkActionLink|gdkActionAsk)
 	connect(s.dropTarget, "accept", cbDropAccept, data)
 	connect(s.dropTarget, "drag-enter", cbDropEnter, data)
 	connect(s.dropTarget, "drag-motion", cbDropMotion, data)
