@@ -173,6 +173,7 @@ const (
 	EventScrollsAt               = 65
 	EventPictureInPictureChanged = 66
 	EventPictureInPictureRestore = 67
+	EventOpenShare               = 68
 )
 
 // AppInfo is the app's bundle and the system's settings, asked once at start.
@@ -2998,6 +2999,17 @@ type PictureInPictureRestoreEvent struct {
 
 func (m *PictureInPictureRestoreEvent) Decode(r *Reader) {
 	m.Player = r.Int()
+}
+
+// OpenShareEvent is text or a link shared with the app on Android.
+type OpenShareEvent struct {
+	Text string
+	URL  string
+}
+
+func (m *OpenShareEvent) Decode(r *Reader) {
+	m.Text = r.String()
+	m.URL = r.String()
 }
 
 // EventWaits reports whether the host waits for the reply of event op.

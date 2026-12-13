@@ -2422,6 +2422,14 @@ public enum Event {
         w.int(player)
         return w.buf
     }
+    /// text or a link shared with the app on Android
+    public static func openShare(text: String, url: String) -> [UInt8] {
+        var w = WireWriter()
+        w.uvarint(68)
+        w.string(text)
+        w.string(url)
+        return w.buf
+    }
 }
 
 public struct BackgroundReply {

@@ -2241,6 +2241,14 @@ object Event {
         w.int(player)
         return w.toByteArray()
     }
+    /** text or a link shared with the app on Android */
+    @JvmStatic fun openShare(text: String, url: String): ByteArray {
+        val w = WireWriter()
+        w.uvarint(68)
+        w.string(text)
+        w.string(url)
+        return w.toByteArray()
+    }
 }
 
 class BackgroundReply() {

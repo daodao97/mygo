@@ -388,6 +388,9 @@ type Android struct {
 	// takes its subdomains; "example.com/s" only that path, leaving the
 	// host's other pages to the browser.
 	AppLinks []string `json:"appLinks"`
+	// ReceiveSharedText lists the app in Android's Share sheet for plain
+	// text and links (ACTION_SEND, text/plain). See mygo.App.OnOpenShare.
+	ReceiveSharedText bool `json:"receiveSharedText"`
 	// CleartextLocalhost lets the app's web views and requests reach
 	// localhost, 127.0.0.1 and ::1 over plain http, which Android refuses
 	// otherwise before Android 16: for a server of the app's own on the

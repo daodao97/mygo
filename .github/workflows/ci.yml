@@ -597,6 +597,12 @@ jobs:
           done
           deps=$(jq -r '.mobile.android.dependencies[]? // empty' plugins/*/mygo-plugin.json | sort -u | paste -sd, -)
           cd "$dir" && ./gradlew --no-daemon :mygo:lintDebug -PmygoPluginDependencies="$deps"
+      # The host's Kotlin that needs no device, as SharedText's pairing of
+      # shared texts and links.
+      - name: Unit-test the host's Kotlin
+        if: matrix.platform == 'android/arm64' && runner.os == 'Linux'
+        working-directory: internal/mobile/android
+        run: ./gradlew --no-daemon :mygo:testDebugUnitTest
       - name: Save Gradle's downloads
         if: startsWith(matrix.platform, 'android') && runner.os == 'Linux' && steps.gradle.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
