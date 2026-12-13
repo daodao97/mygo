@@ -267,7 +267,23 @@ data and a `*ui.Bitmap` for the others. Once a bitmap has shown,
 `b.ReleasePixels()` drops its pixels in memory, which the GPU holds: the
 CPU renderer makes them again from what the bitmap was made of when it
 needs them. A bitmap made of an image the app no longer keeps, or changed
-by `Update`, keeps them.
+by `Update`, keeps them. `b.ReleasePixelsWith(restore)` drops them too,
+for a bitmap the app can make again itself (decoded with a decoder of its
+own, or by `DecodeBitmapScaled`): `restore` returns the picture upright,
+and one larger than the bitmap is shrunk to its size.
+
+```go
+thumb, _ := ui.DecodeBitmapScaled(data, 256)
+// once it has shown:
+thumb.ReleasePixelsWith(func() (image.Image, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+})
+```
 
 Frames of video in YUV, as decoders give them, show without a conversion
 on the CPU: `b.UpdateYUV(&ui.YUVImage{Format: ui.NV12, Width: w, Height: h,

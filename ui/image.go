@@ -45,11 +45,15 @@ type Bitmap struct {
 	chroma   []byte
 	// remake makes the pixels again after ReleasePixels: it decodes again
 	// the data DecodeBitmap decoded, or converts again the image a bitmap
-	// NewBitmap made was made of, once ReleasePixels took it (source). It
+	// NewBitmap made was made of, once ReleasePixels took it (source), or
+	// calls the restore of ReleasePixelsWith. It
 	// is nil for canvases' bitmaps and ones Update changed, which keep
 	// their pixels. A function, so that apps that decode no bitmap do not
 	// link decoding.
 	remake func() (*scene.Image, error)
+	// kept says Update or a frame of video gave the bitmap a picture of
+	// its own, whose pixels it keeps: ReleasePixelsWith leaves them.
+	kept bool
 	// source returns the image NewBitmap converted while the app keeps
 	// it, and nil once it no longer does: a weak reference, which keeps
 	// nothing, for ReleasePixels to convert it again from. nil for an

@@ -3,6 +3,8 @@ package ui
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"image"
 	"math"
 	"weak"
@@ -95,7 +97,7 @@ func DecodeImage(data []byte) (ImageSource, error) {
 	return nil, err
 }
 
-// shrinkImage averages each pixel of the result over the pixels it covers.
+// shrinkImage shrinks s to no more than maxSide pixels on either side.
 func shrinkImage(s *scene.Image, maxSide int) *scene.Image {
 	if maxSide <= 0 || (s.W <= maxSide && s.H <= maxSide) {
 		return s
@@ -106,6 +108,12 @@ func shrinkImage(s *scene.Image, maxSide int) *scene.Image {
 	} else {
 		w = max(s.W*maxSide/s.H, 1)
 	}
+	return shrinkTo(s, w, h)
+}
+
+// shrinkTo shrinks s to w×h, no larger on either side, averaging each
+// pixel of the result over the pixels it covers.
+func shrinkTo(s *scene.Image, w, h int) *scene.Image {
 	out := make([]byte, 4*w*h)
 	for y := range h {
 		y0, y1 := y*s.H/h, max((y+1)*s.H/h, y*s.H/h+1)
@@ -153,8 +161,10 @@ func decodeImage(data []byte) (*scene.Image, error) {
 // which the bitmap keeps from then on, without a copy. Either must stay
 // as it was. A bitmap NewBitmap made of an image the app no longer keeps
 // (or of a type other than package image's), a canvas's, or one Update
-// changed has nothing else to make them from and keeps them. Call it once
-// the bitmap has shown, on the main thread, as drawing does.
+// changed has nothing else to make them from and keeps them; for one the
+// app can make again itself, as one DecodeBitmapScaled made, see
+// ReleasePixelsWith. Call it once the bitmap has shown, on the main
+// thread, as drawing does.
 func (b *Bitmap) ReleasePixels() {
 	if b.img.Scene != nil || b.img.Surface != nil {
 		return
@@ -170,6 +180,12 @@ func (b *Bitmap) ReleasePixels() {
 		b.remake = func() (*scene.Image, error) { return scene.NewImage(img), nil }
 		b.source = nil
 	}
+	b.release()
+}
+
+// release drops the pixels of the picture and of the levels, which remake
+// makes again.
+func (b *Bitmap) release() {
 	b.released = true
 	b.img.Restore = func() []byte {
 		s, err := b.remake()
@@ -184,6 +200,54 @@ func (b *Bitmap) ReleasePixels() {
 		lvl.Restore, lvl.Dropped = b.levelPix(i), func() { lvl.Pix = nil }
 		lvl.Pix = nil
 	}
+}
+
+// ReleasePixelsWith drops the CPU pixels of the bitmap as ReleasePixels
+// does, and has restore make them again when something needs them,
+// instead of what the bitmap was made of, which it lets go: a bitmap
+// NewBitmap made of an image an app decoded itself, or one
+// DecodeBitmapScaled made, can drop its pixels too, while the app can
+// decode them again, from a file or a cache. Restore returns the picture
+// upright, as NewBitmap takes it; one larger than the bitmap is shrunk to
+// its size, so that a DecodeBitmapScaled bitmap's restore can decode the
+// whole image again. An error, no image, or one of another shape or
+// smaller gives no pixels to draw for that time. As with ReleasePixels, a
+// canvas's bitmap, a video's, and one Update changed keep their pixels
+// (and Update has it keep them from then on). Restore runs as a frame
+// draws, so it decodes what is at hand, a file or a cache, rather than
+// downloads it. Call it once the bitmap has shown, on the main thread, as
+// drawing does.
+func (b *Bitmap) ReleasePixelsWith(restore func() (image.Image, error)) {
+	if b.img.Scene != nil || b.img.Surface != nil || b.kept || restore == nil {
+		return
+	}
+	w, h := b.w, b.h
+	b.remake = func() (*scene.Image, error) {
+		img, err := restore()
+		if err != nil {
+			return nil, err
+		}
+		if img == nil {
+			return nil, errNoRestore
+		}
+		return fitRestored(scene.NewImage(img), w, h)
+	}
+	b.source = nil
+	b.release()
+}
+
+var errNoRestore = errors.New("ui: ReleasePixelsWith's restore returned no image")
+
+// fitRestored returns s, which a bitmap's restore made, at the bitmap's
+// size w×h: shrunk when larger, of the same shape to a pixel.
+func fitRestored(s *scene.Image, w, h int) (*scene.Image, error) {
+	if s.W == w && s.H == h {
+		return s, nil
+	}
+	if s.W < w || s.H < h || absPNG(s.W*h-s.H*w) > max(s.W, s.H) {
+		return nil, fmt.Errorf("ui: ReleasePixelsWith's restore made a %d×%d image for a %d×%d bitmap", s.W, s.H, w, h)
+	}
+	return shrinkTo(s, w, h), nil
 }
 
 // levelPix makes again the pixels of levels[i], i+1 halvings of the
@@ -206,7 +270,7 @@ func (b *Bitmap) levelPix(i int) func() []byte {
 // and its levels made of the last picture are made again in place, from
 // the next (fresh).
 func (b *Bitmap) keepPixels() {
-	b.remake, b.source = nil, nil
+	b.remake, b.source, b.kept = nil, nil, true
 	if b.released {
 		b.released = false
 		b.img.Restore, b.img.Dropped = nil, nil

@@ -26,7 +26,7 @@ import (
 )
 ```
 
-位图显示得比其像素小很多时（例如缩略图中的照片），会从它一再减半的副本绘制，这些副本在它第一次显示得那么小时生成：和原尺寸时一样平滑；如果 GPU 直接对整幅图片采样，只会取到部分像素，画面会闪烁。对于缩略图列表，`ui.DecodeBitmapScaled(data, maxSide)` 只保留缩略图那么多的像素。位图显示过一次后，`ReleasePixels` 会释放它在内存中的像素（GPU 仍保留着它们），需要时再重新生成（见[绘制](drawing.md)）。
+位图显示得比其像素小很多时（例如缩略图中的照片），会从它一再减半的副本绘制，这些副本在它第一次显示得那么小时生成：和原尺寸时一样平滑；如果 GPU 直接对整幅图片采样，只会取到部分像素，画面会闪烁。对于缩略图列表，`ui.DecodeBitmapScaled(data, maxSide)` 只保留缩略图那么多的像素。位图显示过一次后，`ReleasePixels` 会释放它在内存中的像素（GPU 仍保留着它们），需要时再重新生成；对于应用自己重新解码的位图，用 `ReleasePixelsWith(restore)`（见[绘制](drawing.md)）。
 
 `Update` 在位图中显示另一幅图片，用于像视频那样变化的位图。尺寸相同时，它复用位图的纹理，并在下一帧重绘每个显示它的 `Image`，不运行绑定，也不重新布局。由 `image.NewRGBA` 创建的 `*image.RGBA` 会被直接采用而不复制：在下一次 `Update` 之前不要改动它的像素。在主线程上调用 `Update`；在 goroutine 中，通过 `Context.Post`（或 `Window.Update`）投递它：
 
