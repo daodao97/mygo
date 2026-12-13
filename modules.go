@@ -1455,12 +1455,30 @@ func (n *Notification) ShowContext(ctx context.Context) error {
 	return err
 }
 
-// Close removes the notification.
+// Close removes the notification, unless another one sharing its ID is
+// shown: then that one replaced this one, which is already gone, and
+// closing must not remove the replacement. A notification with the ID of
+// one an earlier run showed, which no notification of this run holds,
+// removes that one.
 func (n *Notification) Close() {
 	notifications.Lock()
+	if current := notifications.byID[n.id]; current != nil && current != n {
+		notifications.Unlock()
+		return
+	}
 	delete(notifications.byID, n.id)
 	notifications.Unlock()
-	onMain(func() { backend().RemoveNotification(n.id) })
+	onMain(func() {
+		// A replacement shown since this Close posted may own the
+		// ID by now: remove only if none does, as the cancellation
+		// cleanup in Show does.
+		notifications.Lock()
+		replaced := notifications.byID[n.id] != nil
+		notifications.Unlock()
+		if !replaced {
+			backend().RemoveNotification(n.id)
+		}
+	})
 }
 
 // ClearNotifications removes the app's notifications, on macOS those of
