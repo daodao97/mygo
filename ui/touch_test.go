@@ -633,3 +633,18 @@ func TestPullToRefreshOverContent(t *testing.T) {
 		t.Error("the pull did not refresh")
 	}
 }
+
+func BenchmarkNearestPressable(b *testing.B) {
+	tt := NewTester(func() {
+		Box().Style(style.Width(200), style.Height(200)).Children(func() {
+			Box().Style(style.Position(style.Absolute), style.Left(10), style.Top(10), style.Width(30), style.Height(30)).OnClick(func() {})
+		})
+	}, 200, 200)
+	tt.FingerDown(Point{150, 150})
+	tt.FingerUp(Point{150, 150})
+	f := tt.e.touch.(*fingers)
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _ = f.nearestPressable(150, 150)
+	}
+}

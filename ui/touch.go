@@ -600,6 +600,21 @@ func (f *fingers) aim(ev *platform.SurfaceEvent) {
 	ev.Y += float64(t.aimY)
 }
 
+// pressableOffsets are the 16 ring sample points around a touch point at
+// touchReach/2 and touchReach, precomputed to avoid math.Sincos on each tap.
+var pressableOffsets = func() [16][2]float32 {
+	var out [16][2]float32
+	k := 0
+	for _, r := range [...]float32{touchReach / 2, touchReach} {
+		for i := range 8 {
+			sin, cos := math.Sincos(float64(i) * math.Pi / 4)
+			out[k] = [2]float32{r * float32(cos), r * float32(sin)}
+			k++
+		}
+	}
+	return out
+}()
+
 // nearestPressable returns how far from x, y the nearest thing that takes
 // presses is, within touchReach: nothing when something under it does.
 func (f *fingers) nearestPressable(x, y float32) (dx, dy float32) {
@@ -611,13 +626,9 @@ func (f *fingers) nearestPressable(x, y float32) (dx, dy float32) {
 	if takes(x, y) || f.overScroller(x, y) {
 		return 0, 0
 	}
-	for _, r := range [...]float32{touchReach / 2, touchReach} {
-		for i := range 8 {
-			sin, cos := math.Sincos(float64(i) * math.Pi / 4)
-			px, py := r*float32(cos), r*float32(sin)
-			if takes(x+px, y+py) {
-				return px, py
-			}
+	for _, o := range pressableOffsets {
+		if takes(x+o[0], y+o[1]) {
+			return o[0], o[1]
 		}
 	}
 	return 0, 0
