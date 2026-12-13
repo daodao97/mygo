@@ -231,6 +231,7 @@ func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 		text := ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}
 		p.Clip(text, 0, func() { ed.paintCarets(p, r) })
 	}
+	ed.paintSticky(p, r)
 	ed.paintScrollbars(p, r, &ed.frame)
 }
 

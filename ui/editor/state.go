@@ -64,6 +64,9 @@ type State struct {
 	WrapGuides []int
 	// NoIndentGuides hides the lines that show indentation levels.
 	NoIndentGuides bool
+	// NoStickyScroll stops the header lines of the scopes around the
+	// view's top from staying there as it scrolls.
+	NoStickyScroll bool
 	// NoScrollPastEnd stops scrolling at the last line rather than
 	// letting it scroll up to the top.
 	NoScrollPastEnd bool
@@ -326,7 +329,7 @@ func (st *State) options() options {
 	return options{
 		readOnly: st.ReadOnly, font: st.Font, lineHeight: st.LineHeight, tabSize: st.TabSize, indent: st.Indent,
 		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, wrapIndent: st.WrapIndent, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
-		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides,
+		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar,
 		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd,

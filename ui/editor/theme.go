@@ -31,6 +31,9 @@ type Theme struct {
 	Selection         style.Color
 	InactiveSelection style.Color
 	Cursor            style.Color
+	// StickyBorder separates the scope headers pinned to the top of the
+	// view from the text.
+	StickyBorder style.Color
 	// MatchingBracket outlines the brackets around the caret.
 	MatchingBracket style.Color
 	// Match highlights the matches of the find bar, CurrentMatch the one
@@ -90,6 +93,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		Whitespace:  t.TextMuted.Alpha(0.45),
 	}
 	ct.ActiveLineNumber = t.Text
+	ct.StickyBorder = mixLab(t.Background, t.Text, 0.25)
 	ct.InactiveSelection = t.Selection.Alpha(0.55)
 	ct.ActiveIndentGuide = t.TextMuted.Alpha(0.6)
 	tok := func(k TokenKind, hex string) { ct.Tokens[k].Color = style.Hex(hex) }
@@ -179,6 +183,7 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.ActiveLine, def.ActiveLine)
 	out.ActiveLineGutter = t.Resolve(out.ActiveLineGutter)
 	out.GutterBorder = t.Resolve(out.GutterBorder)
+	fill(&out.StickyBorder, def.StickyBorder)
 	fill(&out.Selection, def.Selection)
 	fill(&out.InactiveSelection, def.InactiveSelection)
 	fill(&out.Cursor, def.Cursor)

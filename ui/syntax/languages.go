@@ -294,7 +294,7 @@ func makeLanguages() {
 		}
 	}
 	python := &Language{
-		Name: "Python", Extensions: []string{".py", ".pyi", ".pyw"}, Filenames: []string{"SConstruct", "SConscript"}, Interpreters: []string{"python", "pypy"}, LineComment: "#",
+		Name: "Python", Extensions: []string{".py", ".pyi", ".pyw"}, Filenames: []string{"SConstruct", "SConscript"}, Interpreters: []string{"python", "pypy"}, LineComment: "#", IndentScopes: true,
 		Imports:  regexp.MustCompile(`^(import|from)\s`),
 		Brackets: cBrackets, AutoClose: cAutoClose("\"", "'"), TabSize: 4,
 		IncreaseIndent: regexp.MustCompile(`^\s*(class|def|elif|else|except|finally|for|if|try|while|with|async|match|case)\b.*:\s*(#.*)?$|[\[({]\s*$`),
@@ -441,7 +441,7 @@ func makeLanguages() {
 			identChars: "-", variables: true, operators: "|&;<>=!*?"},
 	}
 	yaml := &Language{
-		Name: "YAML", Extensions: []string{".yaml", ".yml"}, Filenames: []string{".clang-format"}, LineComment: "#",
+		Name: "YAML", Extensions: []string{".yaml", ".yml"}, Filenames: []string{".clang-format"}, LineComment: "#", IndentScopes: true,
 		Brackets: cBrackets, AutoClose: cAutoClose("\"", "'"), TabSize: 2,
 		IncreaseIndent: regexp.MustCompile(`:\s*(#.*)?$|^\s*-\s*$`),
 		Tokenizer: &lexer{lineComments: []string{"#"}, strings: []lexString{cString("\""), {open: "'", close: "'", kind: TokenString}},

@@ -223,6 +223,11 @@ st.OnInput = func(ev editor.InputEvent) bool {
 - `Whitespace` (`WhitespaceSelection`, `WhitespaceNone`, `WhitespaceAll`,
   `WhitespaceTrailing`, `WhitespaceBoundary`).
 - `WrapGuides` (e.g. `[]int{80, 100}`) and `NoIndentGuides`.
+- `NoStickyScroll`: by default the header lines of the scopes around the
+  view's top, five at most, stay there as it scrolls, as VS Code's sticky
+  scroll; clicking one brings its line into the text. Brackets make the
+  scopes, or indentation in a language of `IndentScopes`, as Python and
+  YAML.
 - `ReadOnly`, `Placeholder`, `Label`, `NoAutoClose`, `NoFolding`,
   `NoActiveLine`, `NoScrollPastEnd`, `ScrollMargin` (3 when zero; negative
   removes margin).
