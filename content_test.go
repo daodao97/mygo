@@ -679,3 +679,49 @@ func TestContentMenuRightToLeft(t *testing.T) {
 		t.Errorf("the menus shown are %q, want %q", got, want)
 	}
 }
+
+// TestCurrentWindow checks that CurrentWindow finds the window of the
+// native UI that runs, in its view and its handlers, whichever window is
+// focused, a flyout's own, and nil outside native UI and off the main
+// thread (#3632).
+func TestCurrentWindow(t *testing.T) {
+	type seen struct{ view, click *Window }
+	press := func(s *fake.Surface) {
+		onMain(func() {
+			s.Send(platform.SurfaceEvent{Kind: platform.PointerDown, X: 50, Y: 30})
+			s.Send(platform.SurfaceEvent{Kind: platform.PointerUp, X: 50, Y: 30})
+			s.Frame()
+		})
+	}
+	view := func(got *seen) func() {
+		return func() {
+			got.view = CurrentWindow()
+			ui.Button("Press").Style(style.Position(style.Absolute), style.Left(10), style.Top(10), style.Width(100), style.Height(40)).
+				OnClick(func() { got.click = CurrentWindow() })
+		}
+	}
+	var a, b seen
+	wa, _, sa := contentWindow(t, view(&a))
+	wb, _, sb := contentWindow(t, view(&b))
+	wb.Focus()
+	press(sa)
+	press(sb)
+	if a.view != wa || a.click != wa || b.view != wb || b.click != wb {
+		t.Errorf("window a saw %p, %p, want %p; window b saw %p, %p, want %p", a.view, a.click, wa, b.view, b.click, wb)
+	}
+
+	var f seen
+	fl, fw := testFlyout(t, FlyoutOptions{Parent: wa, Width: 150, Height: 100, Content: ui.View(view(&f))})
+	onMain(func() {})
+	frame(fw.FakeSurface())
+	press(fw.FakeSurface())
+	if f.view != fl || f.click != fl {
+		t.Errorf("the flyout saw %p, %p, want %p", f.view, f.click, fl)
+	}
+
+	var outside *Window
+	onMain(func() { outside = CurrentWindow() })
+	if outside != nil || CurrentWindow() != nil {
+		t.Errorf("outside native UI: %p on the main thread, %p off it", outside, CurrentWindow())
+	}
+}

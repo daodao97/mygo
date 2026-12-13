@@ -929,6 +929,32 @@ func FocusedWindow() *Window {
 	return windows.focused
 }
 
+// CurrentWindow returns the window whose native UI (WindowOptions.Content)
+// is running: the window whose view is being made, or whose event handler,
+// effect, timer, posted function or frame runs, as ui.Current finds its
+// context; a flyout's own window in a flyout. It is how a view, or a
+// component deep in one, finds the window it is in, to parent a dialog to
+// it or close it, whether or not the window is focused:
+//
+//	ui.Button("Close").OnClick(func() { mygo.CurrentWindow().Close() })
+//
+// Outside those, as on another goroutine or in a web page's bound methods,
+// it returns nil: a goroutine takes the window before it starts.
+func CurrentWindow() *Window {
+	if !isMainThread() {
+		return nil
+	}
+	current := surface.Current
+	if current == nil {
+		return nil
+	}
+	if conn := current(); conn != nil {
+		w, _ := conn.Window.(*Window)
+		return w
+	}
+	return nil
+}
+
 // WindowByID returns the window with the given id, or nil.
 func WindowByID(id int) *Window {
 	windows.Lock()

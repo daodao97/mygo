@@ -120,6 +120,7 @@ var prepareGPU func(s platform.Surface, ready func()) bool
 
 // AttachContent connects the content to a window; package mygo calls it.
 func (v *Content) AttachContent(conn *surface.Conn) {
+	surface.Current = currentConn
 	h := &windowHost{conn: conn}
 	e := newEngine(h)
 	e.accessPace, e.accessLater = accessPace, h.later
@@ -252,6 +253,19 @@ func platformPreferences(p platform.Preferences) Preferences {
 
 // The themes a window follows the system's appearance with.
 var lightTheme, darkTheme = LightTheme(), DarkTheme()
+
+// currentConn returns the connection of the window whose view is being
+// made or whose handlers run, and nil outside them, or in a Tester
+// (surface.Current, for mygo.CurrentWindow).
+func currentConn() *surface.Conn {
+	if top == &outside {
+		return nil
+	}
+	if h, ok := top.e.host.(*windowHost); ok {
+		return h.conn
+	}
+	return nil
+}
 
 // windowHost presents frames on a window's surface, with a GPU renderer
 // when the platform has one and in memory otherwise.

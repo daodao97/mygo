@@ -104,7 +104,9 @@ such as `IsVisible` or `Maximize`, which finds it shown. `OnShow` added
 right after `NewWindow` hears that show, and `Hide` keeps it from
 happening. Called from another goroutine, `NewWindow` shows the window and
 returns while the main thread goes on drawing it: guard the variable
-there, or set it with `Window.Update`.
+there, or set it with `Window.Update`. A view that has no such variable at
+hand finds its window with `mygo.CurrentWindow()`
+([Finding windows](#finding-windows)).
 
 ## Remember where windows were
 
@@ -1566,6 +1568,12 @@ than keep the ID.
 - `mygo.Windows()` lists the open windows, `mygo.FocusedWindow()` returns
   the focused one and `mygo.WindowByID(id)` the one with an `ID()`, which
   pages know as `runtime().windowId`.
+- `mygo.CurrentWindow()` returns the window whose native UI runs: the one
+  whose view is being made, or whose event handler, effect or timer runs
+  (a flyout's own window in a flyout), focused or not. A component deep in
+  a view finds its window with it, to parent a dialog to it or close it:
+  `ui.Button("Close").OnClick(func() { mygo.CurrentWindow().Close() })`.
+  Outside native UI, and on other goroutines, it returns nil.
 - `mygo.CallerWindow(ctx)` returns the window whose page called a bound
   method, and `mygo.CallerPage(ctx)` the page: the window's, or that of a
   web view in a window of native UI ([Web view](ui/web-view.md)). Given
