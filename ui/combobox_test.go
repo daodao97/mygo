@@ -272,6 +272,13 @@ func TestComboboxBase(t *testing.T) {
 	if got := tt.Announcements(); !slices.Contains(got, "No fonts match") {
 		t.Errorf("announced %q", got)
 	}
+	if err := tt.Click("No fonts match"); err != nil {
+		t.Fatal(err)
+	}
+	wantFocus(t, tt, "Font")
+	if !cb.Open() {
+		t.Error("clicking the empty result closed the options")
+	}
 	// Leaving the input closes the options.
 	tt.ClickAt(Point{390, 390}) // Elsewhere: the options cover its button
 	if tt.HasText("No fonts match") || cb.Open() {

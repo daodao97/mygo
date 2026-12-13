@@ -945,7 +945,7 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	}
 	// The primary button's alone: the others, as one opening no context
 	// menu or a middle click, leave it.
-	if i := e.layerIndex(id); button == 0 && !keep && (id == 0 || i < 0 || e.layers[i].flags&layerKeepFocus == 0) {
+	if i := e.layerIndex(deep); button == 0 && !keep && (i < 0 || e.layers[i].flags&layerKeepFocus == 0) {
 		e.setFocus(focus, false)
 	}
 	if target == 0 {
