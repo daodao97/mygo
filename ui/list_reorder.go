@@ -13,7 +13,10 @@ import (
 // number of items for the end; move the items there. As they are dragged,
 // a copy of the row follows the pointer, a line shows where they would
 // go, and the list scrolls while the pointer is near its top or bottom.
-// Dropped where they are, nothing moves. With MoveAnimation, the rows
+// Let go above or below the list, they go to its first or last place;
+// let go past the window's edge, they go to a row's OnDragMissed when it
+// has one, as to tear them out into a window of their own. Dropped where
+// they are, nothing moves. With MoveAnimation, the rows
 // glide to their new places.
 //
 // A press on a row chosen among several chooses it alone as it is
