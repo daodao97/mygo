@@ -510,7 +510,9 @@ type pathState struct {
 	// clips are the masks of clips and of masks' layers made lately
 	// (Painter.ClipPath, Element.Mask), by their shapes; maskScene is
 	// where masks' layers are drawn.
-	clips     map[uint64]*pathClip
+	clips map[uint64]*pathClip
+	// swept is the last paint whose keptMask miss swept stale clips.
+	swept     uint64
 	maskScene *scene.Scene
 	// What draws the paths the atlas has no room for on the CPU (see
 	// pathSpill).
