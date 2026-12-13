@@ -1643,11 +1643,12 @@ func (el Element) Label[V StringValue](v V) Element {
 }
 
 // Disabled turns the element off while v is true, with what is inside
-// it: they take no input and no focus, assistive technology reads them
-// as disabled, and their Disabled styles apply. The element shows at half
-// its opacity (the theme's DisabledOpacity) with what is inside it,
-// unless its Disabled style sets an opacity, DimDisabled(false) keeps it,
-// or the theme's DisableAutoDimming.
+// it: they take no input and no focus, a press held on them ends without
+// a click, assistive technology reads them as disabled, and their
+// Disabled styles apply. The element shows at half its opacity (the
+// theme's DisabledOpacity) with what is inside it, unless its Disabled
+// style sets an opacity, DimDisabled(false) keeps it, or the theme's
+// DisableAutoDimming.
 func (el Element) Disabled[V BoolValue](v V) Element {
 	if id := el.node(); id != 0 {
 		e := el.c.e
@@ -1660,6 +1661,9 @@ func (el Element) Disabled[V BoolValue](v V) Element {
 				n.flags |= flagDisabled
 				if e.within(e.focused, id) {
 					e.setFocus(e.focusOutside(id), false)
+				}
+				if e.within(e.pressed, id) {
+					e.cancelPress(e.pointer)
 				}
 			} else {
 				n.flags &^= flagDisabled

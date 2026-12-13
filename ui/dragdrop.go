@@ -542,7 +542,7 @@ func (e *engine) taint(id nodeID) {
 }
 
 // cancelPress ends the press of the element pressed without a click, as
-// a drag takes it.
+// a drag takes it or it is disabled.
 func (e *engine) cancelPress(p Point) {
 	id := e.pressed
 	if id == 0 {
@@ -551,7 +551,7 @@ func (e *engine) cancelPress(p Point) {
 	e.pressed = 0
 	e.setState(id, statePressed, false)
 	if e.n(id).flags&flagRemoved == 0 {
-		e.pointerTo(id, PointerCancel, p, 0, 0)
+		e.pointerTo(id, PointerCancel, p, e.pressButton, 0)
 	}
 }
 
