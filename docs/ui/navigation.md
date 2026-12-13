@@ -117,6 +117,10 @@ and `Alt+Left` forward.
   `/explore` to `/item/42`, as a phone's navigation stack does; a page
   replacing another (`Replace`) fades in, and one `ReplaceForward`
   brings slides in as `Push`'s.
+- `ui.PageSlideFade` goes as `ui.PageSlide`, but as Android's own
+  activities do: the page in front comes in from 96 DIPs away as it fades
+  in, the page below moving 96 DIPs the other way, and goes back out the
+  same way. A gesture going back slides as `ui.PageSlide`.
 - `ui.PageFade` fades pages in.
 - `ui.PageNone` shows pages at once.
 - `ui.PageMatch` fades the page going out as the page coming fades in,
@@ -126,7 +130,8 @@ and `Alt+Left` forward.
 
 `Router.Animation`, if set, is how pages move: by default they ease out
 over 250 ms as they slide, 150 ms as they fade, and 300 ms as they fade
-into each other. Where the desktop asks for less motion, pages fade, and
+into each other; `ui.PageSlideFade` takes 450 ms, on Material's
+emphasized curve, as Android does. Where the desktop asks for less motion, pages fade, and
 `c.DisableAnimations()` shows the next page at once. While a page goes
 away, it takes no clicks or focus. In tests, advance the clock past the
 transition (`tt.Advance(time.Second)`) or use `PageNone` before clicking
@@ -195,9 +200,10 @@ edge of the screen (the right one, right to left) moves the page shown
 off the page before it, which shows beneath: let go past half the way,
 or quickly, it goes back, and otherwise it slides back. Android's
 predictive back moves the page part of the way as the gesture goes, and
-going back slides it on from there. Pages that slide (`ui.PageAuto` or
-`ui.PageSlide`, where less motion is not asked for) follow the finger; others go back as
-it lifts. The router whose page moves is the one the back key goes back
+going back slides it on from there. Pages that slide (`ui.PageAuto`,
+`ui.PageSlide` or `ui.PageSlideFade`, where less motion is not asked for)
+follow the finger; others go back as it lifts. Android's back key, a
+gesture that never moved, goes back as the transition does. The router whose page moves is the one the back key goes back
 in: a router inside a page before the router around it, and nothing
 while something open, as a sheet or a menu, takes the system's back.
 

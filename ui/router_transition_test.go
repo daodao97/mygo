@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/internal/gpu"
+	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/style"
 )
@@ -479,6 +480,119 @@ func TestRouterPageSlide(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("All notes") || shownX(tt, "Settings") != 0 {
 		t.Errorf("PageSlide reduced motion should fade in place: %q at %v", tt.Texts(), shownX(tt, "Settings"))
+	}
+}
+
+// TestRouterPageSlideFade brings a page in from 96 DIPs away as it fades
+// in, the page under it moving 96 DIPs the other way, and takes it back
+// out the same way, as Android's activities go; mirrored right to left.
+func TestRouterPageSlideFade(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		r := NewRouter("/notes")
+		r.Transition = PageSlideFade
+		tt := transitionTester(r)
+		side := float32(1)
+		if rtl {
+			tt.SetDirection(RightToLeft)
+			side = -1
+		}
+		opacity := func(s string) float32 {
+			o, ok := tt.e.ext[tt.e.n(tt.e.n(tt.find(s)).parent).parent].motion.style.Opacity.Value()
+			if !ok {
+				return 1
+			}
+			return o
+		}
+		// Settings within (0, 96) DIPs of its place, toward where pages
+		// come from, fading; All notes within (-96, 0).
+		check := func(when string) {
+			t.Helper()
+			x, under := side*shownX(tt, "Settings"), side*shownX(tt, "All notes")
+			if !(x > 0 && x < slideFadeDistance) || !(under < 0 && under > -slideFadeDistance) {
+				t.Errorf("rtl %v, %s: Settings at %v, All notes at %v", rtl, when, x, under)
+			}
+			if o := opacity("Settings"); !(o > 0 && o < 1) {
+				t.Errorf("rtl %v, %s: Settings's opacity %v", rtl, when, o)
+			}
+			if o := opacity("All notes"); o != 1 {
+				t.Errorf("rtl %v, %s: All notes's opacity %v", rtl, when, o)
+			}
+		}
+		r.Push("/settings")
+		tt.Frame()
+		// The first frame is a step in.
+		if x, o := side*shownX(tt, "Settings"), opacity("Settings"); x < 0.95*slideFadeDistance || x > slideFadeDistance || o > 0.05 {
+			t.Errorf("rtl %v, starting: Settings at %v (opacity %v), not 96 DIPs out unseen", rtl, x, o)
+		}
+		tt.Advance(30 * time.Millisecond)
+		check("coming")
+		tt.Advance(slideFadeTime)
+		tt.Frame()
+		if tt.HasText("All notes") || shownX(tt, "Settings") != 0 {
+			t.Fatalf("rtl %v, at rest: %q, at %v", rtl, tt.Texts(), shownX(tt, "Settings"))
+		}
+		r.Back()
+		tt.Frame()
+		tt.Advance(30 * time.Millisecond)
+		check("going back")
+		tt.Advance(slideFadeTime)
+		tt.Frame()
+		if tt.HasText("Settings") || shownX(tt, "All notes") != 0 {
+			t.Errorf("rtl %v, back at rest: %q", rtl, tt.Texts())
+		}
+		// Replace fades in place; less motion fades.
+		r.Replace("/settings")
+		tt.Frame()
+		if tt.HasText("All notes") || shownX(tt, "Settings") != 0 {
+			t.Errorf("rtl %v, Replace should fade in place: %q at %v", rtl, tt.Texts(), shownX(tt, "Settings"))
+		}
+		tt.Advance(fadeTime)
+		tt.Frame()
+		tt.SetReduceMotion(true)
+		r.Push("/notes")
+		tt.Frame()
+		if tt.HasText("Settings") || shownX(tt, "All notes") != 0 {
+			t.Errorf("rtl %v, reduced motion should fade in place: %q at %v", rtl, tt.Texts(), shownX(tt, "All notes"))
+		}
+	}
+}
+
+// TestRouterPageSlideFadeBackKey goes back with the fade when Android's
+// back gesture starts and ends without moving, as its back key reports it,
+// and slides on as PageSlide from where a gesture that moved left the page.
+func TestRouterPageSlideFadeBackKey(t *testing.T) {
+	r := NewRouter("/a")
+	r.Transition = PageSlideFade
+	tt := swipeTester(r)
+	gesture := func(phase string, progress float64) {
+		tt.send(platform.SurfaceEvent{Kind: platform.SurfaceBackGesture, Text: phase, Scale: progress})
+	}
+	r.Push("/a/b")
+	tt.Advance(time.Second)
+	gesture("started", 0)
+	tt.Key(0, KeyBack)
+	tt.Advance(30 * time.Millisecond)
+	if r.Path() != "/a" {
+		t.Fatalf("the back key: at %s", r.Path())
+	}
+	if x := shownX(tt, "page /a/b"); !(x > 0 && x < slideFadeDistance) {
+		t.Errorf("the back key moves the page to %v, not within 96 DIPs with a fade", x)
+	}
+	tt.Advance(time.Second)
+
+	r.Push("/a/b")
+	tt.Advance(time.Second)
+	gesture("started", 0)
+	gesture("progress", 1)
+	at := shownX(tt, "page /a/b")
+	tt.Key(0, KeyBack)
+	tt.Advance(30 * time.Millisecond)
+	if x := shownX(tt, "page /a/b"); x < at || x <= slideFadeDistance {
+		t.Errorf("going back from a gesture, the page jumped back from %v to %v", at, x)
+	}
+	tt.Advance(time.Second)
+	if tt.HasText("page /a/b") || shownX(tt, "page /a") != 0 {
+		t.Errorf("gone back: %q", tt.Texts())
 	}
 }
 

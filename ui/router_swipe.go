@@ -77,7 +77,7 @@ func backRouteView(r *Router) (*routeView, *routeEntry) {
 // before shows another of. nil where the pages do not slide, or the entry
 // before is the same page with another query.
 func backView(r *Router) (*routeView, *routeEntry) {
-	if r == nil || (r.Transition != PageAuto && r.Transition != PageSlide) || r.stackMoves {
+	if r == nil || (r.Transition != PageAuto && r.Transition != PageSlide && r.Transition != PageSlideFade) || r.stackMoves {
 		return nil, nil
 	}
 	v, prev := backRouteView(r)
