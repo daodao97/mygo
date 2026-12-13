@@ -802,10 +802,11 @@ recommended too. The Arch Linux recommends may carry a reason after a
 colon, as the `optdepends` of a PKGBUILD do.
 
 Every app recommends the system keyring for its secrets (`libsecret-1-0`
-on Debian, `libsecret-1.so.0` on RPM, `libsecret` on Arch Linux) and the
-tray icon for its indicator (`libayatana-appindicator3-1`,
-`libayatana-appindicator3.so.1` and `libayatana-appindicator`), which most
-desktops have already.
+on Debian, `libsecret-1.so.0` on RPM, `libsecret` on Arch Linux), which
+most desktops have already. A tray icon needs no library: the app serves it
+on the session bus as a StatusNotifierItem, which the desktop's panel
+shows (KDE Plasma and most panels do; GNOME needs the AppIndicator
+extension, which Ubuntu ships).
 An app that shows no web page, in a window or a `ui.WebView`, as an app of
 [native UI](native.md), needs GTK alone: `webview: false` leaves WebKitGTK
 out of its packages, and out of what `install.sh` and `mygo doctor` (in the

@@ -87,11 +87,9 @@ func (l *Linux) archDepends() (depends, unknown []string) {
 }
 
 // archRecommends are the packages every app recommends: the system keyring
-// for its secrets and the tray icon for its indicator, with the reason the
-// optdepends of a PKGBUILD carry.
+// for its secrets, with the reason the optdepends of a PKGBUILD carry.
 var archRecommends = []string{
 	"libsecret: store secrets in the system keyring",
-	"libayatana-appindicator: show a tray icon",
 }
 
 // pkgnameRe matches what an Arch Linux package name cannot hold.

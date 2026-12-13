@@ -143,8 +143,9 @@ func (l *Linux) debDepends() []string {
 }
 
 // debRecommends are the Debian packages every app recommends: the system
-// keyring for its secrets and the tray icon for its indicator.
-var debRecommends = []string{"libsecret-1-0", "libayatana-appindicator3-1"}
+// keyring for its secrets. Tray icons need no library: the backend serves
+// them on the session bus (internal/linux/tray.go).
+var debRecommends = []string{"libsecret-1-0"}
 
 // commandRe matches the names linux.command may take.
 var commandRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)

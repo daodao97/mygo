@@ -491,7 +491,7 @@ export default defineConfig({
 
 每种格式的包都按确切的名字写出，与 `linux.depends` 一样，而且只接受对象形式：包的作者知道每种格式的包名。应用依赖它的包所依赖的包（Debian 包的 `Depends:`、RPM 的 requires、PKGBUILD 的 `depends`），也推荐它们推荐的包（Debian 包的 `Recommends:`、RPM 的 recommends、PKGBUILD 的 `optdepends`）；应用自己已经依赖的包不会再次被推荐。Arch Linux 的推荐项可以在冒号后带上原因，就像 PKGBUILD 的 `optdepends` 那样。
 
-每个应用都会推荐存放密钥的系统密钥环（Debian 的 `libsecret-1-0`、RPM 的 `libsecret-1.so.0`、Arch Linux 的 `libsecret`）和托盘图标（`libayatana-appindicator3-1`、`libayatana-appindicator3.so.1` 和 `libayatana-appindicator`），大多数桌面系统上已经有了。
+每个应用都会推荐存放密钥的系统密钥环（Debian 的 `libsecret-1-0`、RPM 的 `libsecret-1.so.0`、Arch Linux 的 `libsecret`），大多数桌面系统上已经有了。托盘图标不需要任何库：应用直接在会话总线上以 StatusNotifierItem 提供它，由桌面的面板显示（KDE Plasma 和大多数面板都支持；GNOME 需要 AppIndicator 扩展，Ubuntu 自带）。
 完全不显示网页的应用（窗口和 `ui.WebView` 中都没有网页），例如[原生 UI](native.md) 应用，只需要 GTK。设置 `webview: false` 后，包依赖不再包含 WebKitGTK，`install.sh` 和在项目中运行的 `mygo doctor` 也不再检查它，因为应用不会加载它。
 `maintainer` 默认取 package.json 的 `author`，否则取应用名称。
 `comment` 在桌面条目和包中描述应用，`categories` 把它放进应用程序菜单（默认 `Utility`）。

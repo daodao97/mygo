@@ -61,9 +61,9 @@ var rpmPackages = map[string][]string{
 }
 
 // rpmRecommends are the packages every app recommends: the shared library
-// of the system keyring and of the tray icon, which carry the architecture
-// marker of rpmSuffix as the requirements do.
-var rpmRecommends = []string{"libsecret-1.so.0", "libayatana-appindicator3.so.1"}
+// of the system keyring, which carries the architecture marker of
+// rpmSuffix as the requirements do.
+var rpmRecommends = []string{"libsecret-1.so.0"}
 
 // rpmSuffix is the marker the requirements of a shared library carry on the
 // 64-bit architectures.
