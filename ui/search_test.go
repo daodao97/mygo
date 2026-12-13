@@ -334,6 +334,38 @@ func TestTokenFieldWithoutSuggestions(t *testing.T) {
 	}
 }
 
+// TestTokenFieldsBoxIsNoGroup: a token field's box, which a press beside
+// its chips focuses the input through, is no node of its own to
+// assistive technology, which would read it as a group with no name; the
+// field's tip describes its input.
+func TestTokenFieldsBoxIsNoGroup(t *testing.T) {
+	for _, suggestions := range [][]string{nil, {"go"}} {
+		var f *TokenFieldElement
+		tt := NewTester(func() {
+			f = TokenField(strings_([]string{"bug", "ui"}), suggestions).Label("Labels").Tooltip("One label, then Enter")
+			f.Style(style.Width(300))
+		}, 400, 200)
+		role := platform.RoleComboBox
+		if suggestions == nil {
+			role = platform.RoleTextField
+		}
+		if in := accessNode(t, tt.Access(), role, "Labels"); in.Description != "One label, then Enter" {
+			t.Errorf("suggestions %q: the input describes itself %q; want the field's tip", suggestions, in.Description)
+		}
+		for _, n := range tt.Access().Nodes {
+			if n.ID == uint64(f.id) || n.Role == platform.RoleGroup && n.Label == "" {
+				t.Errorf("suggestions %q: the field's box reads %+v", suggestions, n)
+			}
+		}
+		accessNode(t, tt.Access(), platform.RoleButton, "Remove ui")
+		r := f.Bounds()
+		tt.ClickAt(Point{r.X + r.W - 4, r.Y + r.H/2})
+		if !tt.Focused("Labels") {
+			t.Errorf("suggestions %q: a press beside the chips left the input without the focus", suggestions)
+		}
+	}
+}
+
 // book is an address book an app looks recipients up in.
 var book = []string{"Ada Lovelace <ada@example.com>", "Adele Goldberg <adele@example.com>", "Grace Hopper <grace@example.com>"}
 
