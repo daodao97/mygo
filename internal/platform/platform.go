@@ -1435,11 +1435,18 @@ type LaterClipboard interface {
 	WriteTextThen(text string, done func(error))
 }
 
+// FileManager selects a file or directory in its parent. It is separate
+// from Shell so apps that bind services only link it when they use it.
+type FileManager interface {
+	ShowItemInFolder(path string)
+	// RevealItem reports the result on the main thread. The path is absolute.
+	RevealItem(path string, done func(error))
+}
+
 // Shell integrates with the desktop environment.
 type Shell interface {
 	OpenExternal(url string) error
 	OpenPath(path string) error
-	ShowItemInFolder(path string)
 	TrashItem(path string) error
 	// TrashItemResult moves the item at path to the trash and returns the
 	// path where it landed inside the trash directory. It is supported on

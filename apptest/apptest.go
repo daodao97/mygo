@@ -62,7 +62,7 @@ var (
 	windows     []*mygo.Window
 	windowsFrom int
 	// Where Shell's requests since Reset start.
-	openedFrom, trashedFrom, launchedFrom int
+	openedFrom, revealedFrom, trashedFrom, launchedFrom int
 )
 
 // Run runs the tests of m inside the app, on a fake desktop, and returns
@@ -154,6 +154,7 @@ func Reset() {
 	mu.Unlock()
 	onMain(func() {
 		openedFrom, trashedFrom = len(fake.OpenedExternal), len(fake.Trashed)
+		revealedFrom = len(fake.Revealed)
 		launchedFrom = len(fake.Launches)
 	})
 }
@@ -366,6 +367,23 @@ func OpenedURLs() []string {
 	var out []string
 	onMain(func() { out = slices.Clone(fake.OpenedExternal[openedFrom:]) })
 	return out
+}
+
+// Revealed returns the paths the app asked the file manager to select
+// since Reset, in order. Shell.RevealItem passes absolute paths and
+// Shell.ShowItemInFolder passes its argument as given.
+func Revealed() []string {
+	backend()
+	var out []string
+	onMain(func() { out = slices.Clone(fake.Revealed[revealedFrom:]) })
+	return out
+}
+
+// FailReveals makes the file manager answer Shell.RevealItem with err.
+// Pass nil to let requests succeed again.
+func FailReveals(err error) {
+	backend()
+	onMain(func() { fake.RevealError = err })
 }
 
 // Launch is a request to start an application. NewProcess is true when

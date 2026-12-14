@@ -13,6 +13,8 @@ import (
 
 func newBackend() platform.Backend { return darwin.New() }
 
+func systemFileManager() platform.FileManager { return darwin.FileManager{} }
+
 func enableNotificationSenders() { darwin.EnableNotificationSenders() }
 
 func notificationSendersSupported(b platform.Backend) bool {

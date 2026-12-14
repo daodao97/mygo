@@ -1443,9 +1443,22 @@ func (shell) OpenExternal(url string) error {
 	OpenedExternal = append(OpenedExternal, url)
 	return nil
 }
-func (shell) OpenPath(string) error   { return nil }
-func (shell) ShowItemInFolder(string) {}
-func (shell) Beep()                   {}
+func (shell) OpenPath(string) error { return nil }
+func (shell) Beep()                 {}
+
+// Revealed records requests to select an item in the file manager.
+// RevealError is the error the file manager reports. Main thread only.
+var Revealed []string
+var RevealError error
+
+func (shell) ShowItemInFolder(path string) {
+	Revealed = append(Revealed, path)
+}
+
+func (s shell) RevealItem(path string, done func(error)) {
+	s.ShowItemInFolder(path)
+	done(RevealError)
+}
 
 // Trashed are the paths TrashItem was given.
 var Trashed []string

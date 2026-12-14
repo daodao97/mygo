@@ -126,6 +126,9 @@ func launch(uri string) error {
 	defer gObjectUnref(ctx)
 	var gerr ptr
 	if !gAppInfoLaunchDefaultForURI(cs(uri), ctx, &gerr) {
+		if gerr == 0 {
+			return fmt.Errorf("mygo: cannot open %q", uri)
+		}
 		return gErr(gerr)
 	}
 	return nil
@@ -140,20 +143,95 @@ func fileURI(path string) string {
 func (shell) OpenExternal(url string) error { return launch(url) }
 func (shell) OpenPath(path string) error    { return launch(fileURI(path)) }
 
-func (s shell) ShowItemInFolder(path string) {
-	uri := fileURI(path)
-	str := gVariantTypeNew(cs("s"))
-	uris := gVariantNewArray(str, unsafe.Pointer(&[]ptr{gVariantNewString(cs(uri))}[0]), 1)
-	gVariantTypeFree(str) // the array has its own
+// FileManager selects items through org.freedesktop.FileManager1.
+type FileManager struct{}
+
+// Bound on the first RevealItem, on the main thread. Trays also use
+// gDBusConnectionCall.
+var (
+	gDBusConnectionCallFinish func(conn, res ptr, err *ptr) ptr
+	gDBusErrorGetRemoteError  func(err ptr) ptr
+)
+
+func (s FileManager) ShowItemInFolder(path string) {
+	s.RevealItem(path, nil)
+}
+
+func (FileManager) RevealItem(path string, done func(error)) {
+	s := shell{}
+	const manager = "org.freedesktop.FileManager1"
+	const object = "/org/freedesktop/FileManager1"
+	conn, err := bus()
+	if err != nil {
+		err = openParent(path, err, s.OpenPath)
+		if done != nil {
+			done(err)
+		}
+		return
+	}
 	ctx, id := folderStartup()
-	defer gObjectUnref(ctx)
+	uris := arrayOf("s", []ptr{gVariantNewString(cs(fileURI(path)))})
 	params := tuple(uris, gVariantNewString(cs(id)))
-	if _, err := dbusCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1", "ShowItems", params, ""); err != nil {
+	failed := func() {
 		if id != "" {
 			gAppLaunchContextLaunchFailed(ctx, cs(id))
 		}
-		_ = s.OpenPath(filepath.Dir(path))
 	}
+	// ShowItemInFolder waits for the reply and opens the folder on any
+	// failure, including when the file manager refused the request.
+	if done == nil {
+		defer gObjectUnref(ctx)
+		if reply, err := dbusCallOn(conn, manager, object, manager, "ShowItems", params, ""); err != nil {
+			failed()
+			_ = s.OpenPath(filepath.Dir(path))
+		} else {
+			gVariantUnref(reply)
+		}
+		return
+	}
+	if gDBusConnectionCallFinish == nil {
+		mustBind(libGIO, &gDBusConnectionCall, "g_dbus_connection_call")
+		mustBind(libGIO, &gDBusConnectionCallFinish, "g_dbus_connection_call_finish")
+		mustBind(libGIO, &gDBusErrorGetRemoteError, "g_dbus_error_get_remote_error")
+	}
+	request := pending.add(func(conn, res ptr) {
+		defer gObjectUnref(ctx)
+		var gerr ptr
+		if reply := gDBusConnectionCallFinish(conn, res, &gerr); reply != 0 {
+			gVariantUnref(reply)
+			done(nil)
+			return
+		}
+		failed()
+		if gerr == 0 {
+			done(fmt.Errorf("mygo: cannot reveal %q", path))
+			return
+		}
+		name := takeStr(gDBusErrorGetRemoteError(gerr))
+		done(showItemsError(path, name, gErr(gerr), s.OpenPath))
+	})
+	// The default timeout (-1): a file manager started by D-Bus activation
+	// can take seconds to answer, and the main thread does not wait on it.
+	gDBusConnectionCall(conn, cs(manager), cs(object), cs(manager), cs("ShowItems"), params, 0, 0, -1, 0, cbAsyncReady, request)
+}
+
+// A desktop without FileManager1 can still open a folder. Do not hide
+// other errors, such as access denied, behind a successful launch.
+func showItemsError(path, name string, err error, open func(string) error) error {
+	switch name {
+	case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner",
+		"org.freedesktop.DBus.Error.UnknownObject", "org.freedesktop.DBus.Error.UnknownInterface",
+		"org.freedesktop.DBus.Error.UnknownMethod", "org.freedesktop.DBus.Error.NotSupported":
+		return openParent(path, err, open)
+	}
+	return err
+}
+
+func openParent(path string, cause error, open func(string) error) error {
+	if err := open(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("mygo: ShowItems: %w, opening parent folder: %w", cause, err)
+	}
+	return nil
 }
 
 // folderStartup returns a launch context of the display and the startup ID

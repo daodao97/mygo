@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"log"
 	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -44,10 +45,63 @@ func (ShellModule) OpenPath(path string) error {
 	return onMainValue(func() error { return backend().Shell().OpenPath(path) })
 }
 
-// ShowItemInFolder reveals a file in the file manager.
+// Desktop backends keep the file manager out of Shell so an app that
+// never reveals an item links none of it. The fake desktop, phones and
+// browsers implement it on the shell itself.
+func fileManager() platform.FileManager {
+	if m, ok := backend().Shell().(platform.FileManager); ok {
+		return m
+	}
+	return systemFileManager()
+}
+
+// ShowItemInFolder asks the file manager to select a file or directory.
+// Use [ShellModule.RevealItem] to learn of errors.
 func (ShellModule) ShowItemInFolder(path string) {
 	needsApp("Shell.ShowItemInFolder")
-	onMain(func() { backend().Shell().ShowItemInFolder(path) })
+	onMain(func() { fileManager().ShowItemInFolder(path) })
+}
+
+// RevealItem asks the file manager to select the file or directory at path
+// in its parent folder. A relative path is relative to the working directory.
+// On Linux, if the file manager does not support selection, it opens the
+// parent folder instead. Phones and browsers return [errors.ErrUnsupported].
+//
+// A nil error means the system accepted the request. The file manager may
+// still be opening its window when RevealItem returns.
+func (ShellModule) RevealItem(path string) error {
+	needsApp("Shell.RevealItem")
+	if path == "" || strings.IndexByte(path, 0) >= 0 {
+		return &os.PathError{Op: "reveal", Path: path, Err: os.ErrInvalid}
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	return nativeCall(func(done func(nativeResult)) {
+		finish := func(err error) { done(nativeResult{err: err}) }
+		m := fileManager()
+		if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+			m.RevealItem(abs, finish)
+			return
+		}
+		// A file manager can accept a request for a missing item. Check
+		// the item itself, even when it is a symlink. A network share
+		// can be slow, so keep the lookup off the main thread.
+		go func() {
+			_, err := os.Lstat(abs)
+			postMain(func() {
+				if nativeCalls.stopped {
+					return // quitting already answered the call
+				}
+				if err != nil {
+					finish(err)
+					return
+				}
+				m.RevealItem(abs, finish)
+			})
+		}()
+	}).err
 }
 
 // TrashItem moves a file or directory to the trash, the recycle bin on

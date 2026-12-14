@@ -180,6 +180,32 @@ func TestOpenedURLs(t *testing.T) {
 	}
 }
 
+func TestRevealed(t *testing.T) {
+	apptest.Reset()
+	dir := t.TempDir()
+	apptest.FailReveals(os.ErrPermission)
+	t.Cleanup(func() { apptest.FailReveals(nil) })
+	if err := mygo.Shell.RevealItem(dir); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("RevealItem = %v, want permission denied", err)
+	}
+	// The old call still takes a path as given and ignores errors.
+	var show func(string) = mygo.Shell.ShowItemInFolder
+	show("missing")
+	want := []string{dir, "missing"}
+	got := apptest.Revealed()
+	if !slices.Equal(got, want) {
+		t.Fatalf("revealed %q, want %q", got, want)
+	}
+	got[0] = "changed"
+	if !slices.Equal(apptest.Revealed(), want) {
+		t.Error("changing the returned paths changed the record")
+	}
+	apptest.Reset()
+	if got := apptest.Revealed(); len(got) != 0 {
+		t.Errorf("revealed %q after Reset", got)
+	}
+}
+
 func TestLaunches(t *testing.T) {
 	apptest.Reset()
 	app := mygo.InstalledApp{Path: "editor"}

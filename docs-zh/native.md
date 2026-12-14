@@ -179,6 +179,16 @@ mygo.Shell.PreviewItem(path)                   // Quick Look, as the space bar d
 mygo.Shell.Beep()
 ```
 
+要在文件管理器中选中文件或目录，并在失败时提示用户，可以使用 `RevealItem`。相对路径以当前工作目录为准。路径为空或目标不存在时，调用会在请求发给文件管理器之前返回错误。
+
+```go
+if err := mygo.Shell.RevealItem(path); err != nil {
+	log.Printf("Cannot show %q in its folder: %v", path, err)
+}
+```
+
+返回 `nil` 表示系统已接受请求，此时 Finder 或资源管理器可能还在打开窗口。Linux 桌面不支持 `org.freedesktop.FileManager1.ShowItems` 时，只要成功打开父目录，即使没有选中目标也会返回 `nil`。文件管理器拒绝请求或打开父目录失败时会返回错误。在手机和浏览器中，返回的错误与 `errors.ErrUnsupported` 匹配。
+
 某项无法移入废纸篓时，`TrashItem` 会失败，并把该项留在原处。在 Windows 上，这指的是大到回收站放不下的项，或位于没有回收站的驱动器上的项（网络共享和许多可移动驱动器就是如此），否则 Windows 会不经询问就删除它。少数情况下 Windows 仍会把它永久删除，这时 `TrashItem` 会失败，并说明该项已被删除。
 
 `PreviewItem` 在 Quick Look 面板中显示文件，即 Finder 用空格键打开的预览：面板会一直打开，直到用户关闭它；再次请求会替换它当前显示的项。它只在 macOS 上可用；其他平台返回 `ErrUnsupported`。面板不是模态的：应用继续运行，调用在项设置好后返回。
@@ -585,7 +595,8 @@ func TestArchive(t *testing.T) {
 
 - **对话框。** `AnswerOpen`、`AnswerSave` 和 `AnswerMessage` 回答下一个同类对话框，每个对话框调用一次，按顺序使用；没有回答的对话框会被取消，消息对话框则如同按下 Escape，选择它的 `CancelButton`。`Dialogs` 返回显示过的对话框，每个都带有它显示时的选项（`Open`、`Save` 或 `Message`，包括其 `Parent`），以及是否得到了回答。
 - **通知。** `Notifications` 按顺序返回已显示且未关闭的通知及其 ID；`ClickNotification(id)` 像用户一样单击其中一个，并在应用的 `OnClick` 和 `App.OnNotificationClick` 监听器运行后返回；应用没有显示过的 ID 视为之前某次运行留下的通知。`FailNotifications(mygo.ErrNotificationsDenied)` 让通知被拒绝。
+- **文件管理器。** `Revealed` 记录 `Shell.RevealItem` 请求定位的绝对路径和 `Shell.ShowItemInFolder` 收到的原始路径。`FailReveals(err)` 让 `RevealItem` 返回指定错误，调用 `FailReveals(nil)` 可恢复正常响应。
 - **应用启动。** `Launches` 记录路径和选项，不会真的启动应用。`NewProcess` 表示是否请求了新进程。
 - **其余部分。** `Badge` 是 `App.SetBadgeCount` 和 `App.Dock.SetBadge` 显示在图标上的文本，`OpenedURLs` 是 `Shell.OpenExternal` 打开的 URL，`Trashed` 是 `Shell.TrashItem` 的路径（文件留在原处），`Windows` 是应用创建过的窗口，包括已关闭的。
 
-测试共用同一个应用，就像它们共用同一个进程：`Reset` 会忘掉对话框、剩下的回答、URL、启动请求、移到废纸篓的路径和窗口，让每个测试只读到自己的部分。应用的状态保持不变：它的窗口、通知和角标。最后一个窗口关闭时应用会继续运行，如同注册了 `App.OnWindowAllClosed` 监听器的应用；退出应用的测试会让之后的测试无应用可用。原生 UI 的视图用 [`Tester`](ui/testing.md) 测试。
+测试共用同一个应用，就像它们共用同一个进程：`Reset` 会忘掉对话框、剩下的回答、URL、启动请求、请求定位或移到废纸篓的路径和窗口，让每个测试只读到自己的部分。应用的状态保持不变：它的窗口、通知和角标。最后一个窗口关闭时应用会继续运行，如同注册了 `App.OnWindowAllClosed` 监听器的应用；退出应用的测试会让之后的测试无应用可用。原生 UI 的视图用 [`Tester`](ui/testing.md) 测试。

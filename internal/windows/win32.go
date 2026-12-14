@@ -218,7 +218,7 @@ var (
 	procSHAddToRecentDocs           = shell32.NewProc("SHAddToRecentDocs")
 	procSHSimpleIDListFromPath      = shell32.NewProc("SHSimpleIDListFromPath")
 	procSHCreateItemFromIDList      = shell32.NewProc("SHCreateItemFromIDList")
-	procILCreateFromPathW           = shell32.NewProc("ILCreateFromPathW")
+	procSHParseDisplayName          = shell32.NewProc("SHParseDisplayName")
 	procSHOpenFolderAndSelectItems  = shell32.NewProc("SHOpenFolderAndSelectItems")
 
 	// shlwapi

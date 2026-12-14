@@ -2489,6 +2489,7 @@ var needsAppCalls = []struct {
 	{"Shell.OpenExternal", func() { Shell.OpenExternal("https://example.com") }},
 	{"Shell.OpenPath", func() { Shell.OpenPath("/") }},
 	{"Shell.ShowItemInFolder", func() { Shell.ShowItemInFolder("/") }},
+	{"Shell.RevealItem", func() { Shell.RevealItem("/") }},
 	{"Shell.TrashItem", func() { Shell.TrashItem("/nonexistent") }},
 	{"Shell.Beep", func() { Shell.Beep() }},
 	{"Shell.FileIcon", func() { Shell.FileIcon("/", 16) }},

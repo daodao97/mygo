@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -148,6 +149,23 @@ func startBackendApp(t *testing.T) (*Backend, *fakeHost, *app) {
 	wait.For(t, "the app to be ready", a.ready)
 	t.Cleanup(b.Quit)
 	return b, h, a
+}
+
+// Phones can share a file but cannot select it in a file manager.
+func TestRevealItemUnsupported(t *testing.T) {
+	b, h := startBackend(t)
+	var err error
+	onMain(b, func() {
+		b.Shell().(platform.FileManager).RevealItem("/report.pdf", func(e error) { err = e })
+	})
+	if !errors.Is(err, errors.ErrUnsupported) || h.called(wire.CallShareFile) {
+		t.Fatalf("RevealItem = %v, shared = %v", err, h.called(wire.CallShareFile))
+	}
+	onMain(b, func() { b.Shell().(platform.FileManager).ShowItemInFolder("/report.pdf") })
+	h.onUI(func() {}) // drain the share request
+	if !h.called(wire.CallShareFile) {
+		t.Error("ShowItemInFolder did not share the file")
+	}
 }
 
 // TestOpenFilesEvent keeps all staged paths in one OnOpenFile delivery.

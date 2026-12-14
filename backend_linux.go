@@ -9,6 +9,8 @@ import (
 
 func newBackend() platform.Backend { return linux.New() }
 
+func systemFileManager() platform.FileManager { return linux.FileManager{} }
+
 func linkContentRules() { linux.LinkContentRules() }
 
 func linkDownloadControls(progress platform.DownloadProgress) func(platform.Page, string, string, platform.DownloadAction) error {

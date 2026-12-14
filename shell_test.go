@@ -5,9 +5,11 @@ package mygo
 import (
 	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -43,6 +45,60 @@ func TestTypeIcon(t *testing.T) {
 	}
 	if _, err := Shell.TypeIcon("pdf", 0); err == nil {
 		t.Error("TypeIcon of size 0 did not fail")
+	}
+}
+
+func TestRevealItem(t *testing.T) {
+	t.Chdir(t.TempDir())
+	defer func() { fake.Revealed = nil }()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "报告 #1, 50% & +.txt"
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Shell.RevealItem(name); err != nil {
+		t.Fatal(err)
+	}
+	// A call from a listener must let the main thread deliver its result.
+	done := make(chan error, 1)
+	postMain(func() { done <- Shell.RevealItem(wd) })
+	if err := wait.For(t, "the main thread to reveal a directory", done); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(wd, name), wd}; !slices.Equal(fake.Revealed, want) {
+		t.Errorf("revealed %q, want %q", fake.Revealed, want)
+	}
+}
+
+func TestRevealItemInvalidPath(t *testing.T) {
+	dir := t.TempDir()
+	defer func() { fake.Revealed = nil }()
+	for _, tt := range []struct {
+		path string
+		want error
+	}{
+		{"", os.ErrInvalid},
+		{dir + "\x00ignored", os.ErrInvalid},
+		{filepath.Join(dir, "missing"), os.ErrNotExist},
+	} {
+		if err := Shell.RevealItem(tt.path); !errors.Is(err, tt.want) {
+			t.Errorf("RevealItem(%q) = %v, want %v", tt.path, err, tt.want)
+		}
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(dir, 0o700)
+		if err := Shell.RevealItem(filepath.Join(dir, "hidden")); !errors.Is(err, os.ErrPermission) {
+			t.Errorf("RevealItem under an inaccessible directory = %v, want permission denied", err)
+		}
+	}
+	if len(fake.Revealed) != 0 {
+		t.Errorf("invalid paths reached the file manager: %q", fake.Revealed)
 	}
 }
 

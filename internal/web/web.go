@@ -532,6 +532,7 @@ func (shell) OpenExternal(url string) error {
 }
 func (shell) OpenPath(string) error                  { return errUnsupported }
 func (shell) ShowItemInFolder(string)                {}
+func (shell) RevealItem(_ string, done func(error))  { done(platform.ErrUnsupported) }
 func (shell) TrashItem(string) error                 { return errUnsupported }
 func (shell) TrashItemResult(string) (string, error) { return "", platform.ErrUnsupported }
 func (shell) PreviewItem(string) error               { return errUnsupported }
