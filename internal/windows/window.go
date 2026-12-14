@@ -962,7 +962,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, false
 	case wmCommand:
-		if hiword(wp) == thbnClicked && lp == 0 { // a thumbnail toolbar button
+		if hiword(wp) == thbnClicked { // Explorer can supply a nonzero lParam
 			if thumbClicked != nil {
 				thumbClicked(w, loword(wp))
 			}
