@@ -316,3 +316,32 @@ func TestKotlinUpToDate(t *testing.T) {
 		}
 	}
 }
+
+func TestIsModuleCRLF(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "demo")
+	if err := Scaffold(dir, "demo", []string{"rust"}); err != nil {
+		t.Fatal(err)
+	}
+	gen := filepath.Join(dir, GeneratedGo("demo"))
+	data, err := os.ReadFile(gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crlf := strings.ReplaceAll(string(data), "\n", "\r\n")
+	if err := os.WriteFile(gen, []byte(crlf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !IsModule(dir) {
+		t.Fatal("IsModule returned false for CRLF-encoded generated Go file")
+	}
+	if _, err := Load(dir); err != nil {
+		t.Fatalf("Load failed for CRLF-encoded generated Go file: %v", err)
+	}
+	stale, err := Stale(dir)
+	if err != nil {
+		t.Fatalf("Stale failed for CRLF-encoded generated Go file: %v", err)
+	}
+	if len(stale) != 0 {
+		t.Fatalf("Stale reported %v for CRLF-encoded generated Go file", stale)
+	}
+}
