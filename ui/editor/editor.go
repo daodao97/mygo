@@ -576,7 +576,17 @@ func (ed *editor) wordChars() string {
 func (ed *editor) sync() {
 	f := &ed.find
 	searched := !f.stale && f.version == ed.view.version
-	ed.view.sync(func(cs []change) {
+	oldText, oldVersion, oldHLGen := ed.view.text, ed.view.version, ed.view.hlGen
+	var singleChange change
+	var singleOK bool
+	batches := 0
+	inLog := ed.view.sync(func(cs []change) {
+		batches++
+		if batches == 1 && len(cs) == 1 {
+			singleChange, singleOK = cs[0], true
+		} else {
+			singleOK = false
+		}
 		if ed.snippet != nil && !ed.snippet.moved(cs) {
 			ed.snippet = nil
 		}
@@ -630,6 +640,9 @@ func (ed *editor) sync() {
 	})
 	if searched && !f.stale {
 		f.version = ed.view.version
+	}
+	if inLog && singleOK {
+		ed.advanceBracketCache(oldText, oldVersion, oldHLGen, singleChange)
 	}
 	ed.sels = mergeSels(ed.sels)
 }
