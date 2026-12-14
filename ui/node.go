@@ -153,9 +153,11 @@ const (
 // widgets.
 type nodeExt struct {
 	// layers are the layers of the app's style, a node's Style calls,
-	// where it has more than one (appLayers); layersQueued says a binding
+	// where it has more than one (appLayers); appPing holds two hashOwn
+	// slots that mergeLayers ping-pongs between; layersQueued says a binding
 	// set one, which merge as the flush ends (queueLayer).
 	layers       []uint64
+	appPing      [2]uint32
 	layersQueued bool
 
 	// run is what a run of a RichText holds besides its text (kindRun).

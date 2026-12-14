@@ -200,18 +200,22 @@ func (h *styleHost) BindEval(id, gen uint32, x style.Attr) {
 	reactive.Bind(func() restyled {
 		e := el.c.e
 		t := &e.styles
-		m := t.take()
+		m := t.takeEval()
+		defer t.giveEval(m)
 		op.Eval(m.p(), x)
 		// The style of the value before, if the same; else one of its own
 		// (fresh), as a value changing each frame is no other's. Among
 		// other layers, which alone hold it, one changed in place (own).
 		v := e.boundStyle(el, k)
 		if id := el.node(); id != 0 && e.n(id).styled == appLayers {
-			v = t.own(v, m)
+			var changed bool
+			v, changed = t.ownChanged(v, m)
+			if again && !changed {
+				return restyled{}
+			}
 		} else if v == 0 || !t.valid(v) || !t.get(v).equal(m) {
 			v = t.fresh(m)
 		}
-		t.give()
 		r := el.setBound(k, v, again)
 		again = true
 		return r
@@ -273,6 +277,23 @@ func (t *styleTable) take() *cstyle {
 
 // give gives back the scratch style taken last.
 func (t *styleTable) give() { t.taken-- }
+
+// takeEval returns a zeroed scratch style for BindEval; callers must pair it
+// with giveEval and only write through styleattr ops.
+func (t *styleTable) takeEval() *cstyle {
+	if t.evalTaken == len(t.evalScratch) {
+		t.evalScratch = append(t.evalScratch, new(cstyle))
+	}
+	m := t.evalScratch[t.evalTaken]
+	t.evalTaken++
+	return m
+}
+
+// giveEval clears only the units written into m and returns it to evalScratch.
+func (t *styleTable) giveEval(m *cstyle) {
+	sa.ClearSet(m.p())
+	t.evalTaken--
+}
 
 // decode writes x, a constant, into m, the styles of its states joined
 // into those of m.
@@ -341,7 +362,17 @@ func (t *styleTable) decodeAll(m *cstyle, x style.Attr) {
 // one before, kept if the same: among other layers (own), changed in
 // place (styleTable.own).
 func (t *styleTable) dynamicID(x style.Attr, prev uint32, own bool, ping *[2]uint32) uint32 {
-	if op := sa.OpOf(&x); op != nil && op.Kind == sa.KindBundle {
+	op := sa.OpOf(&x)
+	if op == nil {
+		return 0
+	}
+	if op.Kind == sa.KindPlain {
+		attrs := [1]style.Attr{x}
+		if v, ok := t.internConstAttrs(attrs[:]); ok {
+			return v
+		}
+	}
+	if op.Kind == sa.KindBundle {
 		_, _, p := sa.Words(x)
 		if b := (*sa.Bundle)(p); b.Parts == nil {
 			if c := b.Cache.Load(); b.Consts == nil || b.Decoded() != nil || c != 0 {
@@ -558,7 +589,7 @@ func (el Element) setBound(k int, v uint32, again bool) restyled {
 	e := el.c.e
 	if again && e.n(id).styled == appLayers && reactive.Flushing() {
 		e.queueLayer(id, k, v)
-		return restyled{el, e.n(id).style}
+		return restyled{}
 	}
 	return restyled{el, e.setLayer(id, k, v)}
 }

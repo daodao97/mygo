@@ -490,9 +490,12 @@ type styleTable struct {
 	// plain/bundle attributes passed to Element.Style. Sweeps clear it.
 	attrCache *[attrCacheSize]attrCacheEntry
 	// scratch are styles attributes are decoded into, taken (take) up to
-	// taken.
-	scratch []*cstyle
-	taken   int
+	// taken; evalScratch holds zeroed styles for BindEval, cleared by set
+	// units on giveEval rather than zeroing the full cstyle each time.
+	scratch     []*cstyle
+	taken       int
+	evalScratch []*cstyle
+	evalTaken   int
 }
 
 const (
@@ -757,6 +760,14 @@ func (t *styleTable) fresh(s *cstyle) uint32 {
 // each frame, which a style made anew each time would make as many
 // styles to sweep.
 func (t *styleTable) own(id uint32, s *cstyle) uint32 {
+	id, _ = t.ownChanged(id, s)
+	return id
+}
+
+// ownChanged is own, also reporting whether the layer's style changed.
+// An own layer only feeds mergeLayers and is never an element's rstyle, so
+// layout never reads its meta and updateMeta is skipped.
+func (t *styleTable) ownChanged(id uint32, s *cstyle) (uint32, bool) {
 	if id != 0 && t.valid(id) && t.hashed[id&styleSlotMask] == hashOwn {
 		slot := id & styleSlotMask
 		o := &t.list[slot]
@@ -768,23 +779,39 @@ func (t *styleTable) own(id uint32, s *cstyle) uint32 {
 				if !t.logical && o.logical() {
 					t.logical = true
 				}
-				t.updateMeta(slot)
+				return id, true
 			}
-			return id
+			return id, false
 		}
 		if !o.equal(s) {
-			t.canonStates(s)
+			if sa.HasStates(s.p()) {
+				t.canonStates(s)
+			}
 			*o = *s
 			if !t.logical && o.anyLogical() {
 				t.logical = true
 			}
-			t.updateMeta(slot)
+			return id, true
 		}
-		return id
+		return id, false
 	}
-	id = t.fresh(s)
-	t.hashed[id&styleSlotMask] = hashOwn
-	return id
+	return t.addOwn(s), true
+}
+
+// addOwn puts *s into a new hashOwn slot for a binding's layer without
+// computing layMeta, which layout only reads on resolved element styles.
+func (t *styleTable) addOwn(s *cstyle) uint32 {
+	if sa.HasStates(s.p()) {
+		t.canonStates(s)
+	}
+	slot := t.reserve()
+	t.list[slot] = *s
+	if !t.logical && t.list[slot].anyLogical() {
+		t.logical = true
+	}
+	t.same[slot], t.pinned[slot], t.hashed[slot] = 0, false, hashOwn
+	t.grown++
+	return slot | uint32(t.gens[slot])<<styleSlotBits
 }
 
 // setUnits copies the units of mask m from s to o, and reports whether
@@ -1131,6 +1158,9 @@ func (s *cstyle) anyLogical() bool {
 	if s.logical() {
 		return true
 	}
+	if !sa.HasStates(s.p()) {
+		return false
+	}
 	for _, st := range [...]*cstyle{s.Hover, s.Pressed, s.Focused, s.FocusVisible, s.Disabled, s.Checked, s.Invalid,
 		s.FocusWithin, s.GroupHover, s.GroupPressed, s.GroupFocusWithin} {
 		if st != nil && st.logical() {
@@ -1214,6 +1244,7 @@ func (t *styleTable) resolve(id uint32, states uint16, rtl bool) uint32 {
 	}
 	r := t.intern(m)
 	t.resolved[key] = r
+	t.grown++
 	return r
 }
 
