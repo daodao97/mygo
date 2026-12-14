@@ -326,6 +326,8 @@ export default defineConfig({
 
 `mygo dev` 不带上扩展，所以开发应用不会在“共享”菜单中再添一份。构建出的应用运行过一次后，`pluginkit -m -i com.example.app.share` 可以查看 macOS 是否找到了扩展。
 
+iOS 上的应用扩展——WidgetKit 小组件、ActivityKit 实时活动的 widget 或 Network Extension 的 packet tunnel——是应用 `PlugIns/` 中扁平的包，每个都有自己的描述文件。它们在 [`ios.extensions`](mobile/building.md#应用扩展) 中配置。
+
 ### Mac App Store
 
 App Review 可能会拒绝使用私有 API 的应用。MyGo 只在应用设置了某些选项时才会调用 AppKit 的少数私有方法，所以面向 Mac App Store 的应用不要使用这些选项：

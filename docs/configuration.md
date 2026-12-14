@@ -178,7 +178,7 @@ See [Linux](distribution.md#linux).
 | `tintedIcon` | | a grayscale PNG for the tinted Home Screen appearance on iOS 18 and later, alongside the default `icon` |
 | `launchScreen` | | what shows as the app launches: `background`, a color, and `image`, a file |
 | `backgroundModes` | | the app's `UIBackgroundModes`, as `audio`, with those its plugins ask for |
-| `extensions` | | prebuilt app extensions, as a Network Extension, each `path`, its `.appex`, and `provisioningProfile`: copied into `PlugIns/` and signed with their own profiles (see [App extensions](mobile/building.md#app-extensions)) |
+| `extensions` | | prebuilt app extensions, as a WidgetKit widget, a Live Activity's widget or a Network Extension, each `path`, its `.appex`, and `provisioningProfile`: copied into `PlugIns/` and signed with their own profiles (see [App extensions](mobile/building.md#app-extensions)) |
 | `infoPlist` | | extra keys of Info.plist, which replace MyGo's own, as usage descriptions |
 
 ## android

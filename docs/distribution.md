@@ -523,6 +523,11 @@ adds a second copy of them to the Share menu. Once the built app has run,
 `pluginkit -m -i com.example.app.share` shows whether macOS found the
 extension.
 
+On iOS, app extensions — a WidgetKit widget, an ActivityKit Live Activity's
+widget or a Network Extension's packet tunnel — are flat bundles in the
+app's `PlugIns/`, each with a provisioning profile of its own. They go in
+[`ios.extensions`](mobile/building.md#app-extensions).
+
 ### The Mac App Store
 
 App Review may reject an app that uses private API. MyGo reaches a few of

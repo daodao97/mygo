@@ -327,16 +327,17 @@ type IOS struct {
 	// BackgroundModes are the app's UIBackgroundModes, as "audio", "fetch"
 	// or "remote-notification", with those its plugins ask for.
 	BackgroundModes []string `json:"backgroundModes"`
-	// Extensions are app extensions built apart, as a Network Extension's
-	// packet tunnel built with Xcode, which the app carries in PlugIns/,
-	// each signed with its own provisioning profile before the app.
+	// Extensions are app extensions built apart, as a WidgetKit widget,
+	// a Live Activity's widget or a Network Extension's packet tunnel
+	// built with Xcode, which the app carries in PlugIns/, each signed
+	// with its own provisioning profile before the app.
 	Extensions []IOSExtension `json:"extensions"`
 }
 
 // IOSExtension is a prebuilt app extension of the iOS app.
 type IOSExtension struct {
 	// Path is the .appex, whose identifier starts with the app's and a
-	// dot, as com.example.app.tunnel.
+	// dot, as com.example.app.tunnel or com.example.app.widget.
 	Path string `json:"path"`
 	// ProvisioningProfile is the profile to sign it with for
 	// ios.distribution: its name, UUID or the path of a .mobileprovision
