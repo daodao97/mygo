@@ -59,11 +59,13 @@ icon. The module has the CLI as a [tool](https://go.dev/doc/modules/managing-dep
 so `go tool mygo dev` and `go tool mygo build` run the version it pins,
 without Bun. See [native UI](getting-started.md#native-ui).
 
-Both templates include the `mygo-skills` agent skill in
-`.agents/skills/mygo-skills/`, which has agents load MyGo's guidance from
-the CLI the project pins ([mygo skills](#mygo-skills)): maintaining the
-app (element lifetimes, stable identity, threading, testing, upgrades),
-native modules, and driving the running app.
+Both templates include the `mygo-skills` agent skill, in
+`.agents/skills/mygo-skills/` for Codex and the agents that read skills
+there, and in `.claude/skills/mygo-skills/` for Claude Code. It has
+agents load MyGo's guidance from the CLI the project pins
+([mygo skills](#mygo-skills)): maintaining the app (element lifetimes,
+stable identity, threading, testing, upgrades), native modules, and
+driving the running app.
 
 | Flag | |
 |---|---|
@@ -96,8 +98,9 @@ mygo install-skills [dir]
 ```
 
 Installs or updates the `mygo-skills` skill in an existing project's
-`.agents/skills/`, and removes the copies of the `mygo-maintenance` and
-`mygo-native-modules` guides that earlier versions installed, which
+`.agents/skills/` and `.claude/skills/`, and removes the copies of the
+`mygo-maintenance` and `mygo-native-modules` guides that earlier
+versions installed, which
 `mygo skills` serves now. The directory defaults to the current directory;
 no project configuration, Go build, or frontend tools are needed. New
 projects receive the skill through `mygo init` too. Other skills and extra

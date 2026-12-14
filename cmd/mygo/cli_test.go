@@ -269,6 +269,15 @@ func TestTemplateSkills(t *testing.T) {
 					t.Errorf("%s: shared skill content changed during scaffolding", path)
 				}
 			}
+			// Claude Code reads skills from .claude/skills (#3751).
+			want, _ := templateFS.ReadFile("template/shared/.agents/skills/mygo-skills/SKILL.md")
+			got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(claudeSkill)))
+			if err != nil || !bytes.Equal(got, want) {
+				t.Errorf("%s differs from the bundled stub: %q, %v", claudeSkill, got, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".claude/skills/mygo-skills/agents")); !os.IsNotExist(err) {
+				t.Errorf("Codex's agents/openai.yaml is in .claude/skills too (%v)", err)
+			}
 		})
 	}
 }

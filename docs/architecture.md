@@ -5996,7 +5996,9 @@ make it work, and phones a fourth:
   `go tool mygo dev` and `build`; no Bun. Without a frontend in the
   configuration, `bindings` stays empty and the CLI writes no client.
 - Both templates install the `mygo-skills` stub embedded under
-  `cmd/mygo/template/shared/.agents/skills`, which tells agents to run the
+  `cmd/mygo/template/shared/.agents/skills` (its SKILL.md also in
+  `.claude/skills/mygo-skills`, where Claude Code reads skills, without
+  Codex's `agents/openai.yaml`), which tells agents to run the
   pinned CLI's `skills`: the guides embedded under `cmd/mygo/skills` (the
   automation one a copy of `mygo-automation`'s SKILL.md, which
   `TestAutomationSkillUpToDate` keeps the same). `install-skills [dir]`
