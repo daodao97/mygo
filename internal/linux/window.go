@@ -80,6 +80,10 @@ type window struct {
 	// WebKit zooms by over the page's own zoom, and corners the radii,
 	// in its allocation's DIPs, its drawing is cut to (webview.go).
 	pageScale float64
+	// scaleZoom is the zoom a scale change nudged a web view's page by
+	// (cbSurfaceScale), to be restored once the page has repainted at
+	// the new scale; 0 when no nudge is in flight.
+	scaleZoom float64
 	corners   [4]float64
 	// controls are the title buttons over the page of a window with a
 	// hidden title bar (titlebar.go), in an overlay with the web view.
@@ -1832,7 +1836,7 @@ func (w *window) readDraggedFiles(drop ptr) {
 var (
 	cbCloseRequest, cbDestroy, cbActive, cbSurfaceLayout, cbToplevelState ptr
 	cbComputeSize, cbDecorationLayout, cbCloseLater, cbWebEvent           ptr
-	cbWindowRealize, cbWindowMap, cbSurfaceScale                          ptr
+	cbWindowRealize, cbWindowMap, cbSurfaceScale, cbScaleZoom             ptr
 )
 
 func field[T any](p ptr, offset uintptr) T { return *at[T](p, offset) }
@@ -1869,7 +1873,7 @@ func initWindowCallbacks() {
 			connect(s, "notify::state", cbToplevelState, data)
 			connectAfter(s, "compute-size", cbComputeSize, data)
 		}
-		if s := w.gdkSurface(); s != 0 && w.surface != nil {
+		if s := w.gdkSurface(); s != 0 && (w.surface != nil || w.web != 0) {
 			connect(s, "notify::scale", cbSurfaceScale, data)
 		}
 		if w.untitled {
@@ -1888,9 +1892,29 @@ func initWindowCallbacks() {
 		}
 	})
 	cbSurfaceScale = purego.NewCallback(func(surface, pspec, data ptr) {
-		if w := b().window(data); w != nil && w.surface != nil {
-			w.surface.scaleChanged()
+		w := b().window(data)
+		if w == nil || w.closed {
+			return
 		}
+		if w.surface != nil {
+			w.surface.scaleChanged()
+			for _, v := range w.webViews {
+				v.nudgeZoom()
+			}
+			return
+		}
+		w.nudgeZoom()
+	})
+	// cbScaleZoom restores the zoom nudgeZoom changed once the page has
+	// painted at it, unless the zoom moved on in the meantime.
+	cbScaleZoom = purego.NewCallback(func(data ptr) int32 {
+		if w := b().window(data); w != nil && !w.closed && w.web != 0 && w.scaleZoom != 0 {
+			if webkitWebViewGetZoomLevel(w.web) == w.scaleZoom*1.001 {
+				webkitWebViewSetZoomLevel(w.web, w.scaleZoom)
+			}
+			w.scaleZoom = 0
+		}
+		return 0 // G_SOURCE_REMOVE
 	})
 	cbWindowMap = purego.NewCallback(func(widget, data ptr) {
 		w := b().window(data)

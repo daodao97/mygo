@@ -223,7 +223,11 @@ func (w *window) present(p *platform.WebViewPlacement, width int32) {
 		scale = float64(width) / pw
 	}
 	if old := cmp.Or(w.pageScale, 1); scale != old {
-		webkitWebViewSetZoomLevel(w.web, webkitWebViewGetZoomLevel(w.web)/old*scale)
+		// A new zoom repaints the page too: a nudge in flight
+		// (nudgeZoom) has nothing left to restore.
+		zoom := w.zoomLevel()
+		w.scaleZoom = 0
+		webkitWebViewSetZoomLevel(w.web, zoom/old*scale)
 		w.pageScale = scale
 	}
 	var corners [4]float64
