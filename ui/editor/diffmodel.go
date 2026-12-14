@@ -704,12 +704,35 @@ func alignBySimilarity(a, b []string) int {
 	if len(short) == len(long) || len(short) == 0 || len(short)*(len(long)-len(short)+1) > 4096 {
 		return 0
 	}
-	score := func(off int) float64 {
-		s := 0.0
-		for i, x := range short {
-			s += similarity(x, long[i+off])
+	var score func(int) float64
+	if len(short) == 1 {
+		// Each longer-side line is visited only once in this case.
+		x := withoutAlignmentSpace(short[0])
+		score = func(off int) float64 {
+			return similarity(x, withoutAlignmentSpace(long[off]))
 		}
-		return s
+	} else {
+		// Cache the normalized lines across offsets. Keep the input lines
+		// unchanged: the inline highlights still use their original bytes.
+		var scratch [16]string
+		lines := scratch[:]
+		if n := len(short) + len(long); n > len(lines) {
+			lines = make([]string, n)
+		}
+		xs, ys := lines[:len(short)], lines[len(short):len(short)+len(long)]
+		for i, x := range short {
+			xs[i] = withoutAlignmentSpace(x)
+		}
+		for i, y := range long {
+			ys[i] = withoutAlignmentSpace(y)
+		}
+		score = func(off int) float64 {
+			s := 0.0
+			for i, x := range xs {
+				s += similarity(x, ys[i+off])
+			}
+			return s
+		}
 	}
 	best, bestScore := 0, score(0)
 	for off := 1; off <= len(long)-len(short); off++ {
@@ -720,8 +743,12 @@ func alignBySimilarity(a, b []string) int {
 	return best
 }
 
+func withoutAlignmentSpace(s string) string {
+	return strings.Join(strings.Fields(s), "")
+}
+
+// similarity compares two lines whose whitespace has already been removed.
 func similarity(a, b string) float64 {
-	a, b = strings.Join(strings.Fields(a), ""), strings.Join(strings.Fields(b), "")
 	if a == b {
 		return 1
 	}
