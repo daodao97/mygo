@@ -674,6 +674,7 @@ func (st *State) Find(query string) {
 	f := &st.ed.find
 	f.open, f.query, f.stale = true, query, true
 	f.step(&st.ed, 1)
+	st.ed.update()
 }
 
 // FindQuery returns the editor's current find query and options.
@@ -702,6 +703,7 @@ func (st *State) Fold(line int) {
 	st.ensure()
 	if !st.ed.isFolded(line) {
 		st.ed.toggleFoldLine(line)
+		st.ed.update()
 	}
 }
 
@@ -729,6 +731,7 @@ func (st *State) FoldImports() {
 		}
 		if !ed.isFolded(line) {
 			ed.toggleFoldLine(line)
+			ed.update()
 		}
 		return
 	}

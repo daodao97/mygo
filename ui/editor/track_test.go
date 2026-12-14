@@ -282,3 +282,46 @@ func TestBindingsFollowProgrammaticStateChanges(t *testing.T) {
 		t.Fatalf("programmatic state changes reported owned writes: %v", w)
 	}
 }
+
+// Find selects its match, and a fold moves the caret out of the lines it
+// hides: bindings following the selection see both.
+func TestBindingsFollowFindAndFold(t *testing.T) {
+	st := &State{Buffer: NewBuffer("import (\n\t\"a\"\n\t\"b\"\n)\nfunc a() {\n\tx := 1\n}\none two\n")}
+	st.Buffer.SetLanguage(LanguageNamed("go"))
+	tt := ui.NewTester(func() {
+		ui.Column().Style(fillStyle).Children(func() {
+			View(st).Style(style.Width(style.Fill), style.Grow(1))
+			ui.Text(func() string {
+				s := st.Selection()
+				return fmt.Sprintf("sel %d-%d", s.Anchor, s.Head)
+			})
+		})
+	}, 500, 300)
+
+	st.Find("two")
+	tt.Frame()
+	if want := "sel 46-49"; !tt.HasText(want) {
+		t.Fatalf("after Find, status shows %q, want %q", tt.Texts(), want)
+	}
+
+	// The caret in the body goes to the end of the line folding it.
+	st.GoTo(Pos{Line: 5, Col: 2})
+	tt.Frame()
+	st.Fold(4)
+	tt.Frame()
+	if want := "sel 31-31"; !tt.HasText(want) {
+		t.Fatalf("after Fold, status shows %q, want %q", tt.Texts(), want)
+	}
+
+	st.GoTo(Pos{Line: 1, Col: 2})
+	tt.Frame()
+	st.FoldImports()
+	tt.Frame()
+	if want := "sel 8-8"; !tt.HasText(want) {
+		t.Fatalf("after FoldImports, status shows %q, want %q", tt.Texts(), want)
+	}
+
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Fatalf("find and fold reported owned writes: %v", w)
+	}
+}
