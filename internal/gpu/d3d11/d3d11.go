@@ -470,6 +470,9 @@ type Renderer struct {
 	diff      scene.Differ
 	pipelines gpu.Pipelines
 	held      bool
+	// shownOnce tells that a frame was presented, the first of which
+	// waited until the GPU had drawn it (awaitFirst).
+	shownOnce bool
 	part      gpu.Part
 	params    presentParameters
 	redrew    redrawn
@@ -2012,6 +2015,51 @@ func (r *Renderer) refreshed() {
 // success, when the window shows nowhere.
 const dxgiStatusOccluded = 0x087A0001
 
+// The first frame a renderer presents waits until the GPU has drawn it,
+// awaitFirstMost at most: it is what the window shows as it does, as it
+// becomes visible or DWM uncloaks it once the frame was presented
+// (FirstFrame). DWM shows a frame of the swap chain once the GPU has drawn
+// it, and the window's own pixels, its background, until then: a first
+// frame heavy for the GPU, or a GPU busy with others' work, showed the
+// window blank for as long, the background flashing in before the
+// content (#3746). The frames after it show over the last one.
+const (
+	queryEvent       = 0 // D3D11_QUERY_EVENT
+	getDataNoFlush   = 1 // D3D11_ASYNC_GETDATA_DONOTFLUSH
+	sFalse           = 1 // S_FALSE, which GetData returns until the GPU is there
+	awaitFirstMost   = 250 * time.Millisecond
+	awaitFirstPollAt = time.Millisecond
+)
+
+// awaitFirst waits until the GPU has drawn what r submitted so far,
+// awaitFirstMost at most, and reports whether it has; tests replace it.
+var awaitFirst = (*Renderer).awaitDrawn
+
+func (r *Renderer) awaitDrawn() bool {
+	if r.device == 0 || r.ctx == 0 {
+		return false
+	}
+	desc := [2]uint32{queryEvent, 0}
+	var q uintptr
+	if failed(call(r.device, devCreateQuery, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&q)))) {
+		return false
+	}
+	defer free(&q)
+	ctxCall(r.ctx, ctxEnd, q)
+	ctxCall(r.ctx, ctxFlush)
+	for deadline := time.Now().Add(awaitFirstMost); time.Now().Before(deadline); {
+		switch hr := ctxCall(r.ctx, ctxGetData, q, 0, 0, getDataNoFlush); {
+		case hr == 0:
+			return true
+		case hr != sFalse:
+			// The device is gone, which the next frame finds.
+			return false
+		}
+		time.Sleep(awaitFirstPollAt)
+	}
+	return false
+}
+
 // present shows the back buffer, after sync vertical blanks, once the
 // screen has room for it: what the frame drew, when it drew in part, and
 // DXGI the rest of the last frame.
@@ -2046,6 +2094,10 @@ func (r *Renderer) show(sync uintptr) error {
 	// window made hidden, may not be what the window shows once it does:
 	// the next frame draws whole.
 	r.held = r.ctx1 != 0 && uint32(hr) != dxgiStatusOccluded
+	if !r.shownOnce {
+		r.shownOnce = true
+		awaitFirst(r)
+	}
 	if r.gaveUp && !r.resizing && r.refused == 0 {
 		// DXGI took a frame at once, the swap chain settled: frames
 		// present uncapped again (uncapped.go).
