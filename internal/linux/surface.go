@@ -112,6 +112,7 @@ var (
 	cbSurfaceFocusIn, cbSurfaceFocusOut, cbSurfaceRealize                     ptr
 	cbSurfaceUnrealize, cbSurfaceTick, cbDrawHidden, cbPlaceLater, cbIMCommit ptr
 	cbIMPreedit, cbIMPreeditEnd, cbDMABUFRelease, cbDMABUFReleased            ptr
+	cbFrameRelease                                                            ptr
 	surfaceCursors                                                            = map[platform.Cursor]ptr{}
 )
 
@@ -248,6 +249,8 @@ type surface struct {
 	// placeLater tells that the web views move once GTK painted, as a
 	// frame drawn in the snapshot placed them (PlaceWebViews).
 	placeLater bool
+	// frames holds the buffers of the frames drawn in memory GTK shows.
+	frames *framePool
 	// failed tells that a DMA-BUF could not be shown, which is logged once.
 	failed bool
 
@@ -352,6 +355,9 @@ func (s *surface) destroy() {
 	if s.texture != 0 {
 		gObjectUnref(s.texture)
 		s.texture = 0
+	}
+	if s.frames != nil {
+		s.frames.close()
 	}
 }
 
@@ -587,7 +593,14 @@ func (s *surface) PresentDamage(pix []byte, stride, width, height int, damage []
 	if len(pix) < stride*height || width <= 0 || height <= 0 || s.w.closed {
 		return
 	}
-	bytes := gBytesNew(unsafe.Pointer(&pix[0]), uintptr(stride*height))
+	if s.frames == nil {
+		s.frames = &framePool{
+			alloc: func(n int) unsafe.Pointer { return gMalloc(uintptr(n)) },
+			free:  func(p unsafe.Pointer) { gFree(ptr(p)) },
+		}
+	}
+	buf := s.frames.present(pix, stride, width, height, damage)
+	bytes := gBytesNewWithFreeFunc(buf.mem, uintptr(stride*height), cbFrameRelease, buf.key)
 	defer gBytesUnref(bytes)
 	format := s.memoryFormat()
 	if gdkMemoryBuilderNew == nil {
@@ -717,10 +730,12 @@ func gErrorMessage(gerr ptr) string {
 var mallocTrim, _ = purego.Dlsym(purego.RTLD_DEFAULT, "malloc_trim")
 
 // Idle gives the system back the memory that C code freed while drawing
-// frames, which glibc keeps for later: each frame drawn in memory is a
-// copy as large as the window, and glibc raises its threshold for giving
-// large blocks back as they are freed.
+// frames, which glibc keeps for later, and the spare buffers of frames
+// drawn in memory (framePool), keeping the one GTK shows.
 func (s *surface) Idle() {
+	if s.frames != nil {
+		s.frames.trim()
+	}
 	if mallocTrim != 0 {
 		purego.SyscallN(mallocTrim, 0)
 	}
@@ -1527,6 +1542,8 @@ func initSurfaceCallbacks() {
 			releaseLater(func() { fn(0, 0) })
 		}
 	})
+	// GTK let go of the buffer of a frame drawn in memory, on any thread.
+	cbFrameRelease = purego.NewCallback(func(data ptr) { releaseFrame(data) })
 	cbDMABUFReleased = purego.NewCallback(func(data ptr) int32 {
 		releasedMu.Lock()
 		fns := released

@@ -5630,8 +5630,13 @@ closed window is retained.
 
   Two seconds after the last frame (`frameIdle`), the host frees the frame
   drawn in memory, as large as the window, which the next frame draws whole,
-  and tells the surface it is idle (`platform.IdleSurface`): Linux's calls
-  glibc's `malloc_trim`. GTK paints a window it composites with OpenGL into
+  and tells the surface it is idle (`platform.IdleSurface`): Linux's frees
+  the spare buffers of its frames and calls glibc's `malloc_trim`. Linux
+  shows a frame drawn in memory as a `GdkMemoryTexture` of a buffer the
+  surface keeps (`framePool`), whose `GBytes` tells, as GTK lets go of it,
+  that it can take another frame: only what changed since the frame it
+  holds is copied into it, the damage of the frames between, as EGL's
+  buffer age has renderers do, two buffers while a window draws. GTK paints a window it composites with OpenGL into
   an image as large as what it repaints, the whole window for a whole
   frame, and glibc, raising its
   threshold for giving large blocks back as they are freed, kept one or two
