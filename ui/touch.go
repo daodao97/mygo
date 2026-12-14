@@ -1361,6 +1361,22 @@ func (f *fingers) catchBounces() {
 func (f *fingers) tick(now time.Time) bool {
 	dt := float32(now.Sub(f.stepAt).Seconds())
 	moving := false
+	// Keep FrameAhead hosts (iOS CADisplayLink, Android Choreographer) armed
+	// across consecutive VSyncs while a finger actively drags a page back,
+	// pans a scroll view, or drags a text handle, so the next VSync draws
+	// behind the touch instead of skipping a refresh waiting for an async
+	// RequestFrame round-trip. VSyncs with no touch move return early without
+	// painting.
+	if f.swipe != nil {
+		if f.swipe.peek != nil && f.swipe.peek.settle == nil {
+			moving = true
+		} else {
+			f.swipe = nil
+		}
+	}
+	if f.t.down && (f.t.edge || f.t.panning || f.tx.held != handleNone) {
+		moving = true
+	}
 	if dt > 0 {
 		f.stepAt = now
 		if len(f.bouncing) > 0 {

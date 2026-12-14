@@ -9,6 +9,7 @@ import QuartzCore
 final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate, UIScribbleInteractionDelegate, UIGestureRecognizerDelegate {
     private var link: CADisplayLink?
     private var frameWanted = false
+    private var idleTicks = 0
     private var sheetScroll: UIPanGestureRecognizer?
     private var fingers: [ObjectIdentifier: Int] = [:]
     private var nextFinger = 1
@@ -184,6 +185,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
 
     func requestFrame() {
         frameWanted = true
+        idleTicks = 0
         link?.isPaused = false
     }
 
@@ -200,12 +202,19 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
 
     @objc private func tick(_ l: CADisplayLink) {
         // Keep the link unpaused across consecutive frames so ProMotion stays
-        // locked at 120 Hz while scrolling or animating; pause on the first
-        // idle tick after Go stops asking for frames.
+        // locked at 120 Hz while scrolling, dragging, or animating; pause on
+        // the first idle tick once no finger is touching, or after a brief
+        // grace period if a finger rests motionless on screen.
         if !frameWanted {
+            if !fingers.isEmpty && idleTicks < 6 {
+                idleTicks += 1
+                return
+            }
+            idleTicks = 0
             l.isPaused = true
             return
         }
+        idleTicks = 0
         frameWanted = false
         Go.send(Event.frame(id: id, time: l.targetTimestamp))
     }
@@ -333,6 +342,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
             }
         }
         send(t, "down")
+        requestFrame()
     }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {
         for touch in t {
@@ -344,9 +354,19 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
                 sendOne(touch, sample: touch, "move")
             }
         }
+        // Arm this refresh on the main thread so CADisplayLink.tick queues
+        // Event.frame behind these touches in the same VSync instead of
+        // waiting for Go's async RequestFrame round-trip.
+        requestFrame()
     }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { send(t, "up") }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { send(t, "cancel") }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        send(t, "up")
+        requestFrame()
+    }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) {
+        send(t, "cancel")
+        requestFrame()
+    }
 
     // A hardware keyboard's keys.
 

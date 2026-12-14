@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/style"
 )
 
 // Going back with a gesture, in a Router: iOS's swipe from the screen's
@@ -26,6 +27,8 @@ type pagePeek struct {
 	// under is the page before, and shown the page the gesture takes
 	// back.
 	under, shown *routePage
+	// side is +1 left to right, -1 right to left, matching v.slide().
+	side float32
 	// settle cancels the slide back of a gesture given up.
 	settle func()
 }
@@ -156,7 +159,18 @@ func (v *routeView) peekStart(prev *routeEntry) {
 	e.inertRoots = append(e.inertRoots, under.frame.id)
 	e.setSlideLayer(under.frame.id, true, false)
 	e.setSlideLayer(shown.frame.id, true, false)
-	p := &pagePeek{v: v, under: under, shown: shown}
+	upper, lower, _ := v.slide()
+	side := float32(1)
+	if e.rtlAt(v.stage.id) {
+		side = -1
+	}
+	// Set the slide base styles once; peekAt updates only paint-time poses
+	// so every touch move avoids interning throwaway styles or restyling.
+	v.still(shown)
+	shown.frame.baseResolved(&upper)
+	v.still(under)
+	under.frame.baseResolved(&lower)
+	p := &pagePeek{v: v, under: under, shown: shown, side: side}
 	v.peek, v.peekX, v.unpeek = p, 0, p.end
 	v.peekAt(0)
 }
@@ -164,16 +178,35 @@ func (v *routeView) peekStart(prev *routeEntry) {
 // peekAt takes the page shown x of the way back, from 0 to 1, the page
 // before moving less beneath it.
 func (v *routeView) peekAt(x float32) {
-	upper, lower, at := v.slide()
+	p := v.peek
+	e := v.c.e
 	v.peekX = x
 	if shown := v.pages[v.shown]; shown != nil {
 		v.still(shown)
-		st := at(upper, 100*x)
-		shown.frame.baseResolved(&st)
+		e.setPeekPose(shown.frame.id, 100*x*p.side)
 	}
-	v.still(v.peek.under)
-	st := at(lower, -30*(1-x))
-	v.peek.under.frame.baseResolved(&st)
+	v.still(p.under)
+	e.setPeekPose(p.under.frame.id, -30*(1-x)*p.side)
+}
+
+// setPeekPose updates id's horizontal slide offset (in percent of its width)
+// at paint time without interning a style or triggering a restyle.
+func (e *engine) setPeekPose(id nodeID, xPercent float32) {
+	l := e.liveOf(id)
+	if !l.posed {
+		l.posed = true
+		e.n(id).flags |= flagPosed
+		e.overflowUp(id)
+	}
+	e.setLivePose(id, style.Transform{XPercent: xPercent})
+}
+
+// clearPeekPose drops the temporary paint-time pose set by setPeekPose.
+func (e *engine) clearPeekPose(id nodeID) {
+	if x := e.ext[id]; x != nil && x.motion != nil && x.motion.live != nil {
+		x.motion.live = nil
+		e.n(id).live = false
+	}
 }
 
 // still stops what moves page pg: a gesture given up sliding it back.
@@ -197,6 +230,7 @@ func (v *routeView) peekGiveUp() {
 	tr := &Transition{Animation: anim, Pose: true}
 	move := func(pg *routePage, from, to cstyle) {
 		v.still(pg)
+		e.clearPeekPose(pg.frame.id)
 		pg.frame.baseResolved(&to)
 		e.animateWith(pg.frame.id, &from, &to, tr, anim)
 	}
@@ -235,6 +269,11 @@ func (p *pagePeek) end(reset bool) {
 		v.peek, v.peekX, v.unpeek = nil, 0, nil
 	}
 	e.inertRoots = slices.DeleteFunc(e.inertRoots, func(id nodeID) bool { return id == p.under.frame.id })
+	for _, pg := range [2]*routePage{p.shown, p.under} {
+		if pg.frame.Valid() {
+			e.clearPeekPose(pg.frame.id)
+		}
+	}
 	if !reset {
 		return
 	}
