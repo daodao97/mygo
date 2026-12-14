@@ -320,7 +320,9 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	if o.Panel {
 		w.initPanel()
 	}
-	if o.FullScreen {
+	// A layer surface is never full screen, though a state saved by an
+	// earlier version may say so (stateChanged).
+	if o.FullScreen && !w.layer {
 		gtkWindowFullscreen(w.win)
 	} else if o.Maximized {
 		gtkWindowMaximize(w.win)
@@ -1349,8 +1351,14 @@ func (w *window) SetActiveAppearance(bool)        {}
 func (w *window) IgnoresMouseEvents() bool { return w.ignoreMouse }
 
 func (w *window) SetIgnoreMouseEvents(v bool) {
+	changed := w.ignoreMouse != v
 	w.ignoreMouse = v
 	w.applyInputShape()
+	// GTK can defer the new input region until the next frame. An idle
+	// layer surface may otherwise never commit the change.
+	if changed && w.layer && !w.closed {
+		gtkWidgetQueueDraw(w.win)
+	}
 }
 
 // shapesInput tells that the window has an input shape of MyGo's.
@@ -2159,6 +2167,12 @@ func (w *window) xMoved() {
 
 // stateChanged takes the window's new GdkToplevelState.
 func (w *window) stateChanged(state uint32) {
+	// gtk4-layer-shell (1.1 and later) tells GTK that every layer surface
+	// is full screen. Panels and overlays never are: their bounds are
+	// their normal bounds, which StateKey saves.
+	if w.layer {
+		state &^= stateFullscreen
+	}
 	changed := state ^ w.state
 	w.state = state
 	if changed&stateIconified != 0 {
