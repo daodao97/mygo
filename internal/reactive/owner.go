@@ -26,6 +26,27 @@ type Owner struct {
 	// referenced weakly by out so an unclosed root goes once unreachable.
 	out    *outside
 	outSig *Signal[int]
+	// scope is the host context (ui's *Context) inherited by owners and
+	// entered while computations owned by this owner run.
+	scope any
+}
+
+// CurrentScope, EnterScope and ExitScope let the UI package associate an
+// Owner with its window's Context so memos, bindings and effects owned by
+// a window run with that window's Context current even when re-evaluated
+// outside a frame or from another window's handler.
+var (
+	CurrentScope func() any
+	EnterScope   func(scope any) int
+	ExitScope    func(saved int)
+)
+
+// SetScope associates o with a host context (e.g. a window's *ui.Context)
+// inherited by child owners and entered while computations owned by o run.
+func (o *Owner) SetScope(scope any) {
+	if o != nil {
+		o.scope = scope
+	}
 }
 
 // ownedThing is a memo or effect, or an owner made with NewOwner.
@@ -52,7 +73,11 @@ func currentOwner() *Owner {
 		return nil
 	}
 	if n.inner == nil {
-		n.inner = &Owner{depth: n.depth, up: n.owner, disposed: n.flags&disposed != 0}
+		var scope any
+		if n.owner != nil {
+			scope = n.owner.scope
+		}
+		n.inner = &Owner{depth: n.depth, up: n.owner, scope: scope, disposed: n.flags&disposed != 0}
 	}
 	rt.owner = n.inner
 	return n.inner
@@ -80,12 +105,14 @@ func (p *Owner) own(t ownedThing) {
 func NewOwner() *Owner {
 	o := &Owner{}
 	if p := currentOwner(); p != nil {
-		o.parent, o.up, o.depth = p, p, p.depth+1
+		o.parent, o.up, o.depth, o.scope = p, p, p.depth+1, p.scope
 		if p.disposed {
 			o.disposed = true
 			return o
 		}
 		p.own(ownedThing{owner: o})
+	} else if CurrentScope != nil {
+		o.scope = CurrentScope()
 	}
 	return o
 }
@@ -94,7 +121,9 @@ func NewOwner() *Owner {
 func NewRoot() *Owner {
 	o := &Owner{root: true}
 	if p := currentOwner(); p != nil {
-		o.up, o.depth = p, p.depth+1
+		o.up, o.depth, o.scope = p, p.depth+1, p.scope
+	} else if CurrentScope != nil {
+		o.scope = CurrentScope()
 	}
 	return o
 }

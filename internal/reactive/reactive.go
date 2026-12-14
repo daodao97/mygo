@@ -361,12 +361,16 @@ type saved struct {
 	owner     *Owner
 	ownerNode *node
 	out       outsideMark
+	scope     int
 }
 
 // begin starts a run of obs: the reads that follow are tracked to it, and
 // what it makes belongs to it.
 func begin(obs *node) saved {
-	s := saved{observer: rt.observer, owner: rt.owner, ownerNode: rt.ownerNode}
+	s := saved{observer: rt.observer, owner: rt.owner, ownerNode: rt.ownerNode, scope: -1}
+	if EnterScope != nil && obs.owner != nil && obs.owner.scope != nil {
+		s.scope = EnterScope(obs.owner.scope)
+	}
 	if rt.out != nil {
 		s.out = markOutside()
 	}
@@ -407,6 +411,9 @@ func end(obs *node, s saved, ok bool) {
 	obs.flags &^= running
 	rt.computing--
 	rt.observer, rt.owner, rt.ownerNode = s.observer, s.owner, s.ownerNode
+	if s.scope >= 0 {
+		ExitScope(s.scope)
+	}
 	if obs.flags&disposed != 0 {
 		// Disposed as it ran: what it read since holds it no longer.
 		unlinkDeps(obs)
