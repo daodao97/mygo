@@ -1576,3 +1576,42 @@ func TestResolvedDark() (dark, ok bool) {
 	}
 	return resolvedDark()
 }
+
+// hoverHooks are GTK's functions TestHoveredTitleButtonColor needs, which
+// nothing else does.
+var hoverHooks struct {
+	setState   func(w ptr, flags int32, clear bool)
+	unsetState func(w ptr, flags int32)
+	color      func(w ptr, rgba *[4]float32)
+}
+
+// TestHoveredTitleButtonColor returns the color, as 8-bit RGBA, that the
+// title button name over the page of a window with a hidden title bar
+// takes while the pointer is over it, and false without that button.
+func TestHoveredTitleButtonColor(handle uintptr, name string) ([4]uint8, bool) {
+	if hoverHooks.color == nil {
+		if !bind(libGTK, &hoverHooks.setState, "gtk_widget_set_state_flags") ||
+			!bind(libGTK, &hoverHooks.unsetState, "gtk_widget_unset_state_flags") ||
+			!bind(libGTK, &hoverHooks.color, "gtk_widget_get_color") {
+			hoverHooks.color = nil
+			return [4]uint8{}, false
+		}
+	}
+	const prelight = 1 << 1 // GTK_STATE_FLAG_PRELIGHT, as under the pointer
+	names, buttons := titleButtons(windowByHandle(handle))
+	for i, n := range names {
+		if n != name {
+			continue
+		}
+		var c [4]float32
+		hoverHooks.setState(buttons[i], prelight, false)
+		hoverHooks.color(buttons[i], &c)
+		hoverHooks.unsetState(buttons[i], prelight)
+		var rgba [4]uint8
+		for j, v := range c {
+			rgba[j] = uint8(math.Round(float64(v) * 255))
+		}
+		return rgba, true
+	}
+	return [4]uint8{}, false
+}
