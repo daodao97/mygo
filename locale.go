@@ -545,7 +545,7 @@ func regionLocale(locale string) string {
 	if i := strings.IndexByte(locale, '@'); i >= 0 {
 		// Keywords, as "@calendar=japanese;rg=gbzzzz".
 		var rg string
-		for _, kw := range strings.Split(locale[i+1:], ";") {
+		for kw := range strings.SplitSeq(locale[i+1:], ";") {
 			if k, v, ok := strings.Cut(kw, "="); ok && strings.EqualFold(k, "rg") {
 				rg = v
 			}

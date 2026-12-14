@@ -24,9 +24,7 @@ func TestRecordersWhileWindowShows(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan string, recorders*frames)
 	for i := range recorders {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			n := ui.NewSignal(0)
 			var offMain int
 			r := ui.NewRecorder(func() {
@@ -46,7 +44,7 @@ func TestRecordersWhileWindowShows(t *testing.T) {
 			if offMain > 0 {
 				errs <- "a Recorder's view ran off the main thread"
 			}
-		}()
+		})
 	}
 	// The window goes on drawing frames as they make theirs.
 	done := make(chan struct{})

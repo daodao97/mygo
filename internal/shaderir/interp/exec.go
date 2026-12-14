@@ -158,7 +158,7 @@ func (c *compiler) loop(fn *function, st *shaderir.Stmt) stmt {
 	return func(s *state) control {
 		eval(s, start, delta)
 		s.r[counter.off] = s.r[start.off]
-		for i := 0; i < maxIterations; i++ {
+		for range maxIterations {
 			eval(s, end)
 			if cmp(s.r[counter.off], s.r[end.off]) == 0 {
 				break
@@ -298,7 +298,7 @@ func swizzle(s string) []int {
 
 func memberOffset(t *shaderir.Type, index int) int {
 	off := 0
-	for i := 0; i < index; i++ {
+	for i := range index {
 		off += lanes(&t.Sub[i])
 	}
 	return off

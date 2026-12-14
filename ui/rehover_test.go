@@ -14,7 +14,7 @@ func TestIgnoreInputMadeHoversOnce(t *testing.T) {
 	tt := NewTester(func() {
 		Column().Children(func() {
 			Show(show, func() {
-				for i := 0; i < 12; i++ {
+				for range 12 {
 					Box().Style(style.Height(20)).IgnoreInput(true)
 				}
 			})
@@ -45,7 +45,7 @@ func TestMovingFrameHoversOnce(t *testing.T) {
 	}, 300, 300)
 	tt.MoveTo(Point{50, 50})
 	x.Set(150)
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		before := tt.Stats().Hovers
 		tt.Frame()
 		if d := tt.Stats().Hovers - before; d != 1 {

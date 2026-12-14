@@ -822,12 +822,7 @@ func (e *engine) moveHover(id nodeID) {
 
 // hoverHas reports whether the chain of the hover holds r.
 func hoverHas(chain []movingRef, r movingRef) bool {
-	for _, c := range chain {
-		if c == r {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(chain, r)
 }
 
 // updateCursor shows the cursor of the innermost hovered node that sets

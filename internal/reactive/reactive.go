@@ -433,10 +433,7 @@ func enqueue(n *node) {
 		return
 	}
 	n.flags |= queued
-	i := int(n.depth) + 1
-	if i < 0 {
-		i = 0
-	}
+	i := max(int(n.depth)+1, 0)
 	for len(rt.heads) <= i {
 		rt.heads = append(rt.heads, nil)
 		rt.tails = append(rt.tails, nil)

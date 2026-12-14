@@ -3,6 +3,7 @@ package syntax
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -66,17 +67,13 @@ var templateHosts sync.Map
 func languageForBase(base string) *Language {
 	ext := strings.ToLower(path.Ext(base))
 	for _, l := range Languages() {
-		for _, f := range l.Filenames {
-			if f == base {
-				return l
-			}
+		if slices.Contains(l.Filenames, base) {
+			return l
 		}
 	}
 	for _, l := range Languages() {
-		for _, e := range l.Extensions {
-			if e == ext {
-				return l
-			}
+		if slices.Contains(l.Extensions, ext) {
+			return l
 		}
 	}
 	return nil
@@ -94,10 +91,8 @@ func LanguageForText(filename, text string) *Language {
 		return nil
 	}
 	for _, l := range Languages() {
-		for _, i := range l.Interpreters {
-			if i == name {
-				return l
-			}
+		if slices.Contains(l.Interpreters, name) {
+			return l
 		}
 	}
 	return nil

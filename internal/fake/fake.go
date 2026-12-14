@@ -2015,7 +2015,7 @@ func (s *Surface) PresentPixels(pix []byte, stride, width, height int) {
 	s.frames++
 	s.pixW, s.pixH = width, height
 	s.pixels = make([]byte, 4*width*height)
-	for y := 0; y < height; y++ {
+	for y := range height {
 		copy(s.pixels[y*4*width:(y+1)*4*width], pix[y*stride:])
 	}
 }

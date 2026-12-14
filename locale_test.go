@@ -195,12 +195,10 @@ func TestSetLocaleFromGoroutines(t *testing.T) {
 		// The main thread is busy: the calls queue up.
 		var wg sync.WaitGroup
 		for _, tag := range []string{"de", "fr"} {
-			wg.Add(1)
-			go func() { defer wg.Done(); App.SetLocale(tag) }()
+			wg.Go(func() { ; App.SetLocale(tag) })
 			wg.Wait()
 		}
-		wg.Add(1)
-		go func() { defer wg.Done(); App.SetLocale("ja") }()
+		wg.Go(func() { ; App.SetLocale("ja") })
 		wg.Wait()
 	})
 	onMain(func() {})

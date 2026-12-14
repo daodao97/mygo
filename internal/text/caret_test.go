@@ -245,7 +245,7 @@ func selectionVisualFullScan(l *Layout, start, end int, on bool) []Rect {
 // platform fonts or shaping engines.
 func TestVisualStopsMatchesFullScan(t *testing.T) {
 	var long strings.Builder
-	for i := 0; i < 4096; i++ {
+	for i := range 4096 {
 		long.WriteRune('a')
 		if i%7 == 3 {
 			long.WriteRune('\u0301')

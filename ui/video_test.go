@@ -710,7 +710,7 @@ func (e *closeTrackEngine) Close() error {
 func TestEngineVideoPlayerClosedOnGC(t *testing.T) {
 	closed := make(chan struct{})
 	wp := func() weak.Pointer[VideoPlayer] {
-		e := &closeTrackEngine{endedEngine: endedEngine{state: media.Ready}, closed: closed}
+		e := &closeTrackEngine{state: media.Ready, closed: closed}
 		p := NewEngineVideoPlayer(e)
 		tt := NewTester(func() { Video(p) }, 160, 90)
 		tt.Frame()

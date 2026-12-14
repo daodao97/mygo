@@ -613,7 +613,7 @@ func guid(s string) GUID {
 	}
 	g := GUID{Data1: uint32(hex(s[0:8])), Data2: uint16(hex(s[9:13])), Data3: uint16(hex(s[14:18]))}
 	g.Data4[0], g.Data4[1] = byte(hex(s[19:21])), byte(hex(s[21:23]))
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		g.Data4[2+i] = byte(hex(s[24+2*i : 26+2*i]))
 	}
 	return g

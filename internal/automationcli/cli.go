@@ -58,8 +58,7 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer, opts Options)
 	if err == nil {
 		return 0
 	}
-	var ue *usageError
-	if errors.As(err, &ue) {
+	if _, ok := errors.AsType[*usageError](err); ok {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
@@ -84,9 +83,7 @@ var (
 func with(specs ...flagSpec) flagSpec {
 	out := flagSpec{}
 	for _, s := range specs {
-		for k, v := range s {
-			out[k] = v
-		}
+		maps.Copy(out, s)
 	}
 	return out
 }
@@ -588,9 +585,7 @@ func gone(t target, err error) error {
 // actOn performs an action of assistive technology on an element.
 func (c *cmd) actOn(t target, action string, extra map[string]any) error {
 	p := map[string]any{"window": t.window, "id": t.id, "action": action}
-	for k, v := range extra {
-		p[k] = v
-	}
+	maps.Copy(p, extra)
 	if err := c.c.call("act", p, nil); err != nil {
 		return gone(t, err)
 	}

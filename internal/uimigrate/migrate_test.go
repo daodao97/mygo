@@ -145,7 +145,7 @@ func TestCounterBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	gomod := "module example.com/counter\n\nrequire github.com/egoist/mygo v0.0.0\n\nreplace github.com/egoist/mygo => " + repo + "\n"
-	for _, line := range strings.Split(string(mod), "\n") {
+	for line := range strings.SplitSeq(string(mod), "\n") {
 		if strings.HasPrefix(line, "go ") {
 			gomod += line + "\n"
 		}

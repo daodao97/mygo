@@ -487,7 +487,7 @@ func TestSeekWaitingLongFadesOutAndIn(t *testing.T) {
 	last := float64(before[len(before)-channels])
 	maxStep := last/rampFrames + 1e-4
 	prev := last
-	for f := 0; f < rampFrames; f++ {
+	for f := range rampFrames {
 		v := float64(out[f*channels])
 		if math.Abs(v-prev) > maxStep {
 			t.Fatalf("waiting, frame %d steps from %v to %v", f, prev, v)
@@ -1245,9 +1245,9 @@ func TestStreamWakesItsDecoderRarely(t *testing.T) {
 	setup(t)
 	const total = 10 * sampleRate // 10 s
 	d := &heldDecoder{
-		genDecoder: genDecoder{ch: 2, length: total},
-		held:       make(chan struct{}),
-		release:    make(chan struct{}),
+		ch: 2, length: total,
+		held:    make(chan struct{}),
+		release: make(chan struct{}),
 	}
 	p := NewPlayer(d)
 	defer p.Close()

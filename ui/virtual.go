@@ -1771,7 +1771,7 @@ func (ch *choice[K]) cursor() (int, bool) {
 	// Look for it, near where it was first.
 	from := max(0, min(ch.at, n-1))
 	ch.ok = false
-	for d := 0; d < n; d++ {
+	for d := range n {
 		if j := from + d; j < n && ch.key(j) == k {
 			ch.at, ch.atKey, ch.ok = j, k, true
 			break

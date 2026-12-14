@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -403,12 +404,7 @@ func ownClass(hwnd uintptr) bool {
 	var buf [64]uint16
 	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
 	name := syscall.UTF16ToString(buf[:n])
-	for _, c := range []string{appClass, windowClass, captionClass, flyoutShadowClass} {
-		if name == c {
-			return true
-		}
-	}
-	return false
+	return slices.Contains([]string{appClass, windowClass, captionClass, flyoutShadowClass}, name)
 }
 
 // appMessage handles the messages of the application window.
@@ -673,18 +669,19 @@ func (a appController) SetDockIcon(png []byte) error {
 }
 
 func (a appController) ShowAboutPanel(o platform.AboutPanelOptions) {
-	detail := o.ApplicationVersion
+	var detail strings.Builder
+	detail.WriteString(o.ApplicationVersion)
 	if o.Version != "" {
-		detail += " (" + o.Version + ")"
+		detail.WriteString(" (" + o.Version + ")")
 	}
 	for _, s := range []string{o.Copyright, o.Credits} {
 		if s != "" {
-			detail += "\n" + s
+			detail.WriteString("\n" + s)
 		}
 	}
 	tx := platform.CurrentTexts()
 	title := strings.Replace(tx.About, "\x00", o.ApplicationName, 1)
-	a.b.messageBox(0, &platform.MessageBoxOptions{Type: "info", Title: title, Message: o.ApplicationName, Detail: detail, Buttons: []string{tx.OK}})
+	a.b.messageBox(0, &platform.MessageBoxOptions{Type: "info", Title: title, Message: o.ApplicationName, Detail: detail.String(), Buttons: []string{tx.OK}})
 }
 
 // Package reads the version resource `mygo build` embeds in the

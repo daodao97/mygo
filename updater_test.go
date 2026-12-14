@@ -844,7 +844,7 @@ func TestHTTPGetKeepsASlowBody(t *testing.T) {
 
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for i := 0; i < 10; i++ {
+		for range 10 {
 			io.WriteString(w, "x")
 			w.(http.Flusher).Flush()
 			time.Sleep(50 * time.Millisecond)

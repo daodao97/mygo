@@ -84,8 +84,8 @@ func TestSurfaceRGBA(t *testing.T) {
 		{Pix: []byte{128, 128}, Stride: 2},
 	}}
 	p = nv.RGBA(nil, 2, 2)
-	for y := 0; y < 2; y++ {
-		for x := 0; x < 2; x++ {
+	for y := range 2 {
+		for x := range 2 {
 			luma := byte(200)
 			if x == 1 {
 				luma = 100

@@ -415,7 +415,7 @@ func (c *captionBar) paint() {
 	dark := w.buttonsDark()
 	for i, b := range c.shown {
 		back, fore := c.colors(i, b, dark, face.fluent)
-		for y := int32(0); y < height; y++ {
+		for y := range height {
 			row := y * width
 			for x := int32(i) * bw; x < int32(i+1)*bw; x++ {
 				px[row+x] = over(fore, mask.px[row+x]&0xFF, back)

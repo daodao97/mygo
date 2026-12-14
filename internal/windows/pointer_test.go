@@ -71,8 +71,8 @@ func TestDrawnCursors(t *testing.T) {
 		for _, size := range []int{32, 48, 64} {
 			and, xor, _, _ := cursorMasks(c, size)
 			ink := 0
-			for y := 0; y < size; y++ {
-				for x := 0; x < size; x++ {
+			for y := range size {
+				for x := range size {
 					if and[y*size/8+x/8]&(0x80>>(x%8)) == 0 || xor[y*size/8+x/8]&(0x80>>(x%8)) != 0 {
 						ink++
 					}

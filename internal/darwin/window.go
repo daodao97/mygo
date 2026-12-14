@@ -270,7 +270,7 @@ func (w *window) create() {
 		send(w.win, "setTitleVisibility:", 1) // NSWindowTitleHidden
 	}
 	if o.Frameless || hiddenTitleBar && o.HideWindowButtons {
-		for i := uintptr(0); i < 3; i++ {
+		for i := range uintptr(3) {
 			send(send(w.win, "standardWindowButton:", i), "setHidden:", 1)
 		}
 	}
@@ -798,10 +798,9 @@ func (k *downloadKeeper) progressed(w *window, download id) {
 	if d, ok := w.downloads[download]; ok && k.watched[download] {
 		progress := send(download, "progress")
 		received := int64(send(progress, "completedUnitCount"))
-		total := int64(send(progress, "totalUnitCount"))
-		if total < 0 {
-			total = 0 // NSProgress counts -1 as unknown
-		}
+		total := max(int64(send(progress, "totalUnitCount")),
+			// NSProgress counts -1 as unknown
+			0)
 		downloadProgress(w.h, d[0], d[1], received, total)
 	}
 }
@@ -2038,7 +2037,7 @@ func (w *window) layoutTrafficLights() {
 
 	mini := send(w.win, "standardWindowButton:", 1)
 	gap := msgRect(mini, sel("frame")).Origin.X - btnFrame.Origin.X
-	for i := uintptr(0); i < 3; i++ {
+	for i := range uintptr(3) {
 		btn := send(w.win, "standardWindowButton:", i)
 		msgSetPoint(btn, sel("setFrameOrigin:"), NSPoint{float64(p.X) + float64(i)*gap, float64(p.Y)})
 	}

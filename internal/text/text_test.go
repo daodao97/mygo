@@ -1444,7 +1444,7 @@ func TestTruncateStart(t *testing.T) {
 	// The runes it hides, its first too, sit where the text resumes,
 	// after the ellipsis, as those an end cut hides sit before it.
 	at, _, _ := l.Caret(resume)
-	for i := 0; i < resume; i++ {
+	for i := range resume {
 		if x, _, _ := l.Caret(i); x != at {
 			t.Errorf("the caret before hidden rune %d is at %v, not %v", i, x, at)
 		}

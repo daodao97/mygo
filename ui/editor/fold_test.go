@@ -118,7 +118,7 @@ func TestFoldRangesMatchesFoldEnd(t *testing.T) {
 	indents := []string{"", " ", "  ", "    ", "\t", "\t ", "\t\t", "  \t"}
 	rng := rand.New(rand.NewPCG(1, 2))
 	for _, lang := range []string{"", "go"} {
-		for round := 0; round < 60; round++ {
+		for range 60 {
 			var b strings.Builder
 			for n := 1 + rng.IntN(40); n > 0; n-- {
 				switch rng.IntN(8) {

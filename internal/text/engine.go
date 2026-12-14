@@ -399,7 +399,7 @@ func features(list string) []feature {
 		return nil
 	}
 	var out []feature
-	for _, item := range strings.Split(list, ",") {
+	for item := range strings.SplitSeq(list, ",") {
 		tag, value, set := strings.Cut(strings.TrimSpace(item), "=")
 		tag = strings.TrimSpace(tag)
 		f := feature{value: 1}
@@ -422,7 +422,7 @@ func features(list string) []feature {
 // familyList splits a comma-separated list of families, without quotes.
 func familyList(family string) []string {
 	var out []string
-	for _, f := range strings.Split(family, ",") {
+	for f := range strings.SplitSeq(family, ",") {
 		if f = strings.Trim(strings.TrimSpace(f), `"'`); f != "" {
 			out = append(out, f)
 		}

@@ -170,7 +170,7 @@ func TestRasterizerCurves(t *testing.T) {
 		z.ClosePath()
 	})
 	for y := 2; y < 4; y++ {
-		for x := 0; x < 4; x++ {
+		for x := range 4 {
 			if bulge[y*4+x] != 255 {
 				t.Errorf("pixel (%d,%d) below the bow = %d, want 255", x, y, bulge[y*4+x])
 			}
@@ -198,7 +198,7 @@ func TestRasterizerCurves(t *testing.T) {
 		z.ClosePath()
 	})
 	for y := 2; y < 4; y++ {
-		for x := 0; x < 4; x++ {
+		for x := range 4 {
 			if cubic[y*4+x] != 255 {
 				t.Errorf("pixel (%d,%d) below the cubic bow = %d, want 255", x, y, cubic[y*4+x])
 			}
@@ -399,8 +399,8 @@ func TestRasterizerStride(t *testing.T) {
 	z.ClosePath()
 	dst := bytes.Repeat([]byte{0xAB}, 6*2)
 	z.Mask(dst, 6)
-	for y := 0; y < 2; y++ {
-		for x := 0; x < 4; x++ {
+	for y := range 2 {
+		for x := range 4 {
 			want := byte(0)
 			if x < 2 {
 				want = 255

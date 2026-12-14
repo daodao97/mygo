@@ -2,6 +2,7 @@ package svg
 
 import (
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -497,7 +498,7 @@ func (s *style) inherit(name string, p *style) {
 // strokeFirst reports whether a paint-order paints the stroke before the
 // fill.
 func strokeFirst(v string) bool {
-	for _, f := range strings.Fields(v) {
+	for f := range strings.FieldsSeq(v) {
 		switch f {
 		case "stroke":
 			return true
@@ -630,10 +631,8 @@ func colorArgs(s string) []string {
 	if len(f) == 5 && f[3] == "/" {
 		return []string{f[0], f[1], f[2], f[4]}
 	}
-	for _, a := range f {
-		if a == "/" {
-			return nil
-		}
+	if slices.Contains(f, "/") {
+		return nil
 	}
 	return f
 }

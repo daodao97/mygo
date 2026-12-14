@@ -195,7 +195,7 @@ func readsAsRuns() []Run {
 	linked := Attributes{Link: "https://example.com"}
 	attachment := &Attachment{Name: "a cat", URL: "cat.png"}
 	var runs []Run
-	for repeat := 0; repeat < 32; repeat++ {
+	for range 32 {
 		runs = append(runs,
 			Run{Text: "a é "},
 			Run{Text: "bold", Attributes: bold},

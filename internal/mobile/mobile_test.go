@@ -66,12 +66,7 @@ func (h *fakeHost) onUI(f func()) {
 func (h *fakeHost) called(op uint64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, c := range h.calls {
-		if c == op {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(h.calls, op)
 }
 
 // app is an AppHandler that records what it heard.

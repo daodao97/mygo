@@ -178,7 +178,7 @@ func preLanguage(n *xhtml.Node) string {
 		}
 	}
 	for _, n := range nodes {
-		for _, class := range strings.Fields(attr(n, "class")) {
+		for class := range strings.FieldsSeq(attr(n, "class")) {
 			for _, prefix := range []string{"language-", "lang-"} {
 				if lang, ok := strings.CutPrefix(class, prefix); ok && lang != "" {
 					return lang
@@ -708,7 +708,7 @@ func (b *htmlBuilder) node(n *xhtml.Node, a Attributes) {
 // attributes and, for a block, its paragraph's style: weights, italics,
 // lines and alignment; fonts, sizes and colors are left out.
 func applyCSS(style string, a Attributes, ps *ParagraphStyle, block bool) Attributes {
-	for _, decl := range strings.Split(style, ";") {
+	for decl := range strings.SplitSeq(style, ";") {
 		name, value, ok := strings.Cut(decl, ":")
 		if !ok {
 			continue

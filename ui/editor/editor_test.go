@@ -385,7 +385,7 @@ func TestCodeEditorScrollbarStyle(t *testing.T) {
 // paints the track, then the marks, then the thumb.
 func TestCodeEditorScrollbarTrackUnderMarks(t *testing.T) {
 	var old, nw strings.Builder
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		line := fmt.Sprintf("line %d\n", i)
 		old.WriteString(line)
 		if i == 150 {
@@ -440,7 +440,7 @@ func TestCodeEditorNoScrollbarCarets(t *testing.T) {
 	barPixels := func() []uint32 {
 		img := ct.tt.Image()
 		var px []uint32
-		for y := 0; y < 400; y++ {
+		for y := range 400 {
 			for x := 586; x < 600; x++ {
 				c := img.RGBAAt(x, y)
 				px = append(px, uint32(c.R)<<24|uint32(c.G)<<16|uint32(c.B)<<8|uint32(c.A))
@@ -459,7 +459,7 @@ func TestCodeEditorNoScrollbarCarets(t *testing.T) {
 		if row == y(0) || row == y(0)+1 || row == y(150) || row == y(150)+1 {
 			continue
 		}
-		for col = 0; col < 14; col++ {
+		for col = range 14 {
 			if got, want := withoutCarets[row*14+col], withCarets[row*14+col]; got != want {
 				t.Fatalf("NoScrollbarCarets changed other scrollbar pixels at %d,%d: %#x, want %#x", row, col+586, got, want)
 			}

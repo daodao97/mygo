@@ -548,12 +548,7 @@ func isEmoji(cluster []rune) bool {
 	if r >= 0x1F000 && r <= 0x1FAFF || r >= 0x2600 && r <= 0x27BF {
 		return true
 	}
-	for _, r := range cluster[1:] {
-		if r == 0xFE0F {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(cluster[1:], 0xFE0F)
 }
 
 // emojiFont returns f's twin for emoji.

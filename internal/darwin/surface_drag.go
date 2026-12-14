@@ -144,8 +144,8 @@ func macFormat(t string) transfer.Format {
 	if f := macDragFormats[t]; f != "" {
 		return f
 	}
-	if strings.HasPrefix(t, "dev.mygo.mime.") {
-		if b, err := hex.DecodeString(strings.TrimPrefix(t, "dev.mygo.mime.")); err == nil && len(b) > 0 {
+	if after, ok := strings.CutPrefix(t, "dev.mygo.mime."); ok {
+		if b, err := hex.DecodeString(after); err == nil && len(b) > 0 {
 			return transfer.Format(b)
 		}
 	}

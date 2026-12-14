@@ -608,10 +608,8 @@ func (m *migration) declTODO(n ast.Node, text string) {
 	if decl == nil {
 		return
 	}
-	for _, t := range m.declTodos[decl] {
-		if t == text {
-			return
-		}
+	if slices.Contains(m.declTodos[decl], text) {
+		return
 	}
 	m.declTodos[decl] = append(m.declTodos[decl], text)
 }
@@ -1844,8 +1842,8 @@ func (m *migration) partsType(e ast.Expr) string {
 	if t := partsFuncs[name]; t != "" {
 		return t
 	}
-	if strings.HasSuffix(name, "Base") {
-		return strings.TrimSuffix(name, "Base") + "Parts"
+	if before, ok := strings.CutSuffix(name, "Base"); ok {
+		return before + "Parts"
 	}
 	return ""
 }

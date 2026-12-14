@@ -179,7 +179,7 @@ func goDoc(k *Key, where string) string {
 func comment(text string) string {
 	var b strings.Builder
 	line := "//"
-	for _, word := range strings.Fields(text) {
+	for word := range strings.FieldsSeq(text) {
 		if len(line) > 2 && len(line)+1+len(word) > 76 {
 			b.WriteString(line + "\n")
 			line = "//"

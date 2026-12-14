@@ -84,9 +84,7 @@ func TestRingBufferConcurrentSPSC(t *testing.T) {
 	const total = 200_000
 	rb := NewRingBuffer(4096)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		chunk := make([]float32, 256)
 		sent := 0
 		for sent < total {
@@ -100,7 +98,7 @@ func TestRingBufferConcurrentSPSC(t *testing.T) {
 				runtime.Gosched()
 			}
 		}
-	}()
+	})
 
 	got := 0
 	buf := make([]float32, 313)

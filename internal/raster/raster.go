@@ -1815,7 +1815,7 @@ func sample(img *scene.Image, u, v float32, src scene.Rect) [4]float32 {
 	}
 	p00, p10, p01, p11 := at(x0, y0), at(x0+1, y0), at(x0, y0+1), at(x0+1, y0+1)
 	var c [4]float32
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		top := float32(p00[i])*(1-tx) + float32(p10[i])*tx
 		bot := float32(p01[i])*(1-tx) + float32(p11[i])*tx
 		c[i] = (top*(1-ty) + bot*ty) / 255

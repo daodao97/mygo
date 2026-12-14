@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,12 +42,7 @@ func (w *window) webURL(raw string) string { return schemehost.WebURL(raw, w.has
 func (w *window) appURL(raw string) string { return schemehost.AppURL(raw, w.hasScheme) }
 
 func (w *window) hasScheme(s string) bool {
-	for _, x := range w.opts.Schemes {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(w.opts.Schemes, s)
 }
 
 // pendingCall is a call waiting for the webview. fail, unless nil, runs

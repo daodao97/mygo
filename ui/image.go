@@ -462,10 +462,8 @@ func (st *imageState) resize(src ImageSource) {
 // view has Bitmap.Update paint the image again, while it shows src.
 func (st *imageState) view(src ImageSource) {
 	if b, ok := src.(*Bitmap); ok && b != nil {
-		for _, v := range b.views {
-			if v == st.el {
-				return
-			}
+		if slices.Contains(b.views, st.el) {
+			return
 		}
 		b.views = append(b.views, st.el)
 	}

@@ -1671,9 +1671,7 @@ func TestProtocolCORS(t *testing.T) {
 		if origin != "" {
 			h.Set("Origin", origin)
 		}
-		for k, v := range extra {
-			h[k] = v
-		}
+		maps.Copy(h, extra)
 		req := &platform.SchemeRequest{Context: context.Background(), Method: method, URL: "assets://localhost" + path, Header: h, Responder: rec}
 		onMain(func() { fw.H.SchemeRequest(req) })
 		select {
@@ -2368,7 +2366,7 @@ func TestThemePreferencesAreReadOnce(t *testing.T) {
 		t.Fatalf("Preferences = %+v", p)
 	}
 	before := fb.PreferenceReads()
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if p := Theme.Preferences(); p.Accent.R != 1 {
 			t.Fatalf("Preferences = %+v", p)
 		}
@@ -2818,15 +2816,13 @@ func TestGlobalShortcutRegisterRace(t *testing.T) {
 	var bound, calls atomic.Int32
 	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 8 {
+		wg.Go(func() {
 			<-start
 			if err := GlobalShortcut.Register(acc, func() { calls.Add(1) }); err == nil {
 				bound.Add(1)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

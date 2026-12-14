@@ -14,7 +14,7 @@ func BenchmarkSnapshotPositions(b *testing.B) {
 			s := NewBuffer(strings.Repeat(tc.line, 10000)).Snapshot()
 			b.ReportAllocs()
 			for b.Loop() {
-				for i := 0; i < 10000; i++ {
+				for i := range 10000 {
 					_ = s.Pos(i*len(tc.line) + 3)
 				}
 			}

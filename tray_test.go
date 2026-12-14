@@ -101,12 +101,10 @@ func TestTraySetMenuConcurrentConverges(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for g := range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				rate.SetMenu(NewMenu([]*MenuItem{{Label: fmt.Sprintf("round%d-g%d", round, g)}}))
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()

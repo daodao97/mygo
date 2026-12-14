@@ -69,7 +69,7 @@ func TestFindPrefixDifferential(t *testing.T) {
 	// Enumerate texts and queries with case changes, overlaps and newlines.
 	const alphabet = "aB\n"
 	padding := strings.Repeat("z", 1024)
-	for code := 0; code < 729; code++ {
+	for code := range 729 {
 		n := code
 		var data [6]byte
 		for i := range data {

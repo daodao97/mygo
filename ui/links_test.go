@@ -21,7 +21,7 @@ func TestLinksNoHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("go list for %s: %v", goos, err)
 		}
-		for _, p := range strings.Fields(string(out)) {
+		for p := range strings.FieldsSeq(string(out)) {
 			if p == "net/http" || p == "crypto/tls" {
 				t.Errorf("on %s, package ui links %s", goos, p)
 			}

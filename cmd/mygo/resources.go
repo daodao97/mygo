@@ -169,7 +169,7 @@ func matchSegments(pattern, name []string) bool {
 // validPattern reports whether p is a pattern of resourcesExclude:
 // segments that path.Match takes, or **, between single slashes.
 func validPattern(p string) bool {
-	for _, seg := range strings.Split(p, "/") {
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, `\`) {
 			return false
 		}
@@ -853,8 +853,7 @@ func syncEntry(path, target, tmp string, info fs.FileInfo) error {
 			}
 		}
 		if err := renameResource(f.Name(), target); err != nil {
-			var link *os.LinkError
-			if errors.As(err, &link) {
+			if link, ok := errors.AsType[*os.LinkError](err); ok {
 				err = link.Err
 			}
 			return &resourceInUseError{path, target, err}

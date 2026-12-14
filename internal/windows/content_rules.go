@@ -146,8 +146,8 @@ func (w *window) filterContent(rules []*contentrules.List, args, req uintptr, ur
 		return true
 	case r.MakeHTTPS && target == uri:
 		secure := "https:" + strings.TrimPrefix(uri, "http:")
-		if strings.HasPrefix(uri, "ws:") {
-			secure = "wss:" + strings.TrimPrefix(uri, "ws:")
+		if after, ok := strings.CutPrefix(uri, "ws:"); ok {
+			secure = "wss:" + after
 		}
 		w.respond(args, 0, http.StatusTemporaryRedirect, http.Header{"Location": {secure}}, nil)
 		return true

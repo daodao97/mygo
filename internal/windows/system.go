@@ -162,11 +162,11 @@ func (c clipboard) ReadHTML() string {
 }
 
 func htmlOffset(data, key string) int {
-	i := strings.Index(data, key)
-	if i < 0 {
+	_, after, ok := strings.Cut(data, key)
+	if !ok {
 		return -1
 	}
-	rest := data[i+len(key):]
+	rest := after
 	j := strings.IndexAny(rest, "\r\n")
 	if j < 0 {
 		return -1
@@ -305,7 +305,7 @@ func dibToImage(dib []byte) image.Image {
 			row = height - 1 - y
 		}
 		line := dib[offset+row*stride:]
-		for x := 0; x < width; x++ {
+		for x := range width {
 			p := line[x*px:]
 			a := uint8(255)
 			if alpha {

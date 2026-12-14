@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -1301,12 +1302,10 @@ func (f *fingers) startBounce(id nodeID, vx, vy float32) {
 		f.showOver(id, o)
 		return
 	}
-	for _, b := range f.bouncing {
-		if b == id {
-			e.fingersMove = true
-			e.wake()
-			return
-		}
+	if slices.Contains(f.bouncing, id) {
+		e.fingersMove = true
+		e.wake()
+		return
 	}
 	if len(f.bouncing) == 0 && !f.fl.on {
 		f.stepAt = f.now()

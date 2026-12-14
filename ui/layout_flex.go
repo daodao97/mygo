@@ -960,7 +960,7 @@ func (e *engine) flex(id nodeID, s *cstyle, cw, ch float32, commit, sx, sy bool,
 	} else {
 		c = e.firstKid(id)
 	}
-	for ; c != 0; {
+	for c != 0 {
 		nextC := nodeID(0)
 		if commit {
 			nextC = e.nextKidCommit(c, id)
@@ -1724,7 +1724,7 @@ func (e *engine) isTightBoundary(id nodeID) bool {
 // running flex on their ancestors.
 func (e *engine) layoutTight() {
 	n := len(e.tightDirty)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := e.tightDirty[i]
 		bn := e.n(id)
 		if bn.flags&(flagRemoved|flagHidden|flagExiting) != 0 || !bn.laid || bn.deferred || bn.dirty&(dirtyLayout|dirtyLayout<<16) == 0 {

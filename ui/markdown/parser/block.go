@@ -396,12 +396,7 @@ func (d *Document) refsChanged(removed map[string]linkRef, at, off int) {
 }
 
 func containsString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }
 
 // lineStartOf returns the offset of the start of the line holding off.
@@ -1460,7 +1455,7 @@ func (p *blockParser) tableRow(t int) {
 // addCells adds the cells of a row, as many as the table has columns,
 // those missing empty.
 func (p *blockParser) addCells(row, base int, line string, cells [][2]int, columns int) {
-	for k := 0; k < columns; k++ {
+	for k := range columns {
 		at := base + len(line)
 		if k < len(cells) {
 			at = base + cells[k][0]

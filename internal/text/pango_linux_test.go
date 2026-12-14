@@ -147,9 +147,7 @@ func TestWriteCacheFileConcurrent(t *testing.T) {
 		var wg sync.WaitGroup
 		errs := make([]error, 16)
 		for i := range errs {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				if err := writeCacheFile(dir, path, data); err != nil {
 					errs[i] = err
 					return
@@ -159,7 +157,7 @@ func TestWriteCacheFileConcurrent(t *testing.T) {
 					err = fmt.Errorf("read %d bytes, not the font's %d", len(got), len(data))
 				}
 				errs[i] = err
-			}()
+			})
 		}
 		wg.Wait()
 		for i, err := range errs {

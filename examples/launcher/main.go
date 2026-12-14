@@ -413,15 +413,15 @@ func trayIcon() []byte {
 	if runtime.GOOS == "darwin" {
 		ink = color.NRGBA{A: 255}
 	}
-	for y := 0; y < 32; y++ {
-		for x := 0; x < 32; x++ {
+	for y := range 32 {
+		for x := range 32 {
 			dx, dy := float64(x)-13, float64(y)-13
 			if r := dx*dx + dy*dy; r >= 7*7 && r <= 10*10 {
 				img.Set(x, y, ink)
 			}
 		}
 	}
-	for i := 0; i < 8; i++ { // the handle
+	for i := range 8 { // the handle
 		draw.Draw(img, image.Rect(20+i, 20+i, 23+i, 23+i), image.NewUniform(ink), image.Point{}, draw.Src)
 	}
 	var b bytes.Buffer

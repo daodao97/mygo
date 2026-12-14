@@ -77,13 +77,11 @@ func TestAppMenuConcurrentSetMenuConverges(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for g := range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				label := fmt.Sprintf("round%d-g%d", round, g)
 				App.SetMenu(NewMenu([]*MenuItem{{Label: label}}))
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()

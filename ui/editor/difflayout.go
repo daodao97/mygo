@@ -207,7 +207,7 @@ func (d *DiffState) prepare() {
 	unchanged := func(a0, b0, n int) {
 		// Annotations on unchanged lines leave room on the other side,
 		// those of collapsed lines none: they go with their lines.
-		for i := 0; i < n; i++ {
+		for i := range n {
 			ha, hb := sides[0].ann[a0+i], sides[1].ann[b0+i]
 			var ra, rb float32
 			if alignRows && !hidden(a0+i) {
@@ -266,17 +266,17 @@ func (d *DiffState) prepare() {
 		var filler [2]float32
 		var lastLine [2]int
 		lastLine[0], lastLine[1] = -1, -1
-		for r := 0; r < rows; r++ {
+		for r := range rows {
 			var hs [2]float32
 			var ls [2]int
-			for s := 0; s < 2; s++ {
+			for s := range 2 {
 				ls[s] = lineOf(s, r)
 				if ls[s] >= 0 {
 					hs[s] = rowsOf(sides[s].v, ls[s]) + sides[s].ann[ls[s]]
 				}
 			}
 			hmax := max(hs[0], hs[1])
-			for s := 0; s < 2; s++ {
+			for s := range 2 {
 				sd := sides[s]
 				if ls[s] < 0 {
 					filler[s] += hmax
@@ -293,7 +293,7 @@ func (d *DiffState) prepare() {
 				lastLine[s] = ls[s]
 			}
 		}
-		for s := 0; s < 2; s++ {
+		for s := range 2 {
 			if filler[s] <= 0 {
 				continue
 			}

@@ -578,7 +578,7 @@ func words(kinds ...any) map[string]TokenKind {
 		case TokenKind:
 			k = v
 		case string:
-			for _, w := range strings.Fields(v) {
+			for w := range strings.FieldsSeq(v) {
 				m[w] = k
 			}
 		}

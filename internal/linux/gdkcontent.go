@@ -526,7 +526,7 @@ func readClipboard(board ptr, mime string, cancellable ptr, done func([]byte)) {
 // uriListPaths returns the paths of the local files of a URI list.
 func uriListPaths(data []byte) []string {
 	var paths []string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

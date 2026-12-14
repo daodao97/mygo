@@ -580,8 +580,8 @@ func (e *engine) preview(id nodeID, at Point) (image.Image, image.Point) {
 	m := &rr.Image
 	s := e.scale
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			px, py := int((r.X+float32(x))*s), int((r.Y+float32(y))*s)
 			if px < 0 || py < 0 || px >= m.W || py >= m.H {
 				continue

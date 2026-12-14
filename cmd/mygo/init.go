@@ -262,8 +262,8 @@ func writeTemplateDir(dir, tmpl string, data templateData) error {
 		if err != nil {
 			return err
 		}
-		if strings.HasSuffix(target, ".tmpl") {
-			target = strings.TrimSuffix(target, ".tmpl")
+		if before, ok := strings.CutSuffix(target, ".tmpl"); ok {
+			target = before
 			t, err := template.New(rel).Funcs(templateFuncs).Parse(string(content))
 			if err != nil {
 				return err

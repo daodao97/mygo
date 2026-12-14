@@ -131,7 +131,7 @@ func TestSetTabTitle(t *testing.T) {
 	}
 	var tb *tabBar
 	onMain(b, func() {
-		for i := 0; i < 2; i++ {
+		for range 2 {
 			if _, err := b.newWindow(&platform.WindowOptions{Title: "t"}, quietWindow{}); err != nil {
 				t.Fatal(err)
 			}

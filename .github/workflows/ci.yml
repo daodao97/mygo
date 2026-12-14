@@ -141,6 +141,7 @@ jobs:
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-path)
           GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$(xcrun --sdk iphoneos --find clang) -isysroot $sdk -arch arm64 -miphoneos-version-min=16.0" go vet ./...
+          GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$(xcrun --sdk iphoneos --find clang) -isysroot $sdk -arch arm64 -miphoneos-version-min=16.0" go fix -diff -slicesbackward=false -stditerators=false ./...
       # The plugins' tests load the native libraries their mygo-plugin.json
       # pins, and on Windows the installer tests run the NSIS that
       # internal/nsis pins, all of which they download into the user's cache
@@ -357,6 +358,35 @@ jobs:
           go vet ./...
           # Production builds leave the inspector of native UI out.
           go vet -tags mygo_noinspector ./...
+      # Code stays in the idioms of the Go that go.mod pins: go fix -diff
+      # prints what its modernizers would change and fails if anything
+      # would; `go fix -slicesbackward=false -stditerators=false ./...`
+      # applies it. Two modernizers are off. Backward loops stay as
+      # written: slices.Backward reads the slice once, where many of them
+      # index a field each time round that the callbacks in their bodies
+      # can change. And reflect's NumField/Field loops stay: its Fields and
+      # Methods iterators leave closures in every app that binds services.
+      - name: Modernize
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goos == 'js' && 'wasm' || '' }}
+        run: |
+          fix="go fix -diff -slicesbackward=false -stditerators=false"
+          if [ "$GOOS" = js ]; then
+            $fix $(go list ./... | grep -v /cmd/mygo)
+            exit
+          fi
+          $fix ./...
+          $fix -tags mygo_noinspector ./...
+          if [ "$GOOS" = windows ]; then
+            $fix -tags mygo_nowebview ./...
+          else
+            $fix -tags mygo_nowebview ./internal/$GOOS/... . ./ui/...
+          fi
+          if [ "$GOOS" = linux ]; then
+            ndk=$(ls -d "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/*/bin)
+            GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC=$ndk/aarch64-linux-android26-clang $fix ./...
+          fi
       # Native-UI-only apps on macOS and Linux can leave the web view out.
       - name: Build without a webview
         if: matrix.goos == 'darwin' || matrix.goos == 'linux'

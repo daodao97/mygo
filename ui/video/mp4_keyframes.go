@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"time"
 )
@@ -286,7 +287,7 @@ func mp4ParseSyncTimes(stts, ctts, stss []byte, timescale uint32, elstMediaTime 
 		syncIdx[i] = idx - 1 // 0-based sample index
 	}
 	if !sort.SliceIsSorted(syncIdx, func(i, j int) bool { return syncIdx[i] < syncIdx[j] }) {
-		sort.Slice(syncIdx, func(i, j int) bool { return syncIdx[i] < syncIdx[j] })
+		slices.Sort(syncIdx)
 	}
 
 	type run struct {
@@ -377,10 +378,7 @@ func mp4ParseSyncTimes(stts, ctts, stss []byte, timescale uint32, elstMediaTime 
 		if !ok {
 			break
 		}
-		pts := dts + cttsAt(sIdx) - firstPTS
-		if pts < 0 {
-			pts = 0
-		}
+		pts := max(dts+cttsAt(sIdx)-firstPTS, 0)
 		// Compute (pts * 1e9) / timescale avoiding int64 overflow on long videos.
 		sec := pts / ts
 		rem := pts % ts

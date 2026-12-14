@@ -160,10 +160,8 @@ func (el Element) Lang[V StringValue](v V) Element {
 func (el Element) Controls(target Element) Element {
 	if id := el.node(); id != 0 && target.node() != 0 {
 		x := el.c.e.x(id)
-		for _, t := range x.controls {
-			if t == target {
-				return el
-			}
+		if slices.Contains(x.controls, target) {
+			return el
 		}
 		x.controls = append(x.controls, target)
 		el.c.e.mark(id, dirtyAccess)

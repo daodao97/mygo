@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -494,10 +495,8 @@ var stateUnits = [...]uint{inspHover: sa.UHover, inspPressed: sa.UPressed, inspF
 func setIn(s *cstyle, i int) (string, bool) {
 	v, ok := styleFields[i].get(s)
 	if !ok {
-		for _, u := range fieldUnits(i) {
-			if s.has(u) {
-				return v, true
-			}
+		if slices.ContainsFunc(fieldUnits(i), s.has) {
+			return v, true
 		}
 	}
 	return v, ok

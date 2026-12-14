@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -262,8 +261,7 @@ func TestWatcher(t *testing.T) {
 	put("main.go", "package main")
 	w := &watcher{}
 	w.set(&buildInputs{sourceDirs: []string{dir}})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	changes := w.watch(ctx, 20*time.Millisecond)
 	var reported []string // the paths of the last change
 	expect := func(changed bool, what string) {

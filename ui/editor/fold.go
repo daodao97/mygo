@@ -286,7 +286,7 @@ func (ed *editor) indentEnds() []int {
 	tab := ed.tabSize()
 	var lines, indents []int
 	last := -1
-	for i := 0; i < n; i++ {
+	for i := range n {
 		s := r.Line(i)
 		if strings.TrimSpace(s) == "" {
 			continue

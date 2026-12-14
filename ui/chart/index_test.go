@@ -11,10 +11,10 @@ import (
 
 func TestMinMaxIndexReference(t *testing.T) {
 	rng := rand.New(rand.NewPCG(17, 42))
-	for trial := 0; trial < 100; trial++ {
+	for trial := range 100 {
 		var index MinMaxIndex
 		var xs, ys, dx, dy []float32
-		for frame := 0; frame < 40; frame++ {
+		for frame := range 40 {
 			for range rng.IntN(40) {
 				x := float32(0)
 				if len(xs) > 0 {
@@ -274,7 +274,7 @@ func BenchmarkIndexStreaming(b *testing.B) {
 							index.Update(xs[:now], ys[:now])
 							dx, dy = index.Query(dx, dy, lo, hi, width)
 						} else {
-							for i := 0; i < now; i++ {
+							for i := range now {
 								work[i] = (xs[i] - lo) / (hi - lo)
 							}
 							dx, dy = MinMax(dx, dy, work[:now], ys[:now], width)

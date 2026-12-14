@@ -33,7 +33,7 @@ func rpmQuery(t *testing.T, rpm, file string, args ...string) string {
 func rpmRequirements(t *testing.T, rpm, file string) []string {
 	t.Helper()
 	var depends []string
-	for _, dep := range strings.Split(strings.TrimSpace(rpmQuery(t, rpm, file, "-qp", "--requires")), "\n") {
+	for dep := range strings.SplitSeq(strings.TrimSpace(rpmQuery(t, rpm, file, "-qp", "--requires")), "\n") {
 		if !strings.HasPrefix(dep, "rpmlib(") {
 			depends = append(depends, dep)
 		}
@@ -341,7 +341,7 @@ func TestRPM(t *testing.T) {
 	})
 	files := map[string]string{}
 	entries := rpmQuery(t, rpm, written, "-qp", "--qf", "[%{FILENAMES}\t%{FILEMODES:octal}\t%{FILELINKTOS}\t%{FILEDIGESTS}\t%{FILEUSERNAME}\t%{FILEGROUPNAME}\n]")
-	for _, line := range strings.Split(strings.TrimSuffix(entries, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(entries, "\n"), "\n") {
 		name, attrs, _ := strings.Cut(line, "\t")
 		files[name] = attrs
 	}

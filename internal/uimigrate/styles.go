@@ -705,7 +705,7 @@ func replace(n ast.Node, fn func(ast.Expr) ast.Expr) {
 	replaceValue(reflect.ValueOf(n), fn)
 }
 
-var exprType = reflect.TypeOf((*ast.Expr)(nil)).Elem()
+var exprType = reflect.TypeFor[ast.Expr]()
 
 func replaceValue(v reflect.Value, fn func(ast.Expr) ast.Expr) {
 	switch v.Kind() {

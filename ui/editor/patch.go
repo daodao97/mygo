@@ -154,8 +154,8 @@ func gitNames(s string) (string, string, bool) {
 			return strings.TrimPrefix(a, "a/"), strings.TrimPrefix(b, "b/"), true
 		}
 	}
-	if i := strings.Index(s, " b/"); i >= 0 {
-		return strings.TrimPrefix(s[:i], "a/"), s[i+3:], true
+	if before, after, ok := strings.Cut(s, " b/"); ok {
+		return strings.TrimPrefix(before, "a/"), after, true
 	}
 	return "", "", false
 }
