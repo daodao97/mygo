@@ -268,6 +268,7 @@ func Table[T any, K comparable, V ListValue[T]](items V, key func(T) K, columns 
 			}
 			Element{c: c, id: r.node, gen: e.n(r.node).gen}.Placer(s)
 		}
+		rows.ch.rangeTracked = itemsHaveRevision[T](items)
 		bindItems(rows.Valid, items, rows.setItems)
 	})
 	return tb

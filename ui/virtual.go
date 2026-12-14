@@ -1726,6 +1726,12 @@ type choice[K comparable] struct {
 	pivot, span int
 	pivotKey    K
 	pivoted     bool
+	// rangeSet holds the exact contiguous selection of the last plain extension.
+	rangeSet             *reactive.Set[K]
+	rangeRevision        uint64
+	rangeGen             uint32
+	rangePivot, rangeEnd int
+	rangeTracked         bool
 	// keepOnMenu leaves the items chosen as they are for a right-click
 	// (MenuKeepsSelection).
 	keepOnMenu bool
@@ -1818,6 +1824,7 @@ func (ch *choice[K]) notify() {
 // setPivot makes item i the one Shift chooses from.
 func (ch *choice[K]) setPivot(i int) {
 	ch.pivot, ch.pivotKey, ch.pivoted, ch.span = i, ch.key(i), true, 0
+	ch.rangeSet = nil
 }
 
 // pivotAt returns where the item Shift chooses from is now, looking for
@@ -1882,7 +1889,18 @@ func (ch *choice[K]) extend(i int, keep bool) {
 		return
 	}
 	lo, hi := min(p, i), max(p, i)
+	trackRange := !macKeys && !keep && ch.rangeTracked
 	reactive.Batch(func() {
+		if trackRange {
+			gen := ch.gen()
+			if p == ch.rangePivot && ch.rangeSet == s && ch.rangeGen == gen && ch.rangeRevision == reactive.SetRevision(s) {
+				ch.updateRangeEdges(p, ch.rangeEnd, i)
+				ch.rangeRevision, ch.rangeEnd = reactive.SetRevision(s), i
+				return
+			}
+			ch.rangeGen = gen
+		}
+		ch.rangeSet = nil
 		switch {
 		case macKeys:
 			last := max(0, min(p+ch.span, n-1))
@@ -1908,9 +1926,31 @@ func (ch *choice[K]) extend(i int, keep bool) {
 				ch.dirty = true
 			}
 		}
+		if trackRange && s.PeekLen() == hi-lo+1 {
+			ch.rangeSet, ch.rangeRevision = s, reactive.SetRevision(s)
+			ch.rangePivot, ch.rangeEnd = p, i
+		}
 	})
 	ch.span = i - p
 	ch.lead(i, false)
+}
+
+// updateRangeEdges changes only the rows that crossed the old range's edges.
+// Both ranges contain their common pivot.
+func (ch *choice[K]) updateRangeEdges(pivot, previous, next int) {
+	oldLo, oldHi := min(pivot, previous), max(pivot, previous)
+	lo, hi := min(pivot, next), max(pivot, next)
+	set := func(from, to int, in bool) {
+		for j := from; j < to; j++ {
+			if ch.set.Set(ch.key(j), in) {
+				ch.dirty = true
+			}
+		}
+	}
+	set(oldLo, lo, false)
+	set(hi+1, oldHi+1, false)
+	set(lo, oldLo, true)
+	set(oldHi+1, hi+1, true)
 }
 
 // all chooses every item.

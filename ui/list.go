@@ -250,6 +250,7 @@ func List[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(
 		row(r.item, ListRow{r})
 	}
 	l.Role(RoleList)
+	l.ch.rangeTracked = itemsHaveRevision[T](items)
 	bindItems(l.Valid, items, l.setItems)
 	return l
 }
@@ -483,6 +484,18 @@ func (l *ListElement[T, K]) setItems(list []T) {
 	l.v.setItems(len(list))
 	x := l.c.e.x(l.id)
 	x.setSize = len(list)
+}
+
+// itemsHaveRevision reports whether the collection's items are supplied
+// through a reactive value. A plain slice or an arbitrary callback may
+// expose edits the collection has not observed.
+func itemsHaveRevision[T any, V ListValue[T]](items V) bool {
+	switch any(items).(type) {
+	case *Signal[[]T], *Memo[[]T]:
+		return true
+	default:
+		return false
+	}
 }
 
 // bindItems calls set with items now and as they change: every time
