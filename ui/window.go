@@ -272,7 +272,9 @@ func currentConn() *surface.Conn {
 type windowHost struct {
 	conn *surface.Conn
 	e    *engine
-	gpu  gpuRenderer
+	// clock is a test's time, time.Now when nil.
+	clock func() time.Time
+	gpu   gpuRenderer
 	// gpuTried tells that a frame tried to make the GPU renderer, and
 	// gpuSince when the renderer was made; after a failure, retryAt is when
 	// one tries again, and backoff how long the next failure waits.
@@ -469,7 +471,12 @@ func (h *windowHost) clipboard() clipboard {
 	return h.conn.Clipboard
 }
 
-func (h *windowHost) now() time.Time { return time.Now() }
+func (h *windowHost) now() time.Time {
+	if h.clock != nil {
+		return h.clock()
+	}
+	return time.Now()
+}
 
 // wakeAt runs the engine's timers due at t, on the main thread.
 func (h *windowHost) wakeAt(t time.Time) (stop func()) {

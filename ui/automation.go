@@ -3,8 +3,6 @@
 package ui
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/surface"
 )
@@ -108,6 +106,6 @@ func (a automated) Settle() {
 	if !h.detached && !h.e.inFrame && (h.e.asked || h.e.held) {
 		h.e.held = false
 		h.size()
-		h.e.frame(time.Now())
+		h.e.frame(h.now())
 	}
 }

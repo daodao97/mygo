@@ -181,7 +181,8 @@ func TestAutomationSettlesOutOfSight(t *testing.T) {
 func TestAutomationSettlesAnimationOutOfSight(t *testing.T) {
 	t.Setenv("MYGO_GPU", "0")
 	s := &automatedSurface{}
-	h := &windowHost{conn: &surface.Conn{Surface: s, Post: func(f func()) { f() }}}
+	now := time.Now()
+	h := &windowHost{conn: &surface.Conn{Surface: s, Post: func(f func()) { f() }}, clock: func() time.Time { return now }}
 	h.e = newEngine(h)
 	open := NewSignal(false)
 	var w *Animated
@@ -221,8 +222,13 @@ func TestAutomationSettlesAnimationOutOfSight(t *testing.T) {
 		if !a.FramePending() {
 			t.Fatalf("toggle %d: the animation it started is not pending", i)
 		}
-		// As plugins/automation's idle does, until it has settled.
-		wait.Until(t, "the animation to settle", func() bool { a.Settle(); return !a.FramePending() })
+		// As plugins/automation's idle does, until it has settled, the
+		// clock moving on between frames.
+		wait.Until(t, "the animation to settle", func() bool {
+			now = now.Add(5 * time.Millisecond)
+			a.Settle()
+			return !a.FramePending()
+		})
 		if find(want) == 0 {
 			t.Fatalf("toggle %d: the tree shows width %v, want %q", i, w.Peek(), want)
 		}
