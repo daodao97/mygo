@@ -22,12 +22,20 @@ import (
 // styles of their attributes, as browsers, mail and word processors paste
 // it.
 func (t Text) HTML() string {
-	var b strings.Builder
-	b.WriteString(`<meta charset="utf-8">`)
-	var paras []Paragraph
+	return paragraphsHTML(t.collectParagraphs())
+}
+
+func (t Text) collectParagraphs() []Paragraph {
+	paras := make([]Paragraph, 0, t.ParagraphCount())
 	for _, p := range t.Paragraphs() {
 		paras = append(paras, p)
 	}
+	return paras
+}
+
+func paragraphsHTML(paras []Paragraph) string {
+	var b strings.Builder
+	b.WriteString(`<meta charset="utf-8">`)
 	writeBlocks(&b, paras)
 	return b.String()
 }
@@ -301,11 +309,14 @@ func writeRun(b *strings.Builder, r Run) {
 	for _, t := range tags {
 		b.WriteString("<" + t + ">")
 	}
-	for k, part := range strings.Split(r.Text, string(LineSeparator)) {
-		if k > 0 {
-			b.WriteString("<br>")
-		}
+	for rest := r.Text; ; {
+		part, after, more := strings.Cut(rest, string(LineSeparator))
 		b.WriteString(html.EscapeString(part))
+		if !more {
+			break
+		}
+		b.WriteString("<br>")
+		rest = after
 	}
 	for k := len(tags) - 1; k >= 0; k-- {
 		b.WriteString("</" + tags[k] + ">")

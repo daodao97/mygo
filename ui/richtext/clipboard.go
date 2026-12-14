@@ -3,6 +3,8 @@ package richtext
 import (
 	"crypto/rand"
 	"encoding/json"
+	"iter"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,14 +75,14 @@ var (
 )
 
 // encodeClip returns t in the clipboard's format.
-func encodeClip(t Text) []byte {
+func encodeClip(t Text, paras []Paragraph) []byte {
 	name := process + "-" + strconv.FormatUint(copyName.Add(1), 36)
 	if old, ok := lastCopy.Load().(string); ok {
 		copies.Delete(old)
 	}
 	copies.Store(name, t)
 	lastCopy.Store(name)
-	c := clipOf(t)
+	c := clipOf(slices.All(paras), len(paras))
 	c.Copy = name
 	for i := range c.Paragraphs {
 		// IDs are the app's, of paragraphs where they are: a paste
@@ -95,7 +97,9 @@ func encodeClip(t Text) []byte {
 // save it: paragraphs of a style each, of runs of text and attributes.
 // Attachments keep their names, URLs and sizes; images and drawings are
 // the app's to save.
-func (t Text) MarshalJSON() ([]byte, error) { return json.Marshal(clipOf(t)) }
+func (t Text) MarshalJSON() ([]byte, error) {
+	return json.Marshal(clipOf(t.Paragraphs(), t.ParagraphCount()))
+}
 
 // UnmarshalJSON reads what MarshalJSON wrote.
 func (t *Text) UnmarshalJSON(b []byte) error {
@@ -107,11 +111,11 @@ func (t *Text) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// clipOf returns the JSON form of t.
-func clipOf(t Text) clipText {
-	var c clipText
-	for _, p := range t.Paragraphs() {
-		cp := clipParagraph{Style: p.Style}
+// clipOf returns the JSON form of the paragraphs.
+func clipOf(paras iter.Seq2[int, Paragraph], n int) clipText {
+	c := clipText{Paragraphs: make([]clipParagraph, 0, n)}
+	for _, p := range paras {
+		cp := clipParagraph{Style: p.Style, Runs: make([]clipRun, 0, len(p.Runs))}
 		for _, r := range p.Runs {
 			a := r.Attributes
 			cr := clipRun{Text: newlines(r.Text), Attributes: clipAttributes{
@@ -202,9 +206,12 @@ func lineBreaks(s string) string {
 // clipboardData returns t as the clipboard takes it: in the format of
 // the editor, as HTML and as plain text.
 func clipboardData(t Text) transfer.Data {
+	// Both encoders need the same paragraphs. Walk the rope only once
+	// to split the selection into styled runs.
+	paras := t.collectParagraphs()
 	return transfer.New(transfer.NewItem(
-		transfer.Bytes(Format, encodeClip(t)),
-		transfer.Bytes(transfer.HTML, []byte(t.HTML())),
+		transfer.Bytes(Format, encodeClip(t, paras)),
+		transfer.Bytes(transfer.HTML, []byte(paragraphsHTML(paras))),
 		transfer.Bytes(transfer.Text, []byte(t.PlainText())),
 	))
 }

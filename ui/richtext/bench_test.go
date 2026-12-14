@@ -284,3 +284,17 @@ func benchTester(doc *Document) *ui.Tester {
 	tt.Focus("Rich text")
 	return tt
 }
+
+// BenchmarkCopySelection includes slicing the selection and preparing
+// all three clipboard representations, without system clipboard I/O.
+func BenchmarkCopySelection(b *testing.B) {
+	for _, n := range []int{1, 100, 1000} {
+		doc := longText(n)
+		b.Run(fmt.Sprintf("Styled/%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				clipboardData(doc.Slice(0, doc.Len()))
+			}
+		})
+	}
+}

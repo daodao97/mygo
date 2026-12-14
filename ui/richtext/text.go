@@ -517,6 +517,9 @@ func (t Text) Paragraphs() iter.Seq2[int, Paragraph] {
 			line := tx.Slice(lineAt, lineEnd)
 			lineAt = lineEnd + 1
 			par := Paragraph{Style: p.style}
+			if p.n > 0 {
+				par.Runs = make([]Run, 0, len(p.runs))
+			}
 			off := 0
 			for _, r := range p.runs {
 				if off >= len(line) {
@@ -590,6 +593,9 @@ func (t Text) Slice(start, end int) Text {
 	if start >= end {
 		return Text{}
 	}
+	if start == 0 && end == n {
+		return t
+	}
 	pa, pz := t.paraAt(start), t.paraAt(end)
 	sa, sz := t.paraStart(pa), t.paraStart(pz)
 	paras := make([]richPara, 0, pz-pa+1)
@@ -601,6 +607,12 @@ func (t Text) Slice(start, end int) Text {
 		last := i == pz
 		if last {
 			to = end - sz
+		}
+		// A whole paragraph already has the runs and end attributes
+		// the slice needs. Text versions share these immutable runs.
+		if from == 0 && (!last || to == p.n) {
+			paras = append(paras, *p)
+			return !last
 		}
 		runs := cutRuns(nil, p.runs, from, to)
 		n := to - from - 1
