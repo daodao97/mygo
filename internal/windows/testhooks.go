@@ -1069,6 +1069,11 @@ func TestMaximizedRects(hwnd uintptr) (window, shown, client, monitor, work [4]i
 	return four(r), four(s), [4]int32{origin.X, origin.Y, origin.X + c.Right, origin.Y + c.Bottom}, four(mi.Monitor), four(mi.Work), z != 0
 }
 
+// TestSideEdges reports whether windows without a caption resize from side
+// edges over their content, as on Windows 10 (sideBorders), rather than
+// from borders outside it.
+func TestSideEdges() bool { return !windows11() }
+
 // TestHitTest reports what Windows' hit test answers at a point of a
 // window, in pixels from the top-left of its client area (negative from
 // the right or the bottom): the answer of the topmost visible window

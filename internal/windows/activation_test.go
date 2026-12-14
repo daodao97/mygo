@@ -146,7 +146,7 @@ func TestSyncWebViewEnabled(t *testing.T) {
 	b := &Backend{
 		windows:      map[uintptr]*window{},
 		captions:     map[uintptr]*captionBar{},
-		topEdges:     map[uintptr]*window{},
+		edges:        map[uintptr]*window{},
 		surfaces:     map[uintptr]*surface{},
 		captionFonts: map[int]captionFont{},
 	}

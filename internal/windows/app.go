@@ -104,9 +104,9 @@ type Backend struct {
 	// captions are the windows of the controls of windows with a hidden
 	// title bar (titlebar.go), captionFonts their glyphs by DPI.
 	captions map[uintptr]*captionBar
-	// topEdges are the windows over the top resize borders of windows
-	// without a caption (topedge.go), and their windows.
-	topEdges     map[uintptr]*window
+	// edges are the windows over the resize borders of windows without a
+	// caption (topedge.go), and their windows.
+	edges        map[uintptr]*window
 	captionFonts map[int]captionFont
 	// menuFonts are the fonts of the menu items MyGo draws by DPI,
 	// menuExtra how much Windows widens them by DPI, and menuBrushes the
@@ -153,7 +153,7 @@ func New() *Backend {
 		menus:         newMenuTable(),
 		themeSource:   "system",
 		captions:      map[uintptr]*captionBar{},
-		topEdges:      map[uintptr]*window{},
+		edges:         map[uintptr]*window{},
 		captionFonts:  map[int]captionFont{},
 		surfaces:      map[uintptr]*surface{},
 	}
@@ -352,8 +352,8 @@ func wndProc(hwnd, m, wp, lp uintptr) uintptr {
 			if r, ok := c.message(hwnd, uint32(m), wp, lp); ok {
 				return r
 			}
-		} else if w := b.topEdges[hwnd]; w != nil {
-			if r, ok := w.topEdgeMessage(uint32(m), wp, lp); ok {
+		} else if w := b.edges[hwnd]; w != nil {
+			if r, ok := w.edgeMessage(hwnd, uint32(m), wp, lp); ok {
 				return r
 			}
 		} else if s := b.surfaces[hwnd]; s != nil {
