@@ -149,6 +149,63 @@ func TestRadioGroupEnabledLater(t *testing.T) {
 	}
 }
 
+// Radios a For makes after the group, empty as it is made, are one stop
+// of Tab, which enters at the one chosen, and the arrows choose among
+// all those there, as they come and go (#3750).
+func TestRadioGroupFollowsLateRadios(t *testing.T) {
+	rows, size := NewSignalFunc([]string(nil), slices.Equal[[]string]), NewSignal("")
+	labels := []string{"Before", "Small", "Medium", "Large", "After"}
+	tt := NewTester(func() {
+		Column().Style(style.Padding(10), style.Gap(8)).Children(func() {
+			Button("Before")
+			RadioGroup(func() {
+				For(rows.Get, func(s string) string { return s }, func(s string) {
+					Radio(size, s, s)
+				})
+			}).Label("Size")
+			Button("After")
+		})
+	}, 400, 300)
+	if s := tt.StaticEffects(); len(s) > 0 {
+		t.Errorf("static effects: %v", s)
+	}
+	if got := tabs(tt, 0, 2, labels...); !slices.Equal(got, []string{"Before", "After"}) {
+		t.Fatalf("empty, Tab went %q", got)
+	}
+	rows.Set([]string{"Small", "Medium"})
+	tt.Frame()
+	if got := tabs(tt, Shift, 2, labels...); !slices.Equal(got, []string{"Small", "Before"}) {
+		t.Fatalf("none chosen, Shift+Tab went %q, not into the group at the first and on out of it", got)
+	}
+	if got := tabs(tt, 0, 2, labels...); !slices.Equal(got, []string{"Small", "After"}) {
+		t.Fatalf("none chosen, Tab went %q", got)
+	}
+	// A radio coming later still is one of them.
+	rows.Set([]string{"Small", "Medium", "Large"})
+	size.Set("Medium")
+	tt.Frame()
+	if got := tabs(tt, Shift, 1, labels...); got[0] != "Medium" {
+		t.Fatalf("Shift+Tab went to %q, not to the one chosen", got[0])
+	}
+	tt.Key(0, KeyDown)
+	if size.Peek() != "Large" || !tt.Focused("Large") {
+		t.Fatalf("Down chose %q", size.Peek())
+	}
+	tt.Key(0, KeyDown) // round to the first
+	if size.Peek() != "Small" {
+		t.Fatalf("Down from the last chose %q", size.Peek())
+	}
+	if got := tabs(tt, 0, 1, labels...); got[0] != "After" {
+		t.Fatalf("Tab went to %q", got[0])
+	}
+	// The one chosen gone, Tab enters at the first there.
+	rows.Set([]string{"Medium", "Large"})
+	tt.Frame()
+	if got := tabs(tt, Shift, 2, labels...); !slices.Equal(got, []string{"Medium", "Before"}) {
+		t.Errorf("the one chosen gone, Shift+Tab went %q", got)
+	}
+}
+
 func TestToggle(t *testing.T) {
 	bold := NewSignal(false)
 	tt := NewTester(func() { Toggle(bold, "Bold") }, 300, 200)

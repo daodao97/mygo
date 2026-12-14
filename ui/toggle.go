@@ -106,30 +106,50 @@ func ToggleGroup(fn func()) *ChoiceElement {
 		nd.base = segment
 	})
 	ch := &ChoiceElement{Element: el}
-	for _, m := range e.roveIn(id) {
+	for _, m := range e.roveIn(id, roveStop) {
 		ch.items = append(ch.items, Element{c: c, id: m, gen: e.n(m).gen})
 	}
 	el.OnKey(func(k KeyEvent) bool { return e.groupKey(id, k, false) })
 	return ch
 }
 
+// roveKind says how a group is one stop of Tab (roveIn): not at all, at
+// the member it stops at last, or at its radio button chosen.
+type roveKind uint8
+
+const (
+	roveNone roveKind = iota
+	roveStop
+	roveChosen
+)
+
 // roveIn makes the members of the group id one stop of Tab, the first
 // the one Tab stops at until rove moves it. Its members are the elements
-// inside it that take the focus, with those disabled or hidden as it is
-// made, which may take it later.
-func (e *engine) roveIn(id nodeID) []nodeID {
+// inside it that take the focus, those that come later too, and those
+// disabled or hidden, which may take it later; it returns those there as
+// it is made.
+func (e *engine) roveIn(id nodeID, how roveKind) []nodeID {
 	e.skipTab = e.skipsTab
+	e.x(id).rove = how
 	var members []nodeID
 	e.eachIn(id, func(n nodeID) {
 		if n != id && e.n(n).flags&(flagFocusable|flagTextInput) != 0 {
 			members = append(members, n)
-			e.x(n).rove = id
 		}
 	})
-	if len(members) > 0 {
-		e.x(id).stop = members[0]
-	}
 	return members
+}
+
+// roveOf returns the outermost group inside which id is one stop of Tab
+// with the others (roveIn), 0 for none.
+func (e *engine) roveOf(id nodeID) nodeID {
+	g := nodeID(0)
+	for p := e.n(id).parent; p != 0; p = e.n(p).parent {
+		if x := e.ext[p]; x != nil && x.rove != roveNone {
+			g = p
+		}
+	}
+	return g
 }
 
 // rove makes at the member of the group id that Tab stops at.
@@ -277,25 +297,9 @@ func RadioGroup(fn func()) Element {
 	el := c.add(kindBox).baseStyle(toggleLooksOf().group).Role(RoleRadioGroup).control()
 	id := el.id
 	el.Children(fn)
-	members := e.roveIn(id)
-	var ons []*Memo[bool]
-	for _, m := range members {
-		if r, ok := e.x(m).widget.(radioOn); ok {
-			ons = append(ons, r.on)
-		} else {
-			ons = append(ons, nil)
-		}
-	}
-	// Tab stops at the one chosen.
-	Effect(func() {
-		at := nodeID(0)
-		for i, on := range ons {
-			if on != nil && on.Get() {
-				at = members[i]
-			}
-		}
-		e.rove(id, at)
-	})
+	// Tab stops at the one chosen, among the radio buttons there as Tab
+	// comes, those a For or a Show makes later too.
+	e.roveIn(id, roveChosen)
 	el.OnKey(func(k KeyEvent) bool { return e.groupKey(id, k, true) })
 	return el
 }
