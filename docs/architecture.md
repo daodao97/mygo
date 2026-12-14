@@ -6307,7 +6307,7 @@ make it work, and phones a fourth:
   `linux` key of their `mygo-plugin.json` (`linux_manifest.go`), which
   the CLI reads from the packages of the app (`packageDirs`): the app
   depends on what they depend on and recommends what they recommend,
-  and every app recommends the system keyring and the tray icon. Every
+  and every app recommends the system keyring. Every
   value is quoted for the shell, and `-upload` leaves it out (`uploads`
   takes only known kinds). `linux.formats` chooses which of the three
   packages a build writes (`writeLinuxPackages`), all by default; the

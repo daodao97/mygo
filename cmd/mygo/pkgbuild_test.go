@@ -234,7 +234,7 @@ func TestPKGBUILD(t *testing.T) {
 	if len(fields) != len(want)+1 || !slices.Equal(fields[:len(want)], want) {
 		t.Fatalf("PKGBUILD fields %q, want %q", fields, want)
 	}
-	// The app recommends the system keyring and the tray icon.
+	// The app recommends the system keyring.
 	if out, err := exec.Command(bash, "-c", `set -eu; source "$1"; printf '%s\n' "${optdepends[*]}"`, "-", pkgbuild).Output(); err != nil {
 		t.Fatalf("reading the optdepends of the PKGBUILD: %v", err)
 	} else if got := strings.TrimSpace(string(out)); got != "libsecret: store secrets in the system keyring" {
