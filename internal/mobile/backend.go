@@ -258,7 +258,20 @@ func (b *Backend) Quit() {
 	b.wakeLoop()
 }
 
-func (b *Backend) IsMainThread() bool { return b.mainID == 0 || goroutineID() == b.mainID }
+// mainGoroutine is the goroutine start runs the app's main function on,
+// 0 until then (and in tests of the core, which have no host).
+var mainGoroutine atomic.Uint64
+
+// IsMainThread reports whether the caller runs on the main goroutine. Before
+// Init that is the one start runs main on, so that a goroutine main starts
+// before App.Run is told apart from main.
+func (b *Backend) IsMainThread() bool {
+	id := b.mainID
+	if id == 0 {
+		id = mainGoroutine.Load()
+	}
+	return id == 0 || goroutineID() == id
+}
 
 func (b *Backend) Signal() {
 	b.signaled.Store(true)

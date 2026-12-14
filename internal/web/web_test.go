@@ -465,3 +465,12 @@ func TestToStraightRGBA(t *testing.T) {
 		t.Errorf("opaque: got %v, want %v", dst[:8], want)
 	}
 }
+
+// TestMainBeforeInit checks that before Init only the goroutine main runs
+// on, which initializes packages, passes for the main thread: a test runs
+// on another (#3678).
+func TestMainBeforeInit(t *testing.T) {
+	if New().IsMainThread() {
+		t.Error("a goroutine other than main passes for the main thread before Init")
+	}
+}

@@ -352,3 +352,24 @@ func TestFailedPluginViewNotRetained(t *testing.T) {
 		t.Fatalf("after 3 refused plugin views, parent.children has %d dead entries, want 0", len(parent.children))
 	}
 }
+
+// TestMainBeforeInit checks that before Init only the goroutine main runs on
+// passes for the main thread, so that a goroutine main starts before
+// App.Run waits for the app instead of panicking as main would (#3678).
+func TestMainBeforeInit(t *testing.T) {
+	b := &Backend{}
+	if !b.IsMainThread() {
+		t.Error("with no main started, every goroutine should pass for the main thread")
+	}
+	defer mainGoroutine.Store(0)
+	type result struct{ main, off bool }
+	got := make(chan result)
+	go runMain(func() {
+		off := make(chan bool)
+		go func() { off <- b.IsMainThread() }()
+		got <- result{b.IsMainThread(), <-off}
+	})
+	if r := <-got; !r.main || r.off {
+		t.Errorf("main passes for the main thread: %v, a goroutine it starts: %v; want true, false", r.main, r.off)
+	}
+}
