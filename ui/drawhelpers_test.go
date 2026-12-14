@@ -41,8 +41,8 @@ func TestParsePath(t *testing.T) {
 			}
 		}
 	}
-	if p, err := ParsePath(""); err != nil || len(p.cmds) != 0 {
-		t.Errorf("empty data: %d commands, %v", len(p.cmds), err)
+	if p, err := ParsePath(""); err != nil || len(p.ops) != 0 {
+		t.Errorf("empty data: %d commands, %v", len(p.ops), err)
 	}
 	// In error, the path up to the error, as SVG draws it.
 	for _, d := range []string{"M0 0 L10 10 L20", "M0 0 L10 10 x", "L10 10", "M0 0 L10 10 Z 5"} {
@@ -51,8 +51,8 @@ func TestParsePath(t *testing.T) {
 			t.Errorf("%q: error %v", d, err)
 			continue
 		}
-		if want := map[bool]int{true: 0, false: 2}[d[0] == 'L']; len(p.cmds) < want {
-			t.Errorf("%q: %d commands before the error", d, len(p.cmds))
+		if want := map[bool]int{true: 0, false: 2}[d[0] == 'L']; len(p.ops) < want {
+			t.Errorf("%q: %d commands before the error", d, len(p.ops))
 		}
 	}
 	defer func() {
