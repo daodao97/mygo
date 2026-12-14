@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"runtime"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -35,6 +36,12 @@ func framedActive(t *testing.T, hwnd uintptr) bool {
 // material is set, focusable or not, so that DWM draws its backdrop rather
 // than the solid fallback (#3555); and that one without stays as told.
 func TestFlyoutMaterialFramedActive(t *testing.T) {
+	// Windows handles a message sent to a window on the thread that made
+	// it: sent from another thread, which a goroutine moves to, it waits
+	// for that thread to pump messages, and an idle thread of Go's never
+	// does.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	class, _ := syscall.UTF16PtrFromString("STATIC")
 	for _, test := range []struct {
 		name      string
@@ -49,6 +56,8 @@ func TestFlyoutMaterialFramedActive(t *testing.T) {
 		{"no material", "", true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
 			h, _, err := procCreateWindowExW.Call(wsExNoActivate|wsExToolWindow, uintptr(unsafe.Pointer(class)), 0, wsPopup, 0, 0, 100, 100, 0, 0, 0, 0)
 			if h == 0 {
 				t.Fatalf("CreateWindowEx: %v", err)
