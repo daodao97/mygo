@@ -4159,8 +4159,10 @@ closed window is retained.
   in its bitmap as a `scene.Surface` (`Bitmap.showPicture`), which
   renderers sample where the decoder left it: Metal wraps a
   `CVPixelBuffer`'s IOSurface planes with a `CVMetalTextureCache` and
-  keeps the `CVMetalTexture`s until the frames in flight that read them
-  completed; Direct3D opens the engine's shared texture (an NT handle,
+  retires unused native video textures after each frame. It keeps the
+  `CVMetalTexture`s until the frames in flight that read them complete.
+  Idle trimming drains the remaining references and the texture cache
+  once the GPU finishes. Direct3D opens the engine's shared texture (an NT handle,
   BGRA, which the engine converts into on its own device) once by its
   `NativeID` and reads it under its keyed mutex (key 0) within the frame;
   GL uploads NV12 planes, 1.5 bytes a pixel, or in browsers the element,

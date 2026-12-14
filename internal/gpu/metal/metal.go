@@ -1203,7 +1203,7 @@ func (r *Renderer) gpuTexture(img *scene.Image) uintptr {
 		r.images[img.ID()] = t
 	} else {
 		// The previous frame's, or a texture of its pixels.
-		release(&t.tex)
+		r.dropTexture(t)
 	}
 	t.tex, t.w, t.h, t.ver, t.lastFrame, t.gpu = tex, img.W, img.H, img.Version(), r.frame, true
 	return t.tex
@@ -2202,6 +2202,9 @@ func (r *Renderer) releaseTextures() {
 		r.dropTexture(t)
 		delete(r.images, key)
 	}
+	// waitLast already drained all submissions. dropTexture just queued
+	// the remaining video textures, and an idle window may never draw again.
+	r.releaseVideo()
 	for key, t := range r.canvases {
 		release(&t.tex)
 		t.drawState.release()
@@ -2397,6 +2400,7 @@ func (r *Renderer) renderOffscreen(s *scene.Scene) (pix []byte, err error) {
 		}
 		send(cb, "commit")
 		send(cb, "waitUntilCompleted")
+		r.finishOffscreenVideo()
 		if int(send(cb, "status")) == statusError {
 			err = fmt.Errorf("metal: the frame failed: %s", describe(send(cb, "error")))
 			return
@@ -2432,7 +2436,6 @@ func (r *Renderer) Release() {
 			release(&r.layer)
 		}
 		r.releaseTextures()
-		r.releaseVideo()
 		r.ages.Reset()
 		release(&r.empty)
 		release(&r.sampler)
@@ -2478,6 +2481,9 @@ const sweepEvery = 120
 // take the second way, and counting only the first, they swept seldom if
 // ever, while each frame's transient canvases piled up on the GPU.
 func (r *Renderer) sweepIfDue() {
+	if len(r.video.images) != 0 {
+		r.sweepVideo()
+	}
 	if r.frame-r.swept >= sweepEvery {
 		r.swept = r.frame
 		r.sweep()
