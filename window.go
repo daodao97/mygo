@@ -2663,7 +2663,9 @@ func (h *windowHandler) NewWindow(req platform.NewWindowRequest) platform.Window
 			return nil
 		}
 		if u, err := url.Parse(req.URL); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-			go Shell.OpenExternal(req.URL)
+			// Pass only the URL to the goroutine. Capturing Shell here
+			// keeps its entire method table in every app.
+			go func(url string) { Shell.OpenExternal(url) }(req.URL)
 		}
 		return nil
 	}

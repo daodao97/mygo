@@ -223,6 +223,29 @@ go func() {
 
 从其他 goroutine 调用 `InstalledApps` 不会阻塞主线程，通常几十毫秒即可返回。每个图标的绘制需要占用主线程几毫秒，因此只应绘制可见项的图标，并缓存结果。
 
+### 启动新进程
+
+当 `Args` 和 `Dir` 为空且 `Env` 为 nil 时，`Shell.LaunchAppWithOptions(app, opts)` 的行为与 `LaunchApp` 相同。指定其中任一选项，即使只设置 `Env: []string{}`，也会请求启动新进程。要直接按路径启动，无需列出已安装的应用，可以使用 `LaunchExecutable`。即使所有选项都为零值，它也会启动新进程。
+
+```go
+opts := mygo.LaunchOptions{
+	Args: []string{"--open", "meeting notes.txt"},
+	Env:  append(os.Environ(), "EDITOR_MODE=review"),
+	Dir:  projectDir,
+}
+err := mygo.Shell.LaunchExecutable(editorPath, opts)
+```
+
+可执行文件的相对路径以调用方的工作目录为基准。MyGo 不搜索 `PATH`。每个参数都作为单独的值传给程序，不经过 shell 展开。省略程序名，也无需像在终端中那样给参数加引号。
+
+`Env` 遵循 Go 的 `os/exec` 规则。nil 切片继承当前环境，此时设置 `Dir` 还会在 macOS 和 Linux 上更新 `PWD`。非 nil 切片用给定的 `KEY=value` 列表替换环境，每个键以最后一个值为准。空切片不继承任何变量。Windows 会补上缺失的 `SYSTEMROOT`。请在可信的 Go 代码中选择可执行文件和传给它的变量。
+
+- **macOS** 支持可执行文件和 `.app` 包。MyGo 直接运行包内的可执行文件。激活正在运行的应用无法更改其参数、环境或工作目录。直接启动时不会请求焦点。
+- **Windows** 需要 `.exe` 文件的路径。Go 按常见的 `CommandLineToArgvW` 规则为参数加引号。开始菜单项、快捷方式和批处理文件无法使用这些选项。
+- **Linux** 需要可执行文件本身。对于 `.desktop` 条目，请使用 `LaunchApp`。MyGo 将其 `Exec` 行和 D-Bus 激活交给 GIO 处理。
+
+不支持的目标会返回匹配 `errors.ErrUnsupported` 的错误。调用会报告启动错误，返回时无需等待进程退出。程序自身可能将请求转发给已运行的实例后退出。
+
 ## 显示器
 
 `mygo.Screen` 描述已连接的显示器，以设备无关像素为单位，原点在主显示器的左上角：
@@ -562,6 +585,7 @@ func TestArchive(t *testing.T) {
 
 - **对话框。** `AnswerOpen`、`AnswerSave` 和 `AnswerMessage` 回答下一个同类对话框，每个对话框调用一次，按顺序使用；没有回答的对话框会被取消，消息对话框则如同按下 Escape，选择它的 `CancelButton`。`Dialogs` 返回显示过的对话框，每个都带有它显示时的选项（`Open`、`Save` 或 `Message`，包括其 `Parent`），以及是否得到了回答。
 - **通知。** `Notifications` 按顺序返回已显示且未关闭的通知及其 ID；`ClickNotification(id)` 像用户一样单击其中一个，并在应用的 `OnClick` 和 `App.OnNotificationClick` 监听器运行后返回；应用没有显示过的 ID 视为之前某次运行留下的通知。`FailNotifications(mygo.ErrNotificationsDenied)` 让通知被拒绝。
+- **应用启动。** `Launches` 记录路径和选项，不会真的启动应用。`NewProcess` 表示是否请求了新进程。
 - **其余部分。** `Badge` 是 `App.SetBadgeCount` 和 `App.Dock.SetBadge` 显示在图标上的文本，`OpenedURLs` 是 `Shell.OpenExternal` 打开的 URL，`Trashed` 是 `Shell.TrashItem` 的路径（文件留在原处），`Windows` 是应用创建过的窗口，包括已关闭的。
 
-测试共用同一个应用，就像它们共用同一个进程：`Reset` 会忘掉对话框、剩下的回答、URL、移到废纸篓的路径和窗口，让每个测试只读到自己的部分。应用的状态保持不变：它的窗口、通知和角标。最后一个窗口关闭时应用会继续运行，如同注册了 `App.OnWindowAllClosed` 监听器的应用；退出应用的测试会让之后的测试无应用可用。原生 UI 的视图用 [`Tester`](ui/testing.md) 测试。
+测试共用同一个应用，就像它们共用同一个进程：`Reset` 会忘掉对话框、剩下的回答、URL、启动请求、移到废纸篓的路径和窗口，让每个测试只读到自己的部分。应用的状态保持不变：它的窗口、通知和角标。最后一个窗口关闭时应用会继续运行，如同注册了 `App.OnWindowAllClosed` 监听器的应用；退出应用的测试会让之后的测试无应用可用。原生 UI 的视图用 [`Tester`](ui/testing.md) 测试。

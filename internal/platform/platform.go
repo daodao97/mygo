@@ -1468,6 +1468,21 @@ type Shell interface {
 	DefaultApp(url string) (Application, error)
 }
 
+// ProcessLauncher lets a Shell handle process launches itself (the fake
+// records them). Native launchers are functions so an app that never
+// launches a process doesn't link them through its Shell's method set.
+type ProcessLauncher interface {
+	LaunchExecutable(path string, options LaunchOptions) error
+}
+
+// LaunchOptions describes the arguments, environment and working directory
+// of a new process. A nil Env inherits, an empty one starts clean.
+type LaunchOptions struct {
+	Args []string
+	Env  []string
+	Dir  string
+}
+
 // Application is an installed application (Backend.Applications): Path is
 // where FileIcon finds its icon and OpenApplication starts it.
 type Application struct {

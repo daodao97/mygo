@@ -340,6 +340,48 @@ goroutine, and returns in tens of milliseconds. Drawing icons takes a few
 milliseconds each, on the main thread: draw those that show, and keep
 them.
 
+### Starting a new process
+
+`Shell.LaunchAppWithOptions(app, opts)` behaves like `LaunchApp` when
+`Args` and `Dir` are empty and `Env` is nil. Setting any of them, even
+`Env: []string{}`, requests a new process. To start one by path without
+listing installed apps, use `LaunchExecutable`. It starts a new process
+even with zero options.
+
+```go
+opts := mygo.LaunchOptions{
+	Args: []string{"--open", "meeting notes.txt"},
+	Env:  append(os.Environ(), "EDITOR_MODE=review"),
+	Dir:  projectDir,
+}
+err := mygo.Shell.LaunchExecutable(editorPath, opts)
+```
+
+The executable path is relative to the caller's working directory if
+it isn't absolute. MyGo never searches `PATH`. Each argument goes to the
+program as one value, without shell expansion. Leave off the program
+name and any quoting you would use in a terminal.
+
+`Env` follows Go's `os/exec` rules. A nil slice inherits the environment
+and setting `Dir` then updates `PWD` on macOS and Linux. A non-nil slice
+replaces the environment with the given `KEY=value` pairs, last value
+per key winning. An empty slice inherits nothing. Windows adds
+`SYSTEMROOT` if missing. Choose the executable and the variables you
+pass to it in trusted Go code.
+
+- **macOS** accepts executables and `.app` bundles. MyGo runs the bundle's
+  executable directly. Activating a running app can't change its arguments,
+  environment or working directory. Direct launch doesn't request focus.
+- **Windows** needs a path to an `.exe`. Go quotes arguments for programs
+  using the usual `CommandLineToArgvW` rules. Start menu items, shortcuts
+  and batch files cannot take these options.
+- **Linux** needs the executable itself. Use `LaunchApp` for a `.desktop`
+  entry. MyGo leaves its `Exec` line and D-Bus activation to GIO.
+
+Unsupported targets return an error matching `errors.ErrUnsupported`.
+The call reports startup errors and returns without waiting for exit.
+The program may itself forward the request to a running instance and quit.
+
 ## Displays
 
 `mygo.Screen` describes the connected displays, in device-independent
@@ -923,16 +965,18 @@ func TestArchive(t *testing.T) {
   does and returns once the app's `OnClick` and `App.OnNotificationClick`
   listeners ran, and an ID the app did not show is one of an earlier run.
   `FailNotifications(mygo.ErrNotificationsDenied)` has them refused.
+- **App launches.** `Launches` records the path and options without
+  starting anything. `NewProcess` tells whether a new process was requested.
 - **The rest.** `Badge` is the text `App.SetBadgeCount` and
   `App.Dock.SetBadge` put on the icon, `OpenedURLs` the URLs of
   `Shell.OpenExternal`, `Trashed` the paths of `Shell.TrashItem`, which
   stay where they are, and `Windows` the windows the app created, closed
   ones too.
 
-The tests share the app, as they share a process: `Reset` forgets the
-dialogs, the answers left, the URLs, the trashed paths and the windows,
-so that a test reads only its own. The app's state stays: its windows, its
-notifications and its badge. The app keeps running when its last window
+The tests share the app and its process. `Reset` forgets the dialogs, the
+answers left, the URLs, the launches, the trashed paths and the windows,
+so that a test reads only its own. The app keeps its windows,
+notifications and badge. It keeps running when its last window
 closes, as one with an `App.OnWindowAllClosed` listener does; a test that
 quits it ends it for the tests after it. Views of native UI are tested
 with a [`Tester`](ui/testing.md).

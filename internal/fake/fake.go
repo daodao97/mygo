@@ -1469,11 +1469,25 @@ func (shell) PreviewItem(path string) error {
 	return nil
 }
 
-// Opened are the paths OpenApplication was given.
-var Opened []string
+// Launches records both desktop activation and requests for a new process.
+// Main thread only.
+var Launches []Launch
+
+type Launch struct {
+	Path       string
+	Options    platform.LaunchOptions
+	NewProcess bool
+}
 
 func (shell) OpenApplication(path string) error {
-	Opened = append(Opened, path)
+	Launches = append(Launches, Launch{Path: path})
+	return nil
+}
+
+func (shell) LaunchExecutable(path string, options platform.LaunchOptions) error {
+	options.Args = slices.Clone(options.Args)
+	options.Env = slices.Clone(options.Env)
+	Launches = append(Launches, Launch{Path: path, Options: options, NewProcess: true})
 	return nil
 }
 

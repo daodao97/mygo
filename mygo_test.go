@@ -39,6 +39,11 @@ import (
 var fb *fake.Backend
 
 func TestMain(m *testing.M) {
+	if len(os.Args) >= 3 && os.Args[1] == "--mygo-launch-helper" {
+		// Report the child's environment before the tests change it.
+		launchHelper(os.Args[2])
+		return
+	}
 	// The single instance tests keep their sockets and locks out of the
 	// user's runtime folder, in one that helper processes inherit.
 	var runtimeDir string
@@ -2490,6 +2495,8 @@ var needsAppCalls = []struct {
 	{"Shell.TypeIcon", func() { Shell.TypeIcon("pdf", 16) }},
 	{"Shell.InstalledApps", func() { Shell.InstalledApps() }},
 	{"Shell.LaunchApp", func() { Shell.LaunchApp(InstalledApp{Path: "/"}) }},
+	{"Shell.LaunchAppWithOptions", func() { Shell.LaunchAppWithOptions(InstalledApp{Path: "/"}, LaunchOptions{}) }},
+	{"Shell.LaunchExecutable", func() { Shell.LaunchExecutable("/", LaunchOptions{}) }},
 	{"Clipboard.ReadText", func() { Clipboard.ReadText() }},
 	{"Clipboard.WriteText", func() { Clipboard.WriteText("x") }},
 	{"Clipboard.ReadHTML", func() { Clipboard.ReadHTML() }},

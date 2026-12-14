@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/accelerator"
 	"github.com/egoist/mygo/internal/platform"
@@ -191,13 +192,89 @@ func (ShellModule) InstalledApps() ([]InstalledApp, error) {
 }
 
 // LaunchApp starts an application of InstalledApps, or brings it to the
-// front if it runs.
+// front if it runs. See LaunchAppWithOptions to pass arguments.
 func (ShellModule) LaunchApp(app InstalledApp) error {
 	needsApp("Shell.LaunchApp")
 	if app.Path == "" {
 		return errors.New("mygo: Shell.LaunchApp: the app has no path")
 	}
 	return onMainValue(func() error { return backend().Shell().OpenApplication(app.Path) })
+}
+
+// LaunchOptions configures a new process started by Shell.
+type LaunchOptions struct {
+	// Args are the arguments after the executable name, passed without
+	// shell expansion. Each entry is one argument, even an empty string.
+	Args []string
+	// Env is the environment as KEY=value pairs. The last value of a key
+	// wins. A nil slice inherits the current environment. An empty slice
+	// inherits nothing. As in os/exec, Windows adds SYSTEMROOT if missing.
+	Env []string
+	// Dir is the working directory. The default is the current directory.
+	// With a nil Env, setting Dir also updates PWD on macOS and Linux.
+	Dir string
+}
+
+// LaunchAppWithOptions calls [ShellModule.LaunchApp] when Args and Dir
+// are empty and Env is nil. Otherwise it starts a new process with
+// [ShellModule.LaunchExecutable] so the options take effect.
+// For a Linux desktop entry or a Windows Start menu item or shortcut,
+// passing options returns an error matching [errors.ErrUnsupported].
+// Use the executable's path instead.
+func (s ShellModule) LaunchAppWithOptions(app InstalledApp, options LaunchOptions) error {
+	needsApp("Shell.LaunchAppWithOptions")
+	if len(options.Args) == 0 && options.Env == nil && options.Dir == "" {
+		if !validLaunchString(app.Path) {
+			return errors.New("mygo: Shell.LaunchAppWithOptions: invalid application path")
+		}
+		return s.LaunchApp(app)
+	}
+	return s.LaunchExecutable(app.Path, options)
+}
+
+// LaunchExecutable starts a new process even with zero options. It returns
+// as soon as the process starts, without waiting for it to exit. The app
+// may itself hand off to another instance and quit.
+//
+// The path names an executable (.exe on Windows) or a .app bundle on
+// macOS, whose executable runs directly. Relative paths are resolved
+// from the caller's working directory, without searching PATH.
+// Browsers and phones return an error matching [errors.ErrUnsupported].
+func (ShellModule) LaunchExecutable(path string, options LaunchOptions) error {
+	needsApp("Shell.LaunchExecutable")
+	if path == "" || !validLaunchString(path) || !validLaunchString(options.Dir) {
+		return errors.New("mygo: Shell.LaunchExecutable: invalid path or working directory")
+	}
+	for i, arg := range options.Args {
+		if !validLaunchString(arg) {
+			return fmt.Errorf("mygo: Shell.LaunchExecutable: invalid Args[%d]", i)
+		}
+	}
+	for i, entry := range options.Env {
+		key := entry
+		if runtime.GOOS == "windows" {
+			// os.Environ can include drive directories such as =C:=C:\work.
+			key = strings.TrimPrefix(key, "=")
+		}
+		if strings.IndexByte(key, '=') <= 0 || !validLaunchString(entry) {
+			return fmt.Errorf("mygo: Shell.LaunchExecutable: invalid Env[%d], want KEY=value", i)
+		}
+	}
+	err := errLoopStopped
+	onMain(func() {
+		launch := launchExecutable
+		if launcher, ok := backend().Shell().(platform.ProcessLauncher); ok {
+			launch = launcher.LaunchExecutable
+		}
+		err = launch(path, platform.LaunchOptions(options))
+	})
+	return err
+}
+
+// Windows converts the command line and environment to UTF-16. Refuse
+// strings it would change in the conversion.
+func validLaunchString(s string) bool {
+	return strings.IndexByte(s, 0) < 0 && (runtime.GOOS != "windows" || utf8.ValidString(s))
 }
 
 // DefaultApp returns the application the system would use to open url, the

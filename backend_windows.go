@@ -29,4 +29,6 @@ func linkBadges() { win.LinkBadges() }
 
 var openProxyStore = win.NewProxyDataStore
 
+var launchExecutable = win.LaunchExecutable
+
 func supportsSessionProxy() bool { return win.SessionProxySupported() }
