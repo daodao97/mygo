@@ -1039,6 +1039,7 @@ if err := mygo.Theme.SetGTKCSS(flatFrame); err != nil {
 ```
 
 - GTK 以用户的优先级（`GTK_STYLE_PROVIDER_PRIORITY_USER`）采用该样式表：其规则胜过主题的、MyGo 自己的以及用户的 `~/.config/gtk-4.0/gtk.css` 的规则。
+- 应用设定浅色或深色（`Theme.SetSource`），而用户的 `gtk.css` 的颜色属于另一种外观时（KDE 的 `colors.css` 就按桌面的配色为 Breeze 重新定义颜色），主题为应用的外观定义的颜色排在其上。外观一致时，桌面的颜色不变。用户的其他规则也不变，应用的样式表仍然优先。
 - 另一次调用会替换该样式表，如同切换应用主题，`""` 会移除它。无法解析的样式表会返回 GTK 的错误，并指出位置，先前设置的样式表会保留。
 - 可以从任何 goroutine 调用，也可以在 `App.Run` 之前调用：其他 goroutine 会等待 Run 加载样式表后再返回；主 goroutine 中设置的样式表则留待 Run 加载，由 Run 记录错误，因为届时原调用已经返回，无法再返回错误。
 - 页面和原生 UI 从不会看到它：MyGo 绘制它们，而页面有自己的 CSS。在 macOS、Windows 和浏览器中，它什么也不做并返回 nil。

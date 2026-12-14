@@ -27,7 +27,12 @@ var (
 )
 
 func initSystemCallbacks() {
-	cbThemeChanged = purego.NewCallback(func(a, b, data ptr) { theBackend.h.ThemeChanged() })
+	cbThemeChanged = purego.NewCallback(func(a, b, data ptr) {
+		if data == themeNameChanged {
+			keepThemeColors()
+		}
+		theBackend.h.ThemeChanged()
+	})
 	// items-changed of the display's list of monitors.
 	cbMonitorsChanged = purego.NewCallback(func(list ptr, position, removed, added uint32, data ptr) {
 		theBackend.h.DisplaysChanged()
@@ -52,7 +57,9 @@ func initSystemCallbacks() {
 	})
 
 	settings := gtkSettingsGetDefault()
-	connect(settings, "notify::gtk-theme-name", cbThemeChanged, 0)
+	// Another theme, or the desktop's colors in it, may want the theme's
+	// colors of the app's appearance back, or no longer (themecolors.go).
+	connect(settings, "notify::gtk-theme-name", cbThemeChanged, themeNameChanged)
 	connect(settings, "notify::gtk-font-name", cbThemeChanged, 0) // Theme.UIFont
 	// The button layout GTK 3 had where GTK 4 has close alone, before
 	// any window or listener of the layout.
@@ -541,6 +548,11 @@ var (
 func (t theme) SetSource(source string) {
 	themeSource = source
 	settings := gtkSettingsGetDefault()
+	settingSource = true
+	defer func() {
+		settingSource = false
+		keepThemeColors()
+	}()
 	// A theme named for its dark variant, as Ubuntu's Yaru-dark in dark
 	// mode, keeps GTK and WebKitGTK's prefers-color-scheme dark whatever
 	// gtk-application-prefer-dark-theme says: the light appearance takes

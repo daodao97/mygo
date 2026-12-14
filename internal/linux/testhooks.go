@@ -1554,3 +1554,25 @@ func TestHoldClipboardRead() (stop func()) {
 		testReadHeld, testSurfaceEvent = nil, nil
 	}
 }
+
+// TestAddUserCSS loads css at the user's priority, as GTK does the user's
+// gtk.css, and returns a function that removes it.
+func TestAddUserCSS(css string) (remove func()) {
+	display := gdkDisplayGetDefault()
+	provider := gtkCSSProviderNew()
+	gtkCSSProviderLoadFromString(provider, cs(css))
+	gtkStyleContextAddProviderForDisplay(display, provider, priorityUser)
+	return func() {
+		gtkStyleContextRemoveProviderForDisplay(display, provider)
+		gObjectUnref(provider)
+	}
+}
+
+// TestResolvedDark reports whether the window background GTK resolves is
+// dark, and whether it resolves one.
+func TestResolvedDark() (dark, ok bool) {
+	if !bindThemeColors() {
+		return false, false
+	}
+	return resolvedDark()
+}
