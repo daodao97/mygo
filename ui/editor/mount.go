@@ -108,7 +108,7 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 		ed.mountParts(c)
 	})
 	root.Placer(ed)
-	ed.unwatch = buf.watch(ed.watchBuffer)
+	ed.unwatch = buf.watch(ed.watchBuffer(c))
 	ui.OnCleanup(func() {
 		if ed.mounts == mount {
 			ed.detach()
@@ -133,7 +133,7 @@ func (ed *editor) setBuffer(buf *Buffer) {
 	ed.view.setBuffer(buf)
 	ed.sync()
 	if ed.c != nil && buf != nil {
-		ed.unwatch = buf.watch(ed.watchBuffer)
+		ed.unwatch = buf.watch(ed.watchBuffer(ed.c))
 	}
 }
 
@@ -149,15 +149,26 @@ func (ed *editor) detach() {
 	ed.rows = nil
 }
 
-// watchBuffer hears of the buffer's edits, from any goroutine, and of
-// what its highlighter found: the editor follows them in the next frame.
-func (ed *editor) watchBuffer(edit bool) {
-	c := ed.c
+// watchBuffer returns what hears of the buffer's edits, from any
+// goroutine, and of what its highlighter found: the editor follows them
+// in the next frame. It posts to c, the editor's as it starts watching,
+// as ed.c changes on the main thread only.
+func (ed *editor) watchBuffer(c *ui.Context) func(edit bool) {
+	return func(edit bool) {
+		ed.followBuffer(c, edit)
+	}
+}
+
+// followBuffer has the editor follow an edit of its buffer, or what its
+// highlighter found, in the next frame of c. A post that comes as the
+// editor detaches, or once it is mounted elsewhere, finds ed.c no longer
+// c and leaves it.
+func (ed *editor) followBuffer(c *ui.Context, edit bool) {
 	if c == nil {
 		return
 	}
 	c.Post(func() {
-		if ed.c == nil {
+		if ed.c != c {
 			return
 		}
 		if edit && ed.view.buf != nil && ed.view.version == ed.view.buf.Version() {

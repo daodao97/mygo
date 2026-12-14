@@ -922,7 +922,7 @@ func (st *State) ensure() {
 		if ed.unwatch != nil && ed.view.buf != st.Buffer {
 			// Another buffer: the editor follows its edits now.
 			ed.unwatch()
-			ed.unwatch = st.Buffer.watch(ed.watchBuffer)
+			ed.unwatch = st.Buffer.watch(ed.watchBuffer(ed.c))
 		}
 		ed.init(st.Buffer, st.options(), t)
 	} else if ed.opts != nil {
