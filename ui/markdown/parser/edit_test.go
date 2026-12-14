@@ -125,3 +125,48 @@ func dumpEditedDocument(d *Document) string {
 	}
 	return out.String()
 }
+
+// A table reparses as a whole. Looking up cells in reverse order must
+// still reuse unchanged cells and reparse the edited one.
+func TestEditTableInlineReuse(t *testing.T) {
+	const header = "| Label | Value |\n| --- | --- |\n"
+	const row = "| **键** | [item](url) |\n"
+	src := header + strings.Repeat(row, 60)
+	d := Parse(src)
+	inlinesAll(d)
+	revs := make([]uint32, d.Len())
+	for i := range revs {
+		revs[i] = d.Block(i).Revision()
+	}
+	at := len(header) + 30*len(row) + strings.Index(row, "item")
+	d.Edit(at, at+4, "next")
+	for k := 1; k < len(d.oldInl); k++ {
+		if d.oldInl[k-1].at > d.oldInl[k].at {
+			t.Fatal("saved inlines are not in source order")
+		}
+	}
+	if d.Len() != len(revs) {
+		t.Fatal("cell edit changed block count")
+	}
+	reused := 0
+	for i := d.Len() - 1; i > 0; i-- {
+		b := d.Block(i)
+		if b.Kind != TableCell {
+			continue
+		}
+		d.Inlines(i)
+		if b.Start <= at && at < b.End {
+			if b.Revision() == revs[i] {
+				t.Fatal("reused edited cell")
+			}
+		} else if b.Revision() == revs[i] {
+			reused++
+		}
+	}
+	if reused < 119 {
+		t.Errorf("reused only %d cells", reused)
+	}
+	if dumpEditedDocument(d) != dumpEditedDocument(Parse(src[:at]+"next"+src[at+4:])) {
+		t.Fatal("cell edit differs from full parse")
+	}
+}

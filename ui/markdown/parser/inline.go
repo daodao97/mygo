@@ -2,6 +2,7 @@ package parser
 
 import (
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -87,10 +88,21 @@ func (d *Document) Inlines(i int) []Inline {
 		return nil
 	}
 	b.inlOK = true
-	text, _ := d.contentOf(i)
-	if b.segB > b.segA && i != d.tail {
+	if len(d.oldInl) != 0 && b.segB > b.segA && i != d.tail {
+		text, _ := d.contentOf(i)
 		at := int(d.segs[b.segA].start)
-		for _, o := range d.oldInl {
+		// A table edit can leave thousands of cells in source order.
+		// Keep the simple scan for paragraphs and headings.
+		old := d.oldInl
+		if b.Kind == TableCell && len(old) > 1 {
+			k := sort.Search(len(old), func(k int) bool { return old[k].at >= at })
+			old = old[k:]
+		}
+		for k := range old {
+			o := &old[k]
+			if o.at > at {
+				break
+			}
 			if o.at == at && o.text == text && !o.healed && slices.Equal(o.segs, d.segsOf(b)) {
 				b.inl, b.labels, b.rev = o.inl, o.labels, o.rev
 				return b.inl
