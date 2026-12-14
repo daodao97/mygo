@@ -8,7 +8,7 @@ import (
 
 func TestBuildChunkBoundary(t *testing.T) {
 	for _, tail := range []string{"é", "中", "🌍", "\x80\x80\x80\x80", "\xf0\x9f\x80!", "\xff中", "🌍🌍", "\xe0\x80\x80"} {
-		for before := 0; before < utf8.UTFMax; before++ {
+		for before := range utf8.UTFMax {
 			s := strings.Repeat("a", ChunkBytes-before) + tail + "\r\nmore"
 			cut := 0
 			for cut < ChunkBytes {
