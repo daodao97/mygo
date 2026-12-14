@@ -220,6 +220,13 @@ func (f *finder) search(ed *editor) {
 		}
 		return
 	}
+	if ed.o.decor == nil && opts == [4]bool{} && f.options == opts &&
+		f.version == ed.view.version && f.lowerVer == ed.view.version && f.lower != "" &&
+		len(f.dirty) == 0 && f.narrowASCIIQuery() {
+		f.searched, f.stale = f.query, false
+		f.current = min(f.current, max(0, len(f.matches)-1))
+		return
+	}
 	if opts[3] != f.options[3] {
 		// Finding in the selection takes the selections there are now.
 		f.scope = nil
@@ -238,9 +245,15 @@ func (f *finder) search(ed *editor) {
 			}
 		}
 	}
-	text := ed.view.text.String()
-	if !f.regex && !f.caseSens && isASCII(f.query) {
-		if f.lowerVer != ed.view.version || f.lower == "" && text != "" {
+	foldASCII := !f.regex && !f.caseSens && isASCII(f.query)
+	hasLower := f.lowerVer == ed.view.version && f.lower != ""
+	var text string
+	if foldASCII && hasLower && !f.wholeWord {
+		// Plain ASCII matching only needs the folded bytes and their offsets.
+		text = f.lower
+	} else {
+		text = ed.view.text.String()
+		if foldASCII && !hasLower {
 			f.lower, f.lowerVer = asciiLower(text), ed.view.version
 		}
 	}
@@ -256,6 +269,42 @@ func (f *finder) search(ed *editor) {
 	} else {
 		f.current = min(f.current, max(0, len(f.matches)-1))
 	}
+}
+
+// narrowASCIIQuery checks old match positions when the query grows. The
+// prior search must have seen every match, including those the non-overlap
+// rule could hide if the old query could overlap itself.
+func (f *finder) narrowASCIIQuery() bool {
+	// Keep the overlap check bounded for queries pasted from large selections.
+	const maxPrefixLength = 64
+	if len(f.searched) == 0 || len(f.searched) >= len(f.query) || len(f.query) > maxPrefixLength ||
+		len(f.matches) >= maxMatches || !isASCII(f.searched) || !isASCII(f.query) {
+		return false
+	}
+	// When candidates are dense, a full strings.Index scan can be faster
+	// than checking each position separately.
+	const minBytesPerMatch = 128
+	if len(f.matches) > max(1, len(f.lower)/minBytesPerMatch) {
+		return false
+	}
+	old, query := asciiLower(f.searched), asciiLower(f.query)
+	if !strings.HasPrefix(query, old) {
+		return false
+	}
+	for i := 1; i < len(old); i++ {
+		if strings.HasSuffix(old, old[:i]) {
+			return false
+		}
+	}
+	matches, next := f.matches[:0], 0
+	for _, m := range f.matches {
+		if m.start >= next && strings.HasPrefix(f.lower[m.start:], query) {
+			next = m.start + len(query)
+			matches = append(matches, diffRange{m.start, next})
+		}
+	}
+	f.matches = matches
+	return true
 }
 
 // scan finds the query in text, which starts at byte base of the editor's
