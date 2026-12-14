@@ -381,6 +381,75 @@ func TestCheckboxGroup(t *testing.T) {
 	}
 }
 
+func TestCheckboxGroupFollowsRowsAddedLater(t *testing.T) {
+	rows := NewSignal(0)
+	boxes := []*Signal[bool]{NewSignal(false), NewSignal(false), NewSignal(false)}
+	names := []string{"a", "b", "c"}
+	tt := NewTester(func() {
+		CheckboxGroup("Letters", func() {
+			For(func() []int { return []int{0, 1, 2}[:rows.Get()] }, func(i int) int { return i }, func(i int) { Checkbox(boxes[i], names[i]) })
+		})
+	}, 300, 200)
+	if s := tt.StaticEffects(); len(s) > 0 {
+		t.Errorf("static effects: %v", s)
+	}
+	rows.Set(2)
+	tt.Frame()
+	tt.Click("Letters")
+	if !boxes[0].Peek() || !boxes[1].Peek() || !tt.Checked("Letters") {
+		t.Fatalf("a click on the group with two rows: %v %v, group checked %v", boxes[0].Peek(), boxes[1].Peek(), tt.Checked("Letters"))
+	}
+	rows.Set(3)
+	tt.Frame()
+	if n := accessNode(t, tt.Access(), platform.RoleCheckBox, "Letters"); n.States&platform.AccessMixed == 0 || n.States&platform.AccessChecked != 0 {
+		t.Fatalf("two of three checked: %+v", n)
+	}
+	tt.Click("Letters")
+	if !boxes[2].Peek() {
+		t.Fatalf("a click from mixed left the row added last unchecked")
+	}
+	rows.Set(2)
+	boxes[2].Set(false)
+	tt.Frame()
+	if !tt.Checked("Letters") {
+		t.Errorf("with the unchecked row gone, the group is not checked")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}
+
+// A check box a For adds inside a CheckboxGroup within another tells
+// both: the outer one checks it too.
+func TestNestedCheckboxGroupFollowsRowsAddedLater(t *testing.T) {
+	more := NewSignal(false)
+	mail, push := NewSignal(false), NewSignal(false)
+	tt := NewTester(func() {
+		CheckboxGroup("All", func() {
+			CheckboxGroup("Alerts", func() {
+				Checkbox(mail, "Mail")
+				Show(more.Get, func() { Checkbox(push, "Push") })
+			})
+		})
+	}, 300, 300)
+	tt.Click("Mail")
+	if !tt.Checked("All") {
+		t.Fatalf("with its only box checked, the outer group is not checked")
+	}
+	more.Set(true)
+	tt.Frame()
+	if n := accessNode(t, tt.Access(), platform.RoleCheckBox, "All"); n.States&platform.AccessMixed == 0 {
+		t.Fatalf("with one of two checked, the outer group: %+v", n)
+	}
+	tt.Click("All")
+	if !push.Peek() {
+		t.Fatalf("a click on the outer group left the box added later unchecked")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}
+
 func TestToggleBases(t *testing.T) {
 	on := NewSignal(false)
 	radio := NewSignal("a")

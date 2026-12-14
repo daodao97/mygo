@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/style"
 )
 
@@ -329,17 +330,29 @@ func CheckboxGroup(label string, fn func()) Element {
 			Text(label)
 		})
 		list := c.add(kindBox).baseStyle(l.checks).Role(RoleGroup).Label(label)
+		// The check boxes in it tell it as they come and go, those a For
+		// or a Show makes later too (checkboxMade).
+		cg := &checkGroup{list: list, members: reactive.NewSignal(0).OwnedWrite()}
+		e.x(list.id).widget = cg
+		if checkboxMade == nil {
+			checkboxMade = (*engine).checkboxJoined
+		}
 		list.Children(fn)
-		var boxes []*Signal[bool]
-		e.eachShown(list.id, func(n nodeID) {
-			if x := e.ext[n]; x != nil && x.role == RoleCheckBox {
-				if b, ok := x.widget.(*Signal[bool]); ok {
-					boxes = append(boxes, b)
+		boxes := func() []*Signal[bool] {
+			var boxes []*Signal[bool]
+			e.eachShown(list.id, func(n nodeID) {
+				if x := e.ext[n]; x != nil && x.role == RoleCheckBox {
+					if b, ok := x.widget.(*Signal[bool]); ok {
+						boxes = append(boxes, b)
+					}
 				}
-			}
-		})
+			})
+			return boxes
+		}
 		// 0 none checked, 1 all, 2 some.
 		state := NewMemo(func() int {
+			cg.members.Get()
+			boxes := boxes()
 			on := 0
 			for _, b := range boxes {
 				if b.Get() {
@@ -381,7 +394,7 @@ func CheckboxGroup(label string, fn func()) Element {
 		head.OnClick(func() {
 			all := state.Peek() != 1
 			changed := false
-			for _, b := range boxes {
+			for _, b := range boxes() {
 				changed = changed || b.Peek() != all
 				b.Set(all)
 			}
@@ -393,4 +406,36 @@ func CheckboxGroup(label string, fn func()) Element {
 		})
 	})
 	return g
+}
+
+// checkGroup is the list of a CheckboxGroup: members wakes its state as
+// check boxes join it and leave.
+type checkGroup struct {
+	list    Element
+	members *reactive.Signal[int]
+}
+
+func (g *checkGroup) moved() {
+	if g.list.node() == 0 {
+		return
+	}
+	g.members.Set(g.members.Peek() + 1)
+}
+
+// checkboxMade hears a Checkbox made, set by the first CheckboxGroup, so
+// that apps without one link none of it.
+var checkboxMade func(e *engine, id nodeID)
+
+// checkboxJoined tells the CheckboxGroups the check box id is in, each
+// of those nested too, which all check it, that it came, and again as it
+// goes.
+func (e *engine) checkboxJoined(id nodeID) {
+	for p := e.n(id).parent; p != 0; p = e.n(p).parent {
+		if x := e.ext[p]; x != nil {
+			if g, ok := x.widget.(*checkGroup); ok {
+				g.moved()
+				OnCleanup(g.moved)
+			}
+		}
+	}
 }
