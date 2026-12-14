@@ -206,10 +206,16 @@ func Join(a, b *Node) *Node {
 func Build(s string) *Node {
 	var leaves []*Node
 	for start := 0; start < len(s); {
-		end := start
-		for end < len(s) && end-start < ChunkBytes {
-			_, n := utf8.DecodeRuneInString(s[end:])
-			end += n
+		end := start + min(ChunkBytes, len(s)-start)
+		if end < len(s) && !utf8.RuneStart(s[end]) {
+			// Only a rune starting in the preceding three bytes can cross
+			// the cut. Decode forward to keep malformed bytes one byte each.
+			cut := end
+			end -= utf8.UTFMax - 1
+			for end < cut {
+				_, n := utf8.DecodeRuneInString(s[end:])
+				end += n
+			}
 		}
 		leaves = append(leaves, leaf(s[start:end]))
 		start = end
