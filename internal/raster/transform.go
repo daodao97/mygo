@@ -509,15 +509,16 @@ func (r *renderer) transformedGlyphs(op *scene.Op) {
 					blend(p, a, cov)
 					continue
 				}
-				contrast, boost := r.s.Text.Contrast, float32(0)
-				if g.Thin {
+				text := r.s.Text.Of(&g)
+				contrast, boost := text.Contrast, float32(0)
+				if g.Thin && !g.Shape {
 					boost = scene.ThinBoost
 				}
 				if g.Subpixel {
 					a[0] = (a[0] + a[1] + a[2]) / 3
-					contrast = r.s.Text.SubpixelContrast
+					contrast = text.SubpixelContrast
 				}
-				coverage := scene.TextCoverage(a[0], unpremul(tint), contrast, boost, r.s.Text.GammaRatios)
+				coverage := scene.TextCoverage(a[0], unpremul(tint), contrast, boost, text.GammaRatios)
 				blend(p, tint, cov*coverage)
 			}
 		}

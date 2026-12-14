@@ -1495,7 +1495,6 @@ func (r *renderer) glyphs(op *scene.Op) {
 		p := newPainter(op, opacity, r.s.Stops)
 		pt = &p
 	}
-	text := r.s.Text
 	// The coverage of corrected text for each of a mask's 256 levels, kept
 	// for the run's glyphs of one color: the same floats TextCoverage
 	// gives, so the pixels are those of computing it for each.
@@ -1522,11 +1521,12 @@ func (r *renderer) glyphs(op *scene.Op) {
 		}
 		tint := g.Color.Premul(1)
 		alpha := float32(g.Color.A) / 255
+		text := r.s.Text.Of(&g)
 		contrast, boost := text.Contrast, float32(0)
 		if g.Subpixel {
 			contrast = text.SubpixelContrast
 		}
-		if g.Thin {
+		if g.Thin && !g.Shape {
 			boost = scene.ThinBoost
 		}
 		correct := contrast != 0 || boost != 0 || text.GammaRatios != [4]float32{}
