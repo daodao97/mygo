@@ -1094,17 +1094,45 @@ func (v *view) menu(m *ui.Menu, press bool) {
 		v.rightClicked(action)
 		return
 	}
+	v.editMenu(m, text, selected)
+	m.Separator()
+	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
+	// alone would change nothing on the screen.
+	v.menuItem(m, l10n.In(v.c.Locale()).ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
+}
+
+// EditMenu adds the items of the terminal's context menu that edit, Copy,
+// Paste and Select All, to a menu of the app's outside the terminal, as a
+// tab's menu: they act on this terminal, and show the keys bound to their
+// actions. Copy is disabled while nothing is selected, and Paste once the
+// program ended (Done). Call it in the menu's build function.
+func (t *Terminal) EditMenu(m *ui.Menu) {
+	t.mu.Lock()
+	text, selected := "", false
+	if t.term != nil {
+		text, selected = t.term.SelectionText()
+	}
+	t.mu.Unlock()
+	v := &view{t: t, c: ui.Current()}
+	v.editMenu(m, text, selected)
+}
+
+// editMenu adds Copy, Paste and Select All, which copy text when
+// selected.
+func (v *view) editMenu(m *ui.Menu, text string, selected bool) {
 	tx := l10n.In(v.c.Locale())
 	v.menuItem(m, tx.Copy(), ActionCopy).Disabled(!selected || text == "").OnClick(func() {
 		v.c.Clipboard().SetText(text)
 		v.copied(text, CopyUser)
 	})
-	v.menuItem(m, tx.Paste(), ActionPaste).OnClick(func() { v.paste() })
+	ended := false
+	select {
+	case <-v.t.done:
+		ended = true
+	default:
+	}
+	v.menuItem(m, tx.Paste(), ActionPaste).Disabled(ended).OnClick(func() { v.paste() })
 	v.menuItem(m, tx.SelectAll(), ActionSelectAll).OnClick(v.selectAll)
-	m.Separator()
-	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
-	// alone would change nothing on the screen.
-	v.menuItem(m, tx.ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
 }
 
 // rightClicked does what a secondary click does other than the menu.
@@ -1721,7 +1749,7 @@ func (v *view) selectAll() {
 		v.c.Clipboard().SetText(text)
 		v.copied(text, CopySelect)
 	}
-	v.invalidate()
+	t.redraw()
 }
 
 // cellAt returns the cell under a point of the element, in DIPs, within

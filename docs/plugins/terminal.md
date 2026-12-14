@@ -247,6 +247,9 @@ term, err := terminal.New(terminal.Options{
   `RightClickIgnore`. Copying lets go of the selection. A program that
   takes the mouse still gets the click, unless Shift is held.
   `SetRightClick` changes the action in a running terminal.
+  `EditMenu` adds the context menu's Copy, Paste and Select All to a
+  menu of the app's outside the terminal, as a tab's menu:
+  `tab.Menu(term.EditMenu)`. Paste is disabled once the program ended.
 - `MiddleClickPaste` pastes the clipboard on a middle-button press and
   clears the selection. It follows the same path as the paste keys, with
   `OnPaste` first and bracketed paste when the program requests it.

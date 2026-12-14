@@ -96,7 +96,7 @@ term, err := terminal.New(terminal.Options{
 - `OptionAsAlt` 让 macOS 上的 Option 成为程序的 Alt 键（Meta），而不是输入重音字母的键：Option-E 发送 Esc 和 e，而不是原本会输入的 ´。
 - `CopyOnSelect: terminal.CopyOnSelectClipboard` 在指针结束选择时以及全选形成选择时，把选择内容复制到剪贴板，如同 Ghostty 的 `copy-on-select = clipboard`。Ghostty 的 `primary`（Linux 的选择剪贴板）在这里没有提供，因为原生 UI 没有这种剪贴板。`SetCopyOnSelect` 在运行中的终端里更改它。
 - `Keybinds` 在默认值之上把按键绑定到动作（见[按键](#按键)）。
-- `RightClick` 是次要点击所做的事，如同 Ghostty 的 `right-click-action`：默认是上下文菜单，`RightClickPaste`、`RightClickCopy`、`RightClickCopyOrPaste`（复制选择，没有选择时粘贴，如同 Windows Terminal）或 `RightClickIgnore`。复制后会取消选择。接收鼠标的程序仍会收到点击，除非按住 Shift。
+- `RightClick` 是次要点击所做的事，如同 Ghostty 的 `right-click-action`：默认是上下文菜单，`RightClickPaste`、`RightClickCopy`、`RightClickCopyOrPaste`（复制选择，没有选择时粘贴，如同 Windows Terminal）或 `RightClickIgnore`。复制后会取消选择。接收鼠标的程序仍会收到点击，除非按住 Shift。`EditMenu` 把上下文菜单里的复制、粘贴和全选加到终端之外的应用菜单上，比如标签页的菜单：`tab.Menu(term.EditMenu)`。程序结束后，粘贴会被禁用。
 - `MiddleClickPaste` 在按下中键时粘贴系统剪贴板，并取消选择。它和粘贴快捷键走同一路径，先调用 `OnPaste`，并在程序请求时使用 bracketed paste。启用鼠标报告的程序会收到中键点击，按住 Shift 时则由终端粘贴。即使先松开 Shift，这次粘贴的中键释放事件也由终端处理。
 - `NoClipboardWrite` 阻止程序写入剪贴板（OSC 52 和 OSC 5522），如同 Ghostty 的 `clipboard-write = deny`；读取由 `ClipboardRead` 管理，而粘贴时向程序提供的内容仍会得到回应。
 - `ClipboardRead` 决定如何处理程序的剪贴板读取请求（OSC 52 的“?”，以及 Kitty 剪贴板协议的 OSC 5522）：默认为 `ClipboardDeny`，对应 Ghostty 的 `clipboard-read = deny`（Ghostty 默认询问，但询问需要有视图显示终端）；`ClipboardAllow` 用剪贴板内容响应，`ClipboardAsk` 则先询问应用。视图刷新时，会在主线程上读取剪贴板并写入响应，终端自带的提示框也在这时显示：没有视图显示的终端会等待，已关闭的终端则不会再响应读取请求。
