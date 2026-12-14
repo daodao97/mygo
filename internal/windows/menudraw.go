@@ -1109,6 +1109,15 @@ func menuProc(hwnd, m, wp, lp uintptr) uintptr {
 		// Shown, framed active again, as Firefox frames its popups once
 		// they show.
 		r := call()
+		if (*windowPos)(native(lp)).Flags&swpShowWindow != 0 {
+			// Windows 11 sometimes shows a menu without invalidating it:
+			// the flyout's snapshot (WM_PRINT) has the menu's background
+			// alone, and no WM_PAINT follows, so the menu is a blank card
+			// until the pointer enters an item, which invalidates that
+			// item and draws it. Paint it once here, as that first move
+			// would.
+			procRedrawWindow.Call(hwnd, 0, 0, rdwInvalidate|rdwErase|rdwFrame|rdwUpdateNow)
+		}
 		if mw.glass && (*windowPos)(native(lp)).Flags&swpShowWindow != 0 {
 			activateMenuFrame(hwnd, true)
 		}

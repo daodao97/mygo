@@ -1290,3 +1290,54 @@ func describeWindow(hwnd, other uintptr) string {
 	}
 	return fmt.Sprintf("another process's (%d, %s)", pid, class)
 }
+
+// TestMenuPainted reports whether the popup menu the main thread shows
+// has been painted on the screen: whether any of it is the ink of its
+// items, which is all a menu that Windows showed without invalidating it
+// lacks. It reads the screen, what DWM composites, rather than asking the
+// menu to print itself, which would paint it. ok is false when no menu
+// shows.
+func TestMenuPainted() (painted, ok bool) {
+	popups := threadPopups()
+	if len(popups) == 0 {
+		return false, false
+	}
+	var r rect
+	if got, _, _ := procGetWindowRect.Call(popups[0], uintptr(unsafe.Pointer(&r))); got == 0 {
+		return false, false
+	}
+	w, h := r.Right-r.Left, r.Bottom-r.Top
+	if w <= 0 || h <= 0 {
+		return false, false
+	}
+	screen, _, _ := procGetDC.Call(0)
+	defer procReleaseDC.Call(0, screen)
+	dc, _, _ := procCreateCompatibleDC.Call(screen)
+	defer procDeleteDC.Call(dc)
+	bmp, _, _ := procCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(h))
+	defer procDeleteObject.Call(bmp)
+	old, _, _ := procSelectObject.Call(dc, bmp)
+	defer procSelectObject.Call(dc, old)
+	// CAPTUREBLT: with the layered windows, as a menu's is.
+	const captureBlt = 0x40000000
+	if got, _, _ := procBitBlt.Call(dc, 0, 0, uintptr(w), uintptr(h), screen, uintptr(r.Left), uintptr(r.Top), srcCopy|captureBlt); got == 0 {
+		return false, false
+	}
+	ink := theBackend.menuPalette().text
+	near := func(px uint32) bool {
+		for shift := 0; shift < 24; shift += 8 {
+			if d := int(px>>shift&0xFF) - int(ink>>shift&0xFF); d < -24 || d > 24 {
+				return false
+			}
+		}
+		return true
+	}
+	for y := range h {
+		for x := range w {
+			if px, _, _ := procGetPixel.Call(dc, uintptr(x), uintptr(y)); near(uint32(px)) {
+				return true, true
+			}
+		}
+	}
+	return false, true
+}
