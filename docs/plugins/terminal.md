@@ -167,6 +167,9 @@ term, err := terminal.New(terminal.Options{
   `.zshenv` restores the original `ZDOTDIR` before sourcing the user's startup
   files and installs OSC 133 prompt markers after the user's prompt theme.
   Powerlevel10k is asked to emit its own markers for asynchronous redraws.
+  zsh also reports its working directory (OSC 7) for `Dir()` and
+  `OnDirChange`, at each prompt and on `cd`, but not from subshells, command
+  substitutions or redirected output.
   When columns change, the marked prompt is cleared at its old width before
   reflow, and zsh redraws it after `SIGWINCH`; right and multiline prompts
   therefore do not accumulate in the scrollback. Command output and alternate

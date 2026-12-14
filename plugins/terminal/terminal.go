@@ -91,6 +91,8 @@ type Options struct {
 	// local shells are unchanged. With Conn, the source must supply OSC 133
 	// markers and redraw its prompt on resize. A command start followed by
 	// a fresh prompt on the main screen also clears any modes the job left on.
+	// The local zsh also reports its working directory (OSC 7) for Dir and
+	// OnDirChange, at each prompt and when it changes.
 	ShellIntegration bool
 	// Conn connects the terminal to something other than a program, such
 	// as a remote shell: what the terminal reads from it shows, and what
@@ -1037,8 +1039,8 @@ func (t *Terminal) Title() string {
 	return t.term.Title()
 }
 
-// Dir returns the working directory the shell reported (OSC 7, which the
-// shells of macOS report), or "".
+// Dir returns the working directory the shell reported (OSC 7, which zsh
+// reports with ShellIntegration), or "".
 func (t *Terminal) Dir() string {
 	t.mu.Lock()
 	pwd := ""

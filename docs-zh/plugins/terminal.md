@@ -76,7 +76,7 @@ term, err := terminal.New(terminal.Options{
 ```
 
 - `Command` 运行程序而不是 shell。shell 作为登录 shell（`-zsh`）运行，如同终端应用启动它，以便读取用户的配置文件：`$SHELL`，否则 macOS 上是 `/bin/zsh`，其他地方是 `/bin/sh`，Windows 上是 PowerShell。
-- `ShellIntegration: true` 启用 zsh 提示符集成。临时的 `.zshenv` 会在加载用户的启动文件之前恢复原来的 `ZDOTDIR`，并在用户的提示符主题之后安装 OSC 133 提示符标记。Powerlevel10k 会被要求为异步重绘发出自己的标记。当列数改变时，在重排之前按原宽度清除已标记的提示符，zsh 在 `SIGWINCH` 之后重绘它；因此右侧和多行提示符不会在回滚缓冲区中累积。命令输出和备用屏幕保留其正常的调整大小行为。用户的文件从不会被修改，临时文件在终端退出或关闭时删除，其他本地 shell 不变。使用 `Conn` 时，数据源必须提供 OSC 133 标记并在调整大小时重绘其提示符；插件不会向远程会话注入 shell 启动配置。集成默认关闭。
+- `ShellIntegration: true` 启用 zsh 提示符集成。临时的 `.zshenv` 会在加载用户的启动文件之前恢复原来的 `ZDOTDIR`，并在用户的提示符主题之后安装 OSC 133 提示符标记。Powerlevel10k 会被要求为异步重绘发出自己的标记。zsh 还会为 `Dir()` 和 `OnDirChange` 报告其工作目录（OSC 7），在每个提示符和 `cd` 时报告，但不会从子 shell、命令替换或重定向的输出中报告。当列数改变时，在重排之前按原宽度清除已标记的提示符，zsh 在 `SIGWINCH` 之后重绘它；因此右侧和多行提示符不会在回滚缓冲区中累积。命令输出和备用屏幕保留其正常的调整大小行为。用户的文件从不会被修改，临时文件在终端退出或关闭时删除，其他本地 shell 不变。使用 `Conn` 时，数据源必须提供 OSC 133 标记并在调整大小时重绘其提示符；插件不会向远程会话注入 shell 启动配置。集成默认关闭。
 - `Env` 添加到环境，环境中已有 `TERM=xterm-256color`、`COLORTERM=truecolor`，在没有设置区域设置时有 `LANG=en_US.UTF-8`，如同从 Finder 启动的应用。
 - `Font` 设置字体：默认是 13 DIP 的系统等宽字体（见[字体](#字体)）。
 - `Theme` 设置颜色：前景、背景、光标及其下方文本、选择及选中文本，以及 16 色调色板；如果也设置了 `DarkTheme`，它会设置深色窗口的对应颜色（见[主题](#主题)）。`terminal.DarkTheme()` 和 `terminal.LightTheme()` 使用窗口的背景和文本颜色，配上 Visual Studio Code 的调色板；没有主题时，终端会采用窗口当前外观的主题，并随外观变化而更新。程序可以更改颜色（OSC 4、10、11、12）。

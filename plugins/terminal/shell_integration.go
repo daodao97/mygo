@@ -38,6 +38,11 @@ func zshEnvironment(env []string) ([]string, string, error) {
 // Restore ZDOTDIR before sourcing any user configuration. Install hooks at
 // the first precmd, after startup files and prompt themes have loaded. P10k
 // emits its own markers when asked, including asynchronous prompt updates.
+//
+// The working directory is reported as a percent-encoded file URL (OSC 7),
+// as macOS's zsh does for Terminal: at each prompt, since a program can
+// change it, and on chpwd, for "cd dir && command". A change in a subshell,
+// a command substitution or redirected output reports nothing.
 const zshIntegration = `if (( ${+MYGO_TERMINAL_ZDOTDIR} )); then
   export ZDOTDIR=$MYGO_TERMINAL_ZDOTDIR
   unset MYGO_TERMINAL_ZDOTDIR
@@ -49,12 +54,29 @@ fi
 
 typeset -gi __p9k_force_term_shell_integration=1
 
+_mygo_report_dir() {
+  emulate -L zsh
+  (( ZSH_SUBSHELL == 0 )) && [[ -t 1 ]] || return 0
+  local url= ch hex LC_ALL= LC_CTYPE=C
+  local -i i
+  for (( i = 1; i <= ${#PWD}; i++ )); do
+    ch=$PWD[i]
+    if [[ $ch == [-/._~A-Za-z0-9] ]]; then
+      url+=$ch
+    else
+      printf -v hex '%%%02X' "'$ch"
+      url+=$hex
+    fi
+  done
+  printf '\e]7;file://%s%s\a' "$HOST" "$url"
+}
 _mygo_mark_prompt() {
   local code=$?
   emulate -L zsh
   if ! zle; then
     printf '\e]133;D;%d\a' $code
   fi
+  _mygo_report_dir
   [[ -o promptpercent ]] || return
   local start=$'%{\e]133;A;cl=line;redraw=1\a%}' input=$'%{\e]133;B\a%}'
   local continuation=$'%{\e]133;P;k=s\a%}'
@@ -72,6 +94,7 @@ _mygo_install_marks() {
   add-zsh-hook -d precmd _mygo_install_marks
   add-zsh-hook precmd _mygo_mark_prompt
   add-zsh-hook preexec _mygo_command_start
+  add-zsh-hook chpwd _mygo_report_dir
   _mygo_mark_prompt
 }
 typeset -ga precmd_functions

@@ -296,3 +296,67 @@ func TestShellIntegrationCloseBeforeStart(t *testing.T) {
 		t.Fatalf("temporary configuration leaked before start: %v", err)
 	}
 }
+
+func TestShellIntegrationZshReportsDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a Unix zsh PTY")
+	}
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	loadLib(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "odd dir", "中文 %#?")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", zsh)
+	t.Setenv("HOME", t.TempDir()) // no user configuration that reports it
+	changes := make(chan string, 16)
+	term, err := New(Options{Dir: root, ShellIntegration: true, OnDirChange: func(dir string) { changes <- dir }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	term.Resize(100, 24)
+	next := func(what string) string {
+		select {
+		case dir := <-changes:
+			return dir
+		case <-wait.Context(t).Done():
+			t.Fatalf("%s: no directory change (Dir %q): %q", what, term.Dir(), term.Text())
+			return ""
+		}
+	}
+	if got := next("the first prompt"); got != root {
+		t.Fatalf("the first prompt reported %q, want %q", got, root)
+	}
+	// Reported on chpwd, while the command after cd still runs. A glob
+	// names the directory: a line editor without a UTF-8 locale would
+	// mangle typed text.
+	term.Send([]byte("cd odd\\ dir/* && read -r\r"))
+	if got := next("cd"); got != sub {
+		t.Fatalf("cd reported %q, want %q", got, sub)
+	}
+	if got := term.Dir(); got != sub {
+		t.Fatalf("Dir is %q, want %q", got, sub)
+	}
+	term.Send([]byte("\r"))
+	// A subshell, a command substitution and redirected output change
+	// nothing; the marker shows they ran.
+	term.Send([]byte("(cd /); x=$(cd / && pwd); cd / >/dev/null; cd - >/dev/null; print -r -- done-$x\r"))
+	wait.Until(t, "the commands", func() bool { return strings.Contains(term.Text(), "done-/") })
+	term.Send([]byte("cd ..\r"))
+	if got := next("cd .."); got != filepath.Dir(sub) {
+		t.Fatalf("cd .. reported %q, want %q", got, filepath.Dir(sub))
+	}
+	select {
+	case dir := <-changes:
+		t.Fatalf("an extra directory change was reported: %q", dir)
+	default:
+	}
+}
