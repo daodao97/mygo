@@ -411,18 +411,83 @@ func (w *window) keepSizeLimits(pos *windowPos) {
 	if pos.Flags&swpNoSize != 0 || w.fullScreen || w.opts.Flyout != nil || !w.hasStyle(wsPopup) || w.hasStyle(wsThickFrame) {
 		return
 	}
-	dpi := dpiOf(w.hwnd)
-	pos.CX = clampPx(pos.CX, w.minW, w.maxW, dpi)
-	pos.CY = clampPx(pos.CY, w.minH, w.maxH, dpi)
+	minW, minH, maxW, maxH := w.limitsPx(dpiOf(w.hwnd))
+	pos.CX = clampPx(pos.CX, minW, maxW)
+	pos.CY = clampPx(pos.CY, minH, maxH)
 }
 
-// clampPx holds v within min and max DIPs at dpi, 0 meaning no limit.
-func clampPx(v int32, min, max, dpi int) int32 {
-	if max > 0 && v > toPx(max, dpi) {
-		v = toPx(max, dpi)
+// keepLimits resizes the window into its limits, keeping its top-left
+// corner, as GTK does and winit on Windows: WM_GETMINMAXINFO holds a
+// window within them only as it is resized. A window minimized, maximized
+// or in full screen keeps its size, and a flyout's is its content's.
+func (w *window) keepLimits() {
+	if w.hwnd == 0 || w.fullScreen || w.opts.Flyout != nil {
+		return
 	}
-	if min > 0 && v < toPx(min, dpi) {
-		v = toPx(min, dpi)
+	if iconic, _, _ := procIsIconic.Call(w.hwnd); iconic != 0 {
+		return
+	}
+	if zoomed, _, _ := procIsZoomed.Call(w.hwnd); zoomed != 0 {
+		return
+	}
+	var r rect
+	procGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	minW, minH, maxW, maxH := w.limitsPx(dpiOf(w.hwnd))
+	width, height := r.Right-r.Left, r.Bottom-r.Top
+	cw, ch := clampPx(width, minW, maxW), clampPx(height, minH, maxH)
+	if cw == width && ch == height {
+		return
+	}
+	procSetWindowPos.Call(w.hwnd, 0, 0, 0, uintptr(cw), uintptr(ch), swpNoMove|swpNoZOrder|swpNoActivate)
+}
+
+// limitsPx returns the window's minimum and maximum sizes in pixels at
+// dpi, 0 where it has none. A window sized by its content
+// (UseContentSize) has them for its content, as Electron's windows that
+// use their content size do: the frame around it is added.
+func (w *window) limitsPx(dpi int) (minW, minH, maxW, maxH int32) {
+	var frameW, frameH int32
+	if w.opts.UseContentSize {
+		frameW, frameH = w.frameSize(dpi)
+	}
+	lim := func(v int, frame int32) int32 {
+		if v <= 0 {
+			return 0
+		}
+		return toPx(v, dpi) + frame
+	}
+	return lim(w.minW, frameW), lim(w.minH, frameH), lim(w.maxW, frameW), lim(w.maxH, frameH)
+}
+
+// frameSize returns the room the frame takes around the client area, in
+// pixels: what the window has now, and for a minimized one, whose client
+// area is empty, what AdjustWindowRectEx gives.
+func (w *window) frameSize(dpi int) (int32, int32) {
+	if w.hwnd == 0 {
+		return 0, 0
+	}
+	if iconic, _, _ := procIsIconic.Call(w.hwnd); iconic == 0 {
+		var wr, cr rect
+		procGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&wr)))
+		procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&cr)))
+		return (wr.Right - wr.Left) - (cr.Right - cr.Left), (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top)
+	}
+	menu := uintptr(0)
+	if w.menuShown() {
+		menu = 1
+	}
+	var r rect
+	w.addFrame(&r, menu, dpi)
+	return r.Right - r.Left, r.Bottom - r.Top
+}
+
+// clampPx holds v within min and max pixels, 0 meaning no limit.
+func clampPx(v, min, max int32) int32 {
+	if max > 0 && v > max {
+		v = max
+	}
+	if min > 0 && v < min {
+		v = min
 	}
 	return v
 }
@@ -821,15 +886,15 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		return 0, true
 	case wmGetMinMaxInfo:
 		info := (*minMaxInfo)(native(lp))
-		dpi := dpiOf(w.hwnd)
-		if w.minW > 0 || w.minH > 0 {
-			info.MinTrackSize = point{toPx(w.minW, dpi), toPx(w.minH, dpi)}
+		minW, minH, maxW, maxH := w.limitsPx(dpiOf(w.hwnd))
+		if minW > 0 || minH > 0 {
+			info.MinTrackSize = point{minW, minH}
 		}
-		if w.maxW > 0 {
-			info.MaxTrackSize.X = toPx(w.maxW, dpi)
+		if maxW > 0 {
+			info.MaxTrackSize.X = maxW
 		}
-		if w.maxH > 0 {
-			info.MaxTrackSize.Y = toPx(w.maxH, dpi)
+		if maxH > 0 {
+			info.MaxTrackSize.Y = maxH
 		}
 		return 0, true
 	case wmSizing:
@@ -1324,8 +1389,19 @@ func (w *window) ContentBounds() platform.Rect {
 	return s.toDIPOn(s.pixelDisplay(pixelRect(wr)), platform.Rect{X: int(origin.X), Y: int(origin.Y), Width: int(r.Right), Height: int(r.Bottom)})
 }
 
-func (w *window) SetMinimumSize(s platform.Size) { w.minW, w.minH = s.Width, s.Height }
-func (w *window) SetMaximumSize(s platform.Size) { w.maxW, w.maxH = s.Width, s.Height }
+// SetMinimumSize limits the window's size, or its content's with
+// UseContentSize. A window already smaller grows (keepLimits).
+func (w *window) SetMinimumSize(s platform.Size) {
+	w.minW, w.minH = s.Width, s.Height
+	w.keepLimits()
+}
+
+// SetMaximumSize limits the window's size as SetMinimumSize does. A window
+// already larger shrinks.
+func (w *window) SetMaximumSize(s platform.Size) {
+	w.maxW, w.maxH = s.Width, s.Height
+	w.keepLimits()
+}
 
 func (w *window) SetAspectRatio(ratio float64) {
 	w.aspect = ratio

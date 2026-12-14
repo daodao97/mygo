@@ -414,7 +414,9 @@ func (w *window) applyGeometry() {
 		gtkWidgetSetSizeRequest(w.win, minW, minH)
 	}
 	w.applyX11Hints(true)
-	if w.realized() && (w.maxW > 0 || w.maxH > 0 || w.aspect > 0) {
+	if w.realized() && (w.minW > 0 || w.minH > 0 || w.maxW > 0 || w.maxH > 0 || w.aspect > 0) {
+		// GTK 4.22 keeps a shown window's size when its size request
+		// grows: computeSize grows it.
 		gtkWidgetQueueResize(w.win)
 	}
 }
@@ -734,11 +736,32 @@ func (w *window) ContentBounds() platform.Rect {
 func (w *window) SetMinimumSize(s platform.Size) {
 	w.minW, w.minH = int32(s.Width), int32(s.Height)
 	w.applyGeometry()
+	w.keepLimits()
 }
 
 func (w *window) SetMaximumSize(s platform.Size) {
 	w.maxW, w.maxH = int32(s.Width), int32(s.Height)
 	w.applyGeometry()
+	w.keepLimits()
+}
+
+// keepLimits asks for a size within the window's limits when the window
+// shows outside them, keeping its top-left corner, as on macOS and
+// Windows: GTK 4 loses the size it grows a window to for its size request
+// when that comes before the window's first layout, which setBounds asks
+// for again (laidOut). A window maximized, tiled or in full screen keeps
+// its size.
+func (w *window) keepLimits() {
+	if w.popover || w.layer || !gtkWidgetGetMapped(w.win) || w.state&(stateMaximized|stateFullscreen|stateTiled) != 0 {
+		return
+	}
+	// Bounds are those asked for while the window does not have them yet.
+	b, f := w.Bounds(), w.frameExtents()
+	width, height := int32(b.Width)-f.left-f.right, int32(b.Height)-f.top-f.bottom
+	if cw, ch := w.constrain(width, height); cw == width && ch == height {
+		return
+	}
+	w.setBounds(b, w.requested != nil && w.requestInside)
 }
 
 func (w *window) SetAspectRatio(ratio float64) {
@@ -790,14 +813,15 @@ func unboundSizes() {
 	addHook(signal, 0, hook, 0, 0)
 }
 
-// computeSize bounds the size GTK computed for the window by its maximum
-// size and aspect ratio, which GTK 4 does not know. GdkToplevelSize, which
+// computeSize bounds the size GTK computed for the window by its minimum
+// size, which GTK 4.22 keeps a shown window from growing to, and its
+// maximum size and aspect ratio, which GTK 4 does not know. GdkToplevelSize, which
 // GDK hands its compute-size signal, has no getter of the size: its
 // fields are bounds_width, bounds_height, width, height, min_width,
 // min_height, then the shadow (is_valid, left, right, top, bottom).
 func (w *window) computeSize(size ptr) {
 	minW, minH, maxW, maxH := w.limits()
-	if maxW <= 0 && maxH <= 0 && w.aspect <= 0 {
+	if minW <= 0 && minH <= 0 && maxW <= 0 && maxH <= 0 && w.aspect <= 0 {
 		return
 	}
 	if w.state&(stateMaximized|stateFullscreen|stateTiled) != 0 {
