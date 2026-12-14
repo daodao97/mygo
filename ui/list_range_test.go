@@ -58,6 +58,29 @@ func TestListShiftRangeUpdatesEdges(t *testing.T) {
 	}
 }
 
+func TestListShiftRangeSkipsHeaders(t *testing.T) {
+	if macKeys {
+		t.Skip("macOS uses its own range-selection behavior")
+	}
+	selected := NewSet[int]()
+	tt := NewTester(func() {
+		List(NewSignalFunc(ints(30), nil), self, func(i int, _ ListRow) { Textf("Row %d", i) }).
+			RowHeight(24).SelectMany(selected).Header(func(i int) bool { return i%10 == 0 })
+	}, 480, 900)
+	defer tt.Close()
+	if err := tt.Click("Row 1"); err != nil {
+		t.Fatal(err)
+	}
+	// Within the first section the range is cached; the next keys cross
+	// the header of the second one.
+	for range 14 {
+		tt.Key(Shift, KeyDown)
+	}
+	if selected.PeekHas(10) || selected.PeekLen() != 15 {
+		t.Fatalf("chose %d items, header 10 among them: %v; want the 15 rows from 1 to 16", selected.PeekLen(), selected.PeekHas(10))
+	}
+}
+
 func TestListShiftRangeFollowsPlainSliceEdits(t *testing.T) {
 	if macKeys {
 		t.Skip("macOS uses its own range-selection behavior")

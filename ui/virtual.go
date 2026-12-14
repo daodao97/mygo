@@ -1942,7 +1942,7 @@ func (ch *choice[K]) updateRangeEdges(pivot, previous, next int) {
 	lo, hi := min(pivot, next), max(pivot, next)
 	set := func(from, to int, in bool) {
 		for j := from; j < to; j++ {
-			if ch.set.Set(ch.key(j), in) {
+			if !ch.skipped(j) && ch.set.Set(ch.key(j), in) {
 				ch.dirty = true
 			}
 		}
