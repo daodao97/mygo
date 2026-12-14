@@ -267,8 +267,15 @@ type editor struct {
 	// it was bumped for.
 	changes    *reactive.Signal[uint64]
 	changedKey uint64
-	focused    bool // the editor and its window have the keyboard
-	blinkStart time.Time
+	// scrollChanges is bumped when the scroll offsets or visible line range
+	// change, for bindings reading ScrollY, ScrollX, MaxScrollX or
+	// VisibleLines (trackScroll), made as one does; scrollKey is what it
+	// was bumped for. Kept separate from changes so scrolling does not run
+	// bindings that only follow text or selections.
+	scrollChanges *reactive.Signal[uint64]
+	scrollKey     scrollSnapshot
+	focused       bool // the editor and its window have the keyboard
+	blinkStart    time.Time
 	// The retained view (mount.go): the window's context, the State, the
 	// editor's element, its overlay of carets and scroll bars, the rows of
 	// the lines in view and the layout that placed them last, what the

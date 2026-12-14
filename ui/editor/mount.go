@@ -237,6 +237,45 @@ func (ed *editor) notifyChanges() {
 	}
 }
 
+type scrollSnapshot struct {
+	scrollY float64
+	scrollX float32
+	maxX    float32
+	shown   [2]int
+}
+
+func (ed *editor) scrollState() scrollSnapshot {
+	return scrollSnapshot{
+		scrollY: ed.scrollY,
+		scrollX: ed.scrollX,
+		maxX:    ed.laidScrollX(),
+		shown:   ed.shown,
+	}
+}
+
+// trackScroll has a binding reading the editor's scroll offsets or visible
+// lines follow them (State.ScrollY, ScrollX, MaxScrollX, VisibleLines).
+func (ed *editor) trackScroll() {
+	if ed.scrollChanges == nil {
+		ed.scrollChanges = reactive.NewSignal(uint64(0)).OwnedWrite()
+		ed.scrollKey = ed.scrollState()
+	}
+	ed.scrollChanges.Get()
+}
+
+// notifyScroll runs the bindings following the editor's scroll or viewport
+// when ScrollY, ScrollX, MaxScrollX or VisibleLines changed: none until one
+// reads them.
+func (ed *editor) notifyScroll() {
+	if ed.scrollChanges == nil {
+		return
+	}
+	if cur := ed.scrollState(); cur != ed.scrollKey {
+		ed.scrollKey = cur
+		ed.scrollChanges.Set(ed.scrollChanges.Peek() + 1)
+	}
+}
+
 // ContentSize is the editor's as a Placer: as high as its lines for an
 // editor that fits them, else nothing of its own.
 func (ed *editor) ContentSize() (float32, float32) {
@@ -406,6 +445,7 @@ func (ed *editor) Place(w, h float32) {
 	if ed.afterPlace != nil {
 		ed.afterPlace()
 	}
+	ed.notifyScroll()
 	if v.approx || more {
 		// The highlighter or the wraps have more to do: another frame
 		// shows what they find.
