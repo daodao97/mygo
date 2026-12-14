@@ -812,7 +812,9 @@ func (st *State) Replacements() []Replacement { return slices.Clone(st.ed.view.r
 // block going with its line's text. Deleting that line attaches the block
 // to the surviving line at that position, with Above unchanged.
 // Set them again as the text changes: those at the place of one shown
-// keep their elements and heights, so this is cheap in every frame.
+// keep its height, so this is cheap in every frame, and their elements
+// are made anew with their Content. Those with the Key of one shown keep
+// its element and height wherever they go (Block.Key).
 // Blocks of lines that don't exist are left out.
 //
 // A block on a line a replacement hides shows in place of the lines the
@@ -821,7 +823,7 @@ func (st *State) Replacements() []Replacement { return slices.Clone(st.ed.view.r
 func (st *State) SetBlocks(blocks []Block) {
 	st.ensure()
 	st.ed.setBlocks(blocks)
-	st.ed.dropElems(true)
+	st.ed.dropBlockElems()
 }
 
 // Blocks returns the blocks shown, where the edits since moved them.

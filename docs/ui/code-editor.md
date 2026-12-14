@@ -439,7 +439,20 @@ st.SetBlocks(blocks)
 ```
 
 Only blocks in view are built; `Height` estimates off-screen height until
-measured. Pairing a `Block` with an empty `Replacement` spanning full lines
+measured. Setting blocks again rebuilds their elements with `Content`,
+unless a block has a `Key`: a block set again with the same `Key`, even on
+another line, keeps its element and what it holds, such as an input's
+focus and caret, and `Content` doesn't run again:
+
+```go
+st.SetBlocks([]editor.Block{{
+	Line: cell.Line, Key: cell.ID, Interactive: true,
+	Content: func(e ui.Element, b editor.Block) {
+		e.Children(func() { ui.TextInput(cell.Draft) })
+	},
+}})
+```
+ Pairing a `Block` with an empty `Replacement` spanning full lines
 shows the block in place of those lines (as in
 [`examples/code-editor/preview.go`](../../examples/code-editor/preview.go)).
 

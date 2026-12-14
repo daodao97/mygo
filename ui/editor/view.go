@@ -83,11 +83,14 @@ type view struct {
 	replVersion uint64
 	// blocks are the app's elements between lines, sorted by where they
 	// go (State.SetBlocks), and blockScratch the slice the next are kept
-	// in; nextBlock is the last id given. rows are what they take in the
-	// heights, as of rowsHeight, rowsFolded and rowsRepls, unless block
-	// identity, order, line, placement or effective height changed.
+	// in; nextBlock is the last id given. blockKeys is a scratch map of
+	// the blocks' keys, kept so that setting keyed blocks again allocates
+	// nothing. rows are what they take in the heights, as of rowsHeight,
+	// rowsFolded and rowsRepls, unless block identity, order, line,
+	// placement or effective height changed.
 	blocks, blockScratch appBlocks
 	nextBlock            int
+	blockKeys            map[any]int
 	rows                 []block
 	rowsHeight           float32
 	rowsFolded           []lineSpan // independent snapshot of the fold cache
