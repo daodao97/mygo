@@ -258,6 +258,22 @@ st.OnInput = func(ev editor.InputEvent) bool {
   the text stays put when a base read after the file arrives.
 - `ContextMenu func(m *ui.Menu)` appends custom items to the context menu.
 
+## Minimap
+
+`editor.Minimap(st)` shows the text of an editor's `State` small beside it,
+in the colors of its syntax, with the rows in view lit. It has a row for
+each row of the editor, so wrapped lines and folds match. A text taller
+than it scrolls in it with the editor. A click brings the row clicked to
+the top of the view; a drag or the wheel scrolls. Assistive technology
+reads the editor and leaves the minimap out, as VS Code does.
+
+```go
+ui.Row().Children(func() {
+	editor.View(st).Style(s.Grow(1), s.Height(s.Fill))
+	editor.Minimap(st).Style(s.Width(86), s.Height(s.Fill))
+})
+```
+
 ## Languages and highlighting
 
 `LanguageFor`, `LanguageForText` (checks shebangs), `LanguageNamed`, and

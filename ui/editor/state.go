@@ -195,6 +195,7 @@ type State struct {
 	// again. They stay where they are as the text is edited: set them
 	// again when the buffer's Version changes.
 	SemanticTokens []SemanticToken
+	minimapDrag    minimapDragState
 	// OnInput sees each input event before the editor, as keys for a
 	// mode of the app's such as Vim's: returning true takes it, and the
 	// editor leaves it. Text typed at the carets comes as InputText;

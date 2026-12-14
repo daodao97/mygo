@@ -281,6 +281,8 @@ type editor struct {
 	afterPlace  func()
 	// beforeParts is a diff's, as its side's parts follow its state.
 	beforeParts func()
+	// minimaps are the minimaps mounted of the editor.
+	minimaps []*minimap
 	// sticky are the scope headers pinned to the top of the view, the
 	// outermost first (stickyLines).
 	sticky []int
