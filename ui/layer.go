@@ -642,6 +642,7 @@ func (e *engine) pressOutside(p Point) bool {
 		return false
 	}
 	layers := slices.Clone(e.layers)
+	dismissed := false
 	for i := len(layers) - 1; i >= 0; i-- {
 		l := layers[i]
 		if !l.open || l.flags&layerNoInput != 0 {
@@ -649,12 +650,32 @@ func (e *engine) pressOutside(p Point) bool {
 		}
 		if e.inPanel(l, p) || e.hitIn(l.root, p, 0, 0) != 0 ||
 			l.anchor != 0 && e.alive(l.anchor, l.anchorGen) && e.shownBox(l.anchor).Contains(p) {
-			return false
+			break
 		}
 		if l.flags&layerOutside != 0 && l.dismiss != nil {
+			dismissed = true
 			e.handle(l.dismiss)
 		}
 		if l.flags&(layerModal|layerSwallow) != 0 {
+			return true
+		}
+	}
+	// If dismissing a non-modal layer dirtied layout (for example a Dynamic or
+	// custom Placer rebuilding elements in response to open becoming false),
+	// settle layout before the caller hit-tests this press so newly created
+	// elements have valid bounds.
+	if dismissed && !e.closed && !e.closing && e.laidW > 0 && e.laidH > 0 && e.needsLayout() {
+		e.layout()
+	}
+	return false
+}
+
+func (e *engine) needsLayout() bool {
+	if layoutDirty(e.n(e.root)) || len(e.tightDirty) > 0 {
+		return true
+	}
+	for _, l := range e.layers {
+		if l.open && l.root != 0 && layoutDirty(e.n(l.root)) {
 			return true
 		}
 	}
