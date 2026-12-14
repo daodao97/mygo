@@ -108,9 +108,10 @@ send input at explicit `ui.Point` coordinates, whatever is there.
   is `s`, whole, which a test that "page /a" went while "page /a/b"
   shows needs), `tt.Find(s)`,
   `tt.Checked(s)`, `tt.Cursor()`, `tt.OpenedURLs()`, `tt.WebViewAt(p)`
-  (the [web view](web-view.md) taking the pointer at `p`, nil for none),
+  (the [web view](web-view.md) taking the pointer at `p`, nil for none;
+  a test shows a `*ui.TestWebView` where the app shows a window's),
   `tt.Access()` (the accessibility tree), `tt.Image()` (renders the last frame to an
-  `*image.RGBA` on the CPU), and `ui.Render(view, w, h, scale)` (renders
+  `*image.RGBA` on the CPU, over the `Page` of each `TestWebView` it shows), and `ui.Render(view, w, h, scale)` (renders
   a single frame without keeping a tester).
 - **Frames and time.** `tt.Frame()` drains posted callbacks (`c.Post`),
   moves the clock on by 16 ms, runs due timers (`c.After`), and lays out
