@@ -45,7 +45,7 @@ type Backend struct {
 	h platform.AppHandler
 	// keepRunning counts the holds of Power.KeepRunning, main thread only.
 	keepRunning int
-	mainID      uint64
+	mainID      atomic.Uint64 // set by Init, read from any goroutine
 
 	// notify wakes the event loop: for events, Signal or Wake.
 	notify   chan struct{}
@@ -146,7 +146,7 @@ func (b *Backend) Init(h platform.AppHandler, _ platform.AppOptions) error {
 		return errors.New("mygo: the app runs outside its host; build it with mygo build -platform " + runtime.GOOS)
 	}
 	b.h = h
-	b.mainID = goroutineID()
+	b.mainID.Store(goroutineID())
 	var t wire.ThemeReply
 	b.call(&wire.Theme{}, &t)
 	b.dark = t.Dark
@@ -266,7 +266,7 @@ var mainGoroutine atomic.Uint64
 // Init that is the one start runs main on, so that a goroutine main starts
 // before App.Run is told apart from main.
 func (b *Backend) IsMainThread() bool {
-	id := b.mainID
+	id := b.mainID.Load()
 	if id == 0 {
 		id = mainGoroutine.Load()
 	}

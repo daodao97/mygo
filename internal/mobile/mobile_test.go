@@ -368,3 +368,27 @@ func TestMainBeforeInit(t *testing.T) {
 		t.Errorf("main passes for the main thread: %v, a goroutine it starts: %v; want true, false", r.main, r.off)
 	}
 }
+
+// TestMainThreadAskedAsInitRuns asks from a goroutine main starts before
+// App.Run while Run's Init takes the main thread: under -race, the two
+// must not race.
+func TestMainThreadAskedAsInitRuns(t *testing.T) {
+	h := newFakeHost(t)
+	theHost = h
+	t.Cleanup(func() { theHost = nil })
+	b := New()
+	h.b = b
+	a := &app{b: b, ready: make(chan struct{})}
+	defer mainGoroutine.Store(0)
+	off, inited := make(chan bool), make(chan error, 1)
+	go runMain(func() {
+		go func() { off <- b.IsMainThread() }()
+		inited <- b.Init(a, platform.AppOptions{})
+	})
+	if err := wait.For(t, "the app to be initialized", inited); err != nil {
+		t.Fatal(err)
+	}
+	if wait.For(t, "a goroutine main starts to ask", off) {
+		t.Error("a goroutine main starts passes for the main thread")
+	}
+}

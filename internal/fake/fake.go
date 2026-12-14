@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -28,7 +29,7 @@ var ErrNoReply = errors.New("fake: no reply")
 // Backend is a fake platform backend.
 type Backend struct {
 	h      platform.AppHandler
-	mainID uint64
+	mainID atomic.Uint64 // set by Init, read from any goroutine
 	signal chan struct{}
 	wake   chan struct{}
 	quit   chan struct{}
@@ -219,7 +220,7 @@ func (b *Backend) Name() string { return "fake" }
 
 func (b *Backend) Init(h platform.AppHandler, _ platform.AppOptions) error {
 	b.h = h
-	b.mainID = goroutineID()
+	b.mainID.Store(goroutineID())
 	return nil
 }
 
@@ -252,9 +253,12 @@ func (b *Backend) Quit() {
 // does, as a real backend knows its main thread from the start: until
 // then every goroutine passes for it, and a call made off it before Run
 // can't be told from one made on it.
-func (b *Backend) ClaimMainThread() { b.mainID = goroutineID() }
+func (b *Backend) ClaimMainThread() { b.mainID.Store(goroutineID()) }
 
-func (b *Backend) IsMainThread() bool { return b.mainID == 0 || goroutineID() == b.mainID }
+func (b *Backend) IsMainThread() bool {
+	id := b.mainID.Load()
+	return id == 0 || goroutineID() == id
+}
 
 func (b *Backend) Signal() {
 	select {
