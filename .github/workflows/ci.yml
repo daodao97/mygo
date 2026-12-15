@@ -436,13 +436,25 @@ jobs:
         run: |
           go build $(go list -f '{{if .GoFiles}}{{.ImportPath}}{{end}}' ./... | grep -v /cmd/mygo)
           go vet $(go list ./... | grep -v /cmd/mygo)
-          go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/web ./internal/gpu/gl
-          # The router and the tab's history, with a history of its test's.
-          go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run TestRouterJS ./ui
+          # As Go's go_js_wasm_exec, but with --single-threaded: process.exit()
+          # of Node can hang, joining a worker of V8 that compiles in the
+          # background and waits for the main thread to collect garbage
+          # (nodejs/node#67596). Use go_js_wasm_exec again once the runners'
+          # Node has the fix (nodejs/node#66171), which 24.24 and 26.15 lack.
+          # A -run that matches no test passes in Go, and fails here.
+          set -o pipefail
+          jstest() {
+            go test -exec "node --stack-size=8192 --single-threaded $(go env GOROOT)/lib/wasm/wasm_exec_node.js" "$@" | tee "$RUNNER_TEMP/jstest"
+            if grep -q 'no tests to run' "$RUNNER_TEMP/jstest"; then
+              echo "::error::no test matches: go test $*"
+              return 1
+            fi
+          }
+          jstest ./internal/web ./internal/gpu/gl
           # The canvas engine's line breaking, with a canvas of its test's.
-          go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run 'TestCanvas|TestKeepWords|TestClusterRunHost' ./internal/text
-          # The router in the tab's URL.
-          go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" -run 'TestRouterBrowser|TestRouterBasePath' ./ui
+          jstest -run 'TestCanvas|TestKeepWords|TestClusterRunHost' ./internal/text
+          # The router in the tab's URL and history, with a history of its test's.
+          jstest -run 'TestRouterJS|TestRouterBrowser|TestRouterBasePath' ./ui
       # Main's jobs save GOCACHE for the next runs: only what they used.
       # Pull requests, which save nothing, trim it all the same, for a
       # change of trim.go to run before main's jobs do.
