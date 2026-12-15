@@ -698,7 +698,7 @@ func (st *State) FindMatches() (count, current int) {
 
 // Fold folds the lines indented under line, up to its closing bracket,
 // or the run of imports it starts, as the gutter's marker does; Unfold
-// unfolds them.
+// unfolds them. NoFolding stops the folding commands, not these.
 func (st *State) Fold(line int) {
 	st.ensure()
 	if !st.ed.isFolded(line) {

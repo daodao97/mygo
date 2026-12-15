@@ -1123,6 +1123,50 @@ func TestCodeEditorFold(t *testing.T) {
 	}
 }
 
+func TestCodeEditorNoFolding(t *testing.T) {
+	ct := newEditorTest(t, "", "|one\n  two\nthree")
+	ct.st.Bindings = []Binding{{Key: ui.KeyF2, Command: Fold}}
+	ct.st.NoFolding = true
+	ct.tt.Frame()
+	ct.key(0, ui.KeyF2)
+	if got := ct.st.Folded(); len(got) != 0 {
+		t.Fatalf("Fold with NoFolding folded %v", got)
+	}
+	ct.key(ui.Cmd, ui.KeyK)
+	ct.key(ui.Cmd, ui.Key0)
+	if got := ct.st.Folded(); len(got) != 0 {
+		t.Fatalf("Fold All with NoFolding folded %v", got)
+	}
+	if ct.st.Run(Fold) {
+		t.Fatal("Fold ran with NoFolding")
+	}
+	// Every command that folds, but none that unfolds.
+	for cmd := Fold; cmd <= FoldLevel9; cmd++ {
+		ct.st.Run(SelectAll)
+		ct.st.Run(cmd)
+		if got := ct.st.Folded(); len(got) != 0 {
+			t.Fatalf("%v with NoFolding folded %v", cmd, got)
+		}
+	}
+	ct.st.SetSelections(Selection{})
+	for _, cmd := range []Command{Unfold, ToggleFold, UnfoldAll, UnfoldRecursive} {
+		ct.st.Fold(0)
+		if got := ct.st.Folded(); !slices.Equal(got, []int{0}) {
+			t.Fatalf("State.Fold with NoFolding folded %v, want [0]", got)
+		}
+		if !ct.st.Run(cmd) || len(ct.st.Folded()) != 0 {
+			t.Fatalf("%v with NoFolding left %v folded", cmd, ct.st.Folded())
+		}
+	}
+	ct.st.NoFolding = false
+	ct.tt.Frame()
+	ct.key(ui.Cmd, ui.KeyK)
+	ct.key(ui.Cmd, ui.Key0)
+	if got := ct.st.Folded(); !slices.Equal(got, []int{0}) {
+		t.Fatalf("Fold All folded %v, want [0]", got)
+	}
+}
+
 // TestCodeEditorCJKWords moves and deletes by words in Chinese and
 // Japanese: a character at a time, as they have no spaces (#668).
 func TestCodeEditorCJKWords(t *testing.T) {
