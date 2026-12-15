@@ -2049,8 +2049,8 @@ object Event {
         w.int(id)
         return w.toByteArray()
     }
-    /** a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse" */
-    @JvmStatic fun touch(id: Long, pointer: Long, phase: String, kind: String, x: Double, y: Double, pressure: Double, buttons: Long, time: Double): ByteArray {
+    /** a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse"; Time is seconds of the host's monotonic clock, and pen angles are degrees */
+    @JvmStatic fun touch(id: Long, pointer: Long, phase: String, kind: String, x: Double, y: Double, pressure: Double, buttons: Long, time: Double, tiltX: Long, tiltY: Long, twist: Long): ByteArray {
         val w = WireWriter()
         w.uvarint(47)
         w.int(id)
@@ -2062,6 +2062,9 @@ object Event {
         w.float(pressure)
         w.int(buttons)
         w.float(time)
+        w.int(tiltX)
+        w.int(tiltY)
+        w.int(twist)
         return w.toByteArray()
     }
     /** a mouse's or a trackpad's scrolling, in DIPs */

@@ -2230,8 +2230,8 @@ public enum Event {
         w.int(id)
         return w.buf
     }
-    /// a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse"
-    public static func touch(id: Int, pointer: Int, phase: String, kind: String, x: Double, y: Double, pressure: Double, buttons: Int, time: Double) -> [UInt8] {
+    /// a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse"; Time is seconds of the host's monotonic clock, and pen angles are degrees
+    public static func touch(id: Int, pointer: Int, phase: String, kind: String, x: Double, y: Double, pressure: Double, buttons: Int, time: Double, tiltX: Int, tiltY: Int, twist: Int) -> [UInt8] {
         var w = WireWriter()
         w.uvarint(47)
         w.int(id)
@@ -2243,6 +2243,9 @@ public enum Event {
         w.float(pressure)
         w.int(buttons)
         w.float(time)
+        w.int(tiltX)
+        w.int(tiltY)
+        w.int(twist)
         return w.buf
     }
     /// a mouse's or a trackpad's scrolling, in DIPs

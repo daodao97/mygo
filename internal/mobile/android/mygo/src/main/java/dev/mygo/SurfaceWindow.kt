@@ -25,6 +25,24 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToLong
+import kotlin.math.sin
+
+private fun stylusTilt(e: MotionEvent, pointer: Int, history: Int = -1): Pair<Long, Long> {
+    val tilt = if (history < 0) e.getAxisValue(MotionEvent.AXIS_TILT, pointer)
+        else e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointer, history)
+    val orientation = if (history < 0) e.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointer)
+        else e.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pointer, history)
+    // Android's tilt is the angle off the screen's normal, and orientation
+    // where the tip points, clockwise from up: the pen leans the other way,
+    // which is what Pointer Events' angles tell, as Chromium converts them.
+    val lean = sin(tilt)
+    val x = atan2(-sin(orientation) * lean, cos(tilt))
+    val y = atan2(cos(orientation) * lean, cos(tilt))
+    return Math.toDegrees(x.toDouble()).roundToLong() to Math.toDegrees(y.toDouble()).roundToLong()
+}
 
 /**
  * A window showing native UI, which Go draws with OpenGL ES into the
@@ -544,7 +562,13 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
         override fun onHoverEvent(e: MotionEvent): Boolean {
             val d = density
             val phase = if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) "cancel" else "move"
-            Go.send(Event.touch(wid, 0, phase, "mouse", e.x / d, e.y / d, 0.0, 0, e.eventTime / 1000.0))
+            val kind = when (e.getToolType(0)) {
+                MotionEvent.TOOL_TYPE_STYLUS -> "pen"
+                else -> "mouse"
+            }
+            val (tiltX, tiltY) = if (kind == "pen") stylusTilt(e, 0) else 0L to 0L
+            val pressure = if (kind == "pen") e.getPressure(0).toDouble() else 0.0
+            Go.send(Event.touch(wid, 0, phase, kind, e.x / d, e.y / d, pressure, 0, e.eventTime / 1000.0, tiltX, tiltY, 0))
             return true
         }
 
@@ -568,18 +592,18 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
                 MotionEvent.TOOL_TYPE_STYLUS -> "pen"
                 else -> "touch"
             }
-            fun send(i: Int, phase: String) {
+            fun send(i: Int, phase: String, history: Int = -1) {
+                val (tiltX, tiltY) = if (kind(i) == "pen") stylusTilt(e, i, history) else 0L to 0L
+                val time = if (history < 0) e.eventTime else e.getHistoricalEventTime(history)
                 Go.send(Event.touch(wid, e.getPointerId(i).toLong(), phase, kind(i), e.getX(i) / d, e.getY(i) / d,
-                    e.getPressure(i).toDouble(), e.buttonState.toLong().coerceAtLeast(1), e.eventTime / 1000.0))
+                    e.getPressure(i).toDouble(), e.buttonState.toLong().coerceAtLeast(1), time / 1000.0, tiltX, tiltY, 0))
             }
             // The moves the system batched into this one since the last
             // frame, each at its own time, as VelocityTracker takes them:
             // on a fast screen most of the finger's way.
             fun sendHistory() {
                 for (h in 0 until e.historySize) for (i in 0 until e.pointerCount) {
-                    Go.send(Event.touch(wid, e.getPointerId(i).toLong(), "move", kind(i), e.getHistoricalX(i, h) / d,
-                        e.getHistoricalY(i, h) / d, e.getHistoricalPressure(i, h).toDouble(),
-                        e.buttonState.toLong().coerceAtLeast(1), e.getHistoricalEventTime(h) / 1000.0))
+                    send(i, "move", h)
                 }
             }
             when (e.actionMasked) {

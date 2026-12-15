@@ -2585,7 +2585,7 @@ type SurfaceDestroyedReply struct {
 func (m *SurfaceDestroyedReply) Encode(w *Writer) {
 }
 
-// TouchEvent is a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse".
+// TouchEvent is a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse"; Time is seconds of the host's monotonic clock, and pen angles are degrees.
 type TouchEvent struct {
 	ID       int
 	Pointer  int
@@ -2596,6 +2596,9 @@ type TouchEvent struct {
 	Pressure float64
 	Buttons  int
 	Time     float64
+	TiltX    int
+	TiltY    int
+	Twist    int
 }
 
 func (m *TouchEvent) Decode(r *Reader) {
@@ -2608,6 +2611,9 @@ func (m *TouchEvent) Decode(r *Reader) {
 	m.Pressure = r.Float()
 	m.Buttons = r.Int()
 	m.Time = r.Float()
+	m.TiltX = r.Int()
+	m.TiltY = r.Int()
+	m.Twist = r.Int()
 }
 
 // ScrollEvent is a mouse's or a trackpad's scrolling, in DIPs.

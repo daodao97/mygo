@@ -448,8 +448,8 @@ func (s *surface) touch(e *wire.TouchEvent) {
 		} else {
 			s.taps = 1
 		}
-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch})
-		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, Time: e.Time * 1000})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 	case "move":
 		if _, ok := s.fingers[e.Pointer]; !ok {
 			return
@@ -459,14 +459,14 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			d := s.spread()
 			if s.pinchDist > 0 && d > 0 {
 				cx, cy := s.center()
-				s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: cx, Y: cy, Touch: true, Pointer: platform.PointerTouch})
+				s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: cx, Y: cy, Touch: true, Pointer: platform.PointerTouch, Time: e.Time * 1000})
 				s.send(platform.SurfaceEvent{Kind: platform.PointerZoom, X: cx, Y: cy, Scale: d / s.pinchDist, Touch: true})
 			}
 			s.pinchDist = d
 			return
 		}
 		if s.touching && e.Pointer == s.primary {
-			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time})
+			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 		}
 	case "up", "cancel":
 		delete(s.fingers, e.Pointer)
@@ -483,7 +483,7 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			s.cancel()
 			return
 		}
-		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
 		s.lastTapX, s.lastTapY, s.lastTapTime = e.X, e.Y, e.Time
 	}
@@ -573,14 +573,17 @@ func (s *surface) mouse(e *wire.TouchEvent) {
 	switch e.Phase {
 	case "down":
 		s.mouseButton = button
-		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Button: button, Clicks: 1, Pointer: pointer, Pressure: pressure})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Button: button, Clicks: 1, Pointer: pointer, Pressure: pressure,
+			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	case "up":
 		// The one that went down: a release tells of none held any more.
-		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Button: s.mouseButton, Clicks: 1, Pointer: pointer})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Button: s.mouseButton, Clicks: 1, Pointer: pointer,
+			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	case "cancel":
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave})
 	default:
-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Pointer: pointer, Pressure: pressure})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Pointer: pointer, Pressure: pressure,
+			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	}
 }
 

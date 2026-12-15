@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"image"
 	pngenc "image/png"
+	"math"
 	"slices"
 	"strings"
 	"structs"
@@ -1059,7 +1060,36 @@ func swipeBack(deltaX float64) (back, ok bool) {
 func (s *surface) mouse(kind platform.SurfaceEventKind, ev id, button int) {
 	x, y := s.location(ev)
 	pointer, pressure := mouseDevice(ev)
-	s.send(platform.SurfaceEvent{Kind: kind, X: x, Y: y, Button: button, Clicks: sendInt(ev, "clickCount"), Mods: eventMods(ev), Pointer: pointer, Pressure: pressure})
+	var tiltX, tiltY, twist int
+	if pointer == platform.PointerPen && int16(sendInt(ev, "subtype")) == 1 {
+		tiltX, tiltY, twist = tabletAngles(ev)
+	}
+	s.send(platform.SurfaceEvent{Kind: kind, X: x, Y: y, Button: button, Clicks: sendInt(ev, "clickCount"), Mods: eventMods(ev),
+		Pointer: pointer, Pressure: pressure, Time: msgFloat(ev, sel("timestamp")) * 1000, TiltX: tiltX, TiltY: tiltY, Twist: twist})
+}
+
+// tabletAngles returns the pen's angles of an event with a tablet's
+// point, as Pointer Events have them.
+func tabletAngles(ev id) (tiltX, tiltY, twist int) {
+	tiltX, tiltY = tabletTilt(msgPoint(ev, sel("tilt")))
+	return tiltX, tiltY, normalizeTwist(float64(msgFloat32(ev, sel("rotation"))))
+}
+
+// tabletTilt returns the degrees of AppKit's tilt, from -1 to 1 on each
+// axis. Its y grows upward, away from the user, whatever the view's
+// coordinates; Pointer Events' tiltY grows toward the user.
+func tabletTilt(tilt NSPoint) (x, y int) {
+	degrees := func(v float64) int { return max(-90, min(90, int(math.Round(v*90)))) }
+	return degrees(tilt.X), degrees(-tilt.Y)
+}
+
+// normalizeTwist returns an angle in degrees as one from 0 to 359.
+func normalizeTwist(degrees float64) int {
+	twist := int(math.Round(degrees)) % 360
+	if twist < 0 {
+		twist += 360
+	}
+	return twist
 }
 
 // mouseDevice returns the device of a mouse event, by its subtype, and its
@@ -1088,7 +1118,9 @@ func (s *surface) tabletPoint(ev id) {
 	inWindow := msgRectToRect(s.w.win, sel("convertRectFromScreen:"), NSRect{Origin: p})
 	local := msgPointFromView(s.view, sel("convertPoint:fromView:"), inWindow.Origin, 0)
 	pressure := float64(msgFloat32(ev, sel("pressure")))
-	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: local.X, Y: local.Y, Mods: eventMods(ev), Pointer: platform.PointerPen, Pressure: pressure})
+	tiltX, tiltY, twist := tabletAngles(ev)
+	s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: local.X, Y: local.Y, Mods: eventMods(ev), Pointer: platform.PointerPen,
+		Pressure: pressure, Time: msgFloat(ev, sel("timestamp")) * 1000, TiltX: tiltX, TiltY: tiltY, Twist: twist})
 }
 
 // macKeys maps virtual key codes that do not type a character.

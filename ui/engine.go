@@ -637,10 +637,12 @@ type engine struct {
 	// repeat says the key the shortcut running took came as the
 	// auto-repeat of a key held (ShortcutRepeated).
 	repeat bool
-	// ptr is the device of the last pointer event and pressure how hard
-	// it pressed (PointerEvent.Pointer, Pressure).
-	ptr      PointerType
-	pressure float32
+	// The last pointer sample, for PointerEvent's device, pressure,
+	// timestamp and pen angles.
+	ptr                 PointerType
+	pressure            float32
+	pointerTime         float64
+	tiltX, tiltY, twist int
 	// inputs is the state of those features, an *inputState made on
 	// first use (inputmore.go).
 	inputs any

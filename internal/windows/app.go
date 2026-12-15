@@ -357,7 +357,7 @@ func wndProc(hwnd, m, wp, lp uintptr) uintptr {
 				return r
 			}
 		} else if s := b.surfaces[hwnd]; s != nil {
-			if r, ok := s.message(hwnd, uint32(m), wp, lp); ok {
+			if r, ok := s.penOrMessage(hwnd, uint32(m), wp, lp); ok {
 				return r
 			}
 		}

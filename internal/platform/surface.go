@@ -771,6 +771,15 @@ type SurfaceEvent struct {
 	// as a mouse, which the content takes for Pointer Events' default.
 	Pointer  PointerKind
 	Pressure float64
+	// Time is the pointer sample's timestamp in milliseconds of the
+	// platform's monotonic clock, including fractional milliseconds,
+	// or 0 where unavailable. It is not a wall-clock timestamp.
+	Time float64
+	// TiltX and TiltY are pen angles in degrees, from -90 to 90,
+	// positive toward the right and bottom of the surface. Twist is
+	// clockwise rotation around the pen's axis, from 0 to 359 degrees.
+	// Each is 0 where the device or backend does not report it.
+	TiltX, TiltY, Twist int
 	// Width and Height are the size of a finger's contact with the
 	// touchscreen in DIPs, of TouchDown and TouchMove, where the device
 	// tells it: 0 where it does not.

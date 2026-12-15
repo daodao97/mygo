@@ -85,6 +85,16 @@ type PointerEvent struct {
 	// signature pad widens its stroke with it.
 	Pointer  PointerType
 	Pressure float32
+	// Time is the sample's timestamp in milliseconds of the platform's
+	// monotonic clock, including fractional milliseconds, or 0 where
+	// unavailable, as of PointerCancel. It is not the time of day: compare
+	// it with other samples of the same pointer.
+	Time float64
+	// TiltX and TiltY are pen angles in degrees, from -90 to 90,
+	// positive toward the window's right and bottom. Twist is clockwise
+	// rotation around the pen's axis, from 0 to 359 degrees. Each is 0
+	// where the device does not tell it, and of PointerCancel.
+	TiltX, TiltY, Twist int
 }
 
 // PointerEventKind is what the pointer did.
@@ -400,6 +410,7 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	}
 	if ev.Kind >= platform.PointerMove && ev.Kind <= platform.PointerUp {
 		e.ptr, e.pressure = pointerOf(&ev, e.pressed != 0 || ev.Kind == platform.PointerDown)
+		e.pointerTime, e.tiltX, e.tiltY, e.twist = ev.Time, ev.TiltX, ev.TiltY, ev.Twist
 		e.lastTouch = ev.Touch
 	}
 	if ev.Touch && e.touch != nil && ev.Kind >= platform.PointerMove && ev.Kind <= platform.PointerLeave && e.touch.pointer(&ev) {
@@ -977,9 +988,12 @@ func (e *engine) pointerTo(id nodeID, k PointerEventKind, p Point, button, click
 	r := e.absRect(id)
 	at := e.unpose(id, p)
 	ev := PointerEvent{Kind: k, X: at.X - r.X, Y: at.Y - r.Y, Window: p, Button: button, Clicks: clicks, Mods: e.mods,
-		Pointer: e.ptr, Pressure: e.pressure}
+		Pointer: e.ptr, Pressure: e.pressure, Time: e.pointerTime, TiltX: e.tiltX, TiltY: e.tiltY, Twist: e.twist}
 	if k == PointerRelease || k == PointerCancel {
 		ev.Pressure = 0
+	}
+	if k == PointerCancel {
+		ev.Time, ev.TiltX, ev.TiltY, ev.Twist = 0, 0, 0, 0
 	}
 	e.handle(func() { x.onPointer(ev) })
 }
