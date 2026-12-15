@@ -131,9 +131,7 @@ func (f *fingers) swipeTo(x float32) {
 func (f *fingers) giveUpSwipe() {
 	if v := f.swipe; v != nil {
 		f.swipe = nil
-		if v.peek != nil {
-			v.peekGiveUp()
-		}
+		v.peekGiveUp()
 	}
 }
 
@@ -219,7 +217,7 @@ func (v *routeView) peekStart(prev *routeEntry) {
 	v.still(under)
 	under.frame.baseResolved(&lower)
 	p.side = side
-	v.peek, v.peekX, v.unpeek = p, 0, p.end
+	v.peek, v.peekX, v.unpeek, v.giveUp = p, 0, p.end, v.peekGiveUp
 	v.peekAt(0)
 }
 
@@ -265,8 +263,11 @@ func (v *routeView) still(pg *routePage) {
 }
 
 // peekGiveUp slides the page shown back over the page before, which then
-// hides.
+// hides. It does nothing once the gesture ended or was given up.
 func (v *routeView) peekGiveUp() {
+	if v.peek == nil || v.peek.settle != nil {
+		return
+	}
 	e := v.c.e
 	upper, lower, at := v.slide()
 	x := v.peekX
@@ -287,9 +288,6 @@ func (v *routeView) peekGiveUp() {
 		move(shown, at(upper, 100*x), upper)
 	}
 	move(p.under, at(lower, -30*(1-x)), at(lower, -30))
-	if p.settle != nil {
-		p.settle()
-	}
 	p.settle = e.settleAfter(anim.length()+anim.Delay, func() {
 		p.settle = nil
 		if v.peek == p {
@@ -310,7 +308,7 @@ func (p *pagePeek) end(reset bool) {
 		p.settle = nil
 	}
 	if v.peek == p {
-		v.peek, v.peekX, v.unpeek = nil, 0, nil
+		v.peek, v.peekX, v.unpeek, v.giveUp = nil, 0, nil, nil
 	}
 	for _, child := range slices.Backward(p.inner) {
 		pg := child.page

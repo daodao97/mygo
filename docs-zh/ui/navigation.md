@@ -80,6 +80,27 @@ func (app *notesApp) sidebar() {
 
 在[从右到左](right-to-left.md)的界面中，`Alt+Right` 后退，`Alt+Left` 前进。
 
+## 导航前询问
+
+路由器前往另一个页面之前会询问 `BeforeNavigate`，无论由什么发起：`Push` 和路由器的其他方法、链接、后退和前进的按钮与按键、返回滑动，以及浏览器自己的按钮和地址栏。适合放在这里的是对许多页面都成立的规则，例如需要登录的页面：
+
+```go
+app.router.BeforeNavigate = func(ev ui.NavigationEvent) bool {
+	if strings.HasPrefix(ev.To, "/admin") && !app.signedIn.Peek() {
+		app.next = ev.To
+		app.router.Push("/login")
+		return false
+	}
+	return true
+}
+```
+
+`ev.From` 和 `ev.To` 是 `/notes/42?tab=info` 这样的位置，`ev.Kind` 是 `ui.NavigatePush`、`NavigateReplace`、`NavigateBack` 或 `NavigateForward`。返回 `false` 会留在当前页面：滑动的页面会滑回原位，浏览器会回到该页面的地址。在其中前往另一个页面会取代所询问的导航，无论返回什么，并且不会再次询问。
+
+它必须立即回答。要先询问用户，请返回 `false` 并打开对话框，在用户同意后从那里导航，并让 `BeforeNavigate` 放行。如果只是防止用户误按后退而丢失修改，请使用 [`PreventPop`](#手机)，它会提前告诉 iOS 页面要留下：在系统栈中，被 `BeforeNavigate` 留下的页面会先离开屏幕再回来。
+
+`NewRouter` 给出的页面不会询问，但浏览器打开应用时地址中的页面会询问。
+
 ## 页面过渡
 
 `Router.Transition` 选择页面如何相互替换：
@@ -99,7 +120,7 @@ func (app *notesApp) sidebar() {
 
 ## 浏览器历史记录
 
-在浏览器中，窗口挂载的第一个路由器会跟随标签页的历史记录。后退、前进和重新加载都会打开 URL 指向的页面。默认使用 URL 片段（`ui.HistoryHash`，如 `#/notes/42`）。在 `View` 前把 `HistoryMode` 设为 `ui.HistoryMemory`，就可以把标签页的历史记录留给其他路由器。
+在浏览器中，窗口挂载的第一个路由器会跟随标签页的历史记录。后退、前进和重新加载都会打开 URL 指向的页面。与浏览器一样，路由器在浏览器中最多保留 50 个历史页面，在其他平台上最多 100 个。默认使用 URL 片段（`ui.HistoryHash`，如 `#/notes/42`）。在 `View` 前把 `HistoryMode` 设为 `ui.HistoryMemory`，就可以把标签页的历史记录留给其他路由器。
 
 要使用路径和查询参数，在 `View` 前把 `HistoryMode` 设为 `ui.HistoryPath`。例如，应用部署在 `/app/` 下时，访问 `/app/auth/callback?code=abc&state=xyz` 会打开 `/auth/callback`，`router.Query("code")` 返回 `"abc"`。打开 `/app/` 本身则显示传给 `NewRouter` 的页面。
 
@@ -207,4 +228,4 @@ case r.Match("/notes/{id}/edit"):
 	app.editor(r.Param("id"))
 ```
 
-`PreventPop` 接受一个 bool，或给出 bool 的信号、memo 或函数，并在页面存在期间一直跟随它。它为真时，后退键及其快捷键、`ui.BackButton`、返回滑动、Android 的返回和系统栈的返回按钮都会调用 `OnPopAttempt` 而不是返回；从它上面推入的页面返回时，也不会越过它。在 iOS 上，系统栈中 UIKit 的滑动返回在此期间关闭。`router.Back()` 和路由器的其他方法仍然可以离开该页面；浏览器自己的后退按钮无法阻止。
+`PreventPop` 接受一个 bool，或给出 bool 的信号、memo 或函数，并在页面存在期间一直跟随它。它为真时，后退键及其快捷键、`ui.BackButton`、返回滑动、Android 的返回和系统栈的返回按钮都会调用 `OnPopAttempt` 而不是返回；从它上面推入的页面返回时，也不会越过它。在 iOS 上，系统栈中 UIKit 的滑动返回在此期间关闭。`router.Back()` 和路由器的其他方法仍然可以离开该页面；浏览器自己的后退按钮也会离开页面，它会询问 [`BeforeNavigate`](#导航前询问)。

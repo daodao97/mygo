@@ -792,3 +792,156 @@ func TestRouterPreventPop(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterSystemStackBeforeNavigate(t *testing.T) {
+	// Android (!moves): blocking SurfaceStackPopped keeps router and stack untouched.
+	sa := &stackHost{can: true, moves: false}
+	ra := NewRouter("/")
+	ra.SystemStack = true
+	allowA := true
+	ra.BeforeNavigate = func(NavigationEvent) bool { return allowA }
+	tta := stackTester(sa, ra, nil)
+	defer tta.Close()
+	ra.Push("/notes")
+	tta.Frame()
+	stacksBefore := len(sa.stacks)
+	allowA = false
+	tta.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+	if ra.Path() != "/notes" || len(sa.stacks) != stacksBefore {
+		t.Fatalf("Android blocked pop: path=%q stacks %d->%d", ra.Path(), stacksBefore, len(sa.stacks))
+	}
+
+	// Android (!moves): redirecting inside BeforeNavigate updates the native stack.
+	ra.BeforeNavigate = func(ev NavigationEvent) bool {
+		if ev.Kind == NavigateBack {
+			ra.Replace("/notes/9")
+			return false
+		}
+		return true
+	}
+	tta.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+	if got, _ := sa.titles(); ra.Path() != "/notes/9" || !slices.Equal(got, []string{"Home", "Note 9"}) {
+		t.Fatalf("Android redirected pop: path=%q stack=%q", ra.Path(), got)
+	}
+
+	// iOS (moves): UIKit already popped before sending SurfaceStackPopped, so
+	// blocking re-syncs SetStack with the retained stack.
+	si := &stackHost{can: true, moves: true}
+	ri := NewRouter("/")
+	ri.SystemStack = true
+	allowI := true
+	ri.BeforeNavigate = func(NavigationEvent) bool { return allowI }
+	tti := stackTester(si, ri, nil)
+	defer tti.Close()
+	ri.Push("/notes")
+	tti.Frame()
+	ri.Push("/notes/7")
+	tti.Frame()
+	stacksBefore = len(si.stacks)
+	shownBefore := si.shown
+	allowI = false
+	tti.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 2})
+	if ri.Path() != "/notes/7" || len(si.stacks) != stacksBefore+1 {
+		t.Fatalf("iOS blocked pop: path=%q stacks %d->%d", ri.Path(), stacksBefore, len(si.stacks))
+	}
+	if got, _ := si.titles(); !slices.Equal(got, []string{"Home", "Notes", "Note 7"}) {
+		t.Fatalf("iOS blocked pop re-synced wrong stack: %q", got)
+	}
+	if si.shown != shownBefore+1 {
+		t.Errorf("iOS blocked pop shown=%d, want %d", si.shown, shownBefore+1)
+	}
+
+	// iOS (moves): redirecting inside BeforeNavigate updates SetStack once with the new screen.
+	stacksBefore = len(si.stacks)
+	ri.BeforeNavigate = func(ev NavigationEvent) bool {
+		if ev.Kind == NavigateBack {
+			ri.Replace("/notes/9")
+			return false
+		}
+		return true
+	}
+	tti.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 2})
+	if got, _ := si.titles(); ri.Path() != "/notes/9" || len(si.stacks) != stacksBefore+1 || !slices.Equal(got, []string{"Home", "Notes", "Note 9"}) {
+		t.Fatalf("iOS redirected pop: path=%q stacks %d->%d titles=%q", ri.Path(), stacksBefore, len(si.stacks), got)
+	}
+
+	// iOS (moves): blocked pop resets titleScrollTold so the rebuilt native
+	// controller receives the scroll offset again.
+	st := &stackHost{can: true, moves: true}
+	rt := NewRouter("/a")
+	rt.SystemStack = true
+	ttt := phoneTester(st, func() {
+		rt.View(func(*Route) {
+			ScrollView().Label("content").Style(fillStyle).Children(func() {
+				Box().Style(style.Height(2000), style.NoShrink(true))
+			})
+		})
+	}, 400, 600)
+	defer ttt.Close()
+	th := &titleScrollHost{testHost: ttt.h}
+	ttt.e.host = th
+	rt.Push("/a/b")
+	ttt.Frame()
+	ttt.Scroll(Point{X: 200, Y: 300}, 0, 120)
+	ttt.Frame()
+	scrollCount := len(th.scrolls)
+	rt.BeforeNavigate = func(NavigationEvent) bool { return false }
+	ttt.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+	ttt.Frame()
+	if len(th.scrolls) <= scrollCount || th.scrolls[len(th.scrolls)-1] != 120 {
+		t.Fatalf("iOS blocked pop did not resend title scroll: %v (count before=%d)", th.scrolls, scrollCount)
+	}
+
+	// PreventPop runs before BeforeNavigate on user back attempts, then
+	// BeforeNavigate guards the pop once PreventPop is cleared.
+	for _, moves := range []bool{false, true} {
+		sh := &stackHost{can: true, moves: moves}
+		r := NewRouter("/")
+		r.SystemStack = true
+		dirty := NewSignal(true)
+		var attempts, guardCalls int
+		allow := true
+		r.BeforeNavigate = func(NavigationEvent) bool {
+			guardCalls++
+			return allow
+		}
+		tt := phoneTester(sh, func() {
+			r.View(func(rt *Route) {
+				switch {
+				case rt.Match("/"):
+					rt.Title("Home")
+				case rt.Match("/edit"):
+					rt.Title("Edit")
+					rt.PreventPop(dirty)
+					rt.OnPopAttempt(func() { attempts++ })
+				}
+			})
+		}, 400, 600)
+		r.Push("/edit")
+		tt.Frame()
+		guardCalls = 0
+		allow = false
+		if moves {
+			tt.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopAttempt, ID: r.current().key})
+		} else {
+			tt.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+		}
+		if attempts != 1 || guardCalls != 0 || r.Path() != "/edit" {
+			tt.Close()
+			t.Fatalf("moves=%v with PreventPop: attempts=%d guardCalls=%d path=%q", moves, attempts, guardCalls, r.Path())
+		}
+		dirty.Set(false)
+		tt.Frame()
+		tt.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+		if guardCalls != 1 || r.Path() != "/edit" {
+			tt.Close()
+			t.Fatalf("moves=%v blocked by BeforeNavigate: guardCalls=%d path=%q", moves, guardCalls, r.Path())
+		}
+		allow = true
+		tt.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+		tt.Close()
+		if guardCalls != 2 || r.Path() != "/" {
+			t.Fatalf("moves=%v allowed after PreventPop cleared: guardCalls=%d path=%q", moves, guardCalls, r.Path())
+		}
+	}
+}

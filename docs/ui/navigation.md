@@ -102,6 +102,42 @@ Users move back and forward with:
 In a [right-to-left](right-to-left.md) interface, `Alt+Right` goes back
 and `Alt+Left` forward.
 
+## Asking before navigation
+
+`BeforeNavigate` is asked before the router goes to another page, whatever
+asks for it: `Push` and the router's other methods, links, the back and
+forward buttons and keys, a swipe back, and a browser's own buttons and
+address bar. It is the place for what holds for many pages, as those that
+need an account:
+
+```go
+app.router.BeforeNavigate = func(ev ui.NavigationEvent) bool {
+	if strings.HasPrefix(ev.To, "/admin") && !app.signedIn.Peek() {
+		app.next = ev.To
+		app.router.Push("/login")
+		return false
+	}
+	return true
+}
+```
+
+`ev.From` and `ev.To` are locations, as `/notes/42?tab=info`, and `ev.Kind`
+is `ui.NavigatePush`, `NavigateReplace`, `NavigateBack` or
+`NavigateForward`. Returning `false` stays on the page shown: a swipe slides
+its page back, and a browser returns to the page's address. Going to another
+page inside it takes the place of what it was asked about, whatever it
+returns, and is not asked about again.
+
+It answers at once. To ask the user first, return `false`, open a dialog, and
+navigate from there once they agree, with `BeforeNavigate` letting it
+through. To keep edits from a press of Back alone, use
+[`PreventPop`](#phones), which tells iOS ahead that the page stays: in the
+system's stack, a page that `BeforeNavigate` keeps goes off the screen and
+comes back.
+
+The page given to `NewRouter` is not asked about, but the one in the address
+a browser opens the app with is.
+
 ## Page transitions
 
 `Router.Transition` chooses how pages replace each other:
@@ -150,7 +186,8 @@ it instant. Pushing another page uses that next page’s settings.
 ## Browser history
 
 In a browser, the first router a window mounts follows the tab's history.
-Back, forward and reload open the page in the URL. By default the router
+Back, forward and reload open the page in the URL. The router keeps up to
+50 pages of history there, as browsers do, and 100 elsewhere. By default the router
 uses the fragment (`ui.HistoryHash`, as in `#/notes/42`). Set `HistoryMode`
 to `ui.HistoryMemory` before `View` to leave the tab to another router.
 
@@ -328,5 +365,5 @@ shortcuts, `ui.BackButton`, a swipe back, Android's back and the back button
 of the system's stack call `OnPopAttempt` instead of going back, and nothing
 the user goes back with goes past the page from one pushed over it. On iOS,
 UIKit's swipe in the system's stack is off meanwhile. `router.Back()` and
-the router's other methods still leave the page, and a browser's own Back
-button cannot be prevented.
+the router's other methods still leave the page, as does a browser's own Back
+button, which [`BeforeNavigate`](#asking-before-navigation) is asked about.

@@ -196,8 +196,15 @@ func (st *routerStack) popped(n int) {
 		f.titleScrollTold = false
 	}
 	if r := st.router; r.stackMoves {
-		// Its screens are gone, whatever the page wants.
+		// Its screens are gone, whatever the page wants: the surface hears
+		// of those the router keeps.
+		st.sent = nil
+		rev := r.signal().Peek()
 		r.Go(min(0, n-1-r.at))
+		if r.signal().Peek() == rev {
+			// BeforeNavigate stays on the page: its screens come back.
+			reactive.Untrack(func() struct{} { st.sync(st.screens()); return struct{}{} })
+		}
 	} else if r.at >= n {
 		r.userBack(r.at - n + 1)
 	}

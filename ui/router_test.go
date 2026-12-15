@@ -135,12 +135,12 @@ func TestRouterHistory(t *testing.T) {
 	if r.pageAt(r.current(), 0) == page {
 		t.Error("replacing with another path kept the page")
 	}
-	// The history holds a hundred entries.
+	// The history holds its last entries.
 	for i := range 150 {
 		r.Push(fmt.Sprintf("/n/%d", i))
 	}
 	r.Go(-1000)
-	if len(r.entries) != maxHistory || r.Location() != "/n/50" {
+	if len(r.entries) != maxHistory || r.Location() != fmt.Sprintf("/n/%d", 150-maxHistory) {
 		t.Errorf("%d entries, the first %q", len(r.entries), r.Location())
 	}
 }

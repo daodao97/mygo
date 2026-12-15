@@ -460,10 +460,11 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         vc.setTitleScroll(y)
     }
 
-    /// cover leaves in vc a snapshot of what the window shows, over it.
+    /// cover leaves in vc a snapshot of what the window shows, over it. A
+    /// window that has yet to show vc's page leaves the one there is.
     private func cover(_ vc: ScreenController, _ w: HostWindow) {
-        uncover(vc)
-        guard w.superview === vc.view, !w.isHidden, let s = w.snapshotView(afterScreenUpdates: false) else { return }
+        guard w.superview === vc.view, !w.isHidden, vc.snapshot == nil,
+              let s = w.snapshotView(afterScreenUpdates: false) else { return }
         s.frame = w.frame
         s.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         vc.add(s)
