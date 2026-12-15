@@ -109,8 +109,15 @@ type node struct {
 	live bool
 }
 
-// dirtyKidMany marks a node with more than one child needing layout.
-const dirtyKidMany = ^nodeID(0)
+// What dirtyKid holds in place of a child's id, above every id.
+const (
+	// dirtyKidSome marks a node with several children to lay out, each for
+	// what is in it (mark): nothing says their places changed.
+	dirtyKidSome = ^nodeID(0) - 1
+	// dirtyKidMany marks a node whose children all lay out again, as one's
+	// place among them may have changed (reslot).
+	dirtyKidMany = ^nodeID(0)
+)
 
 // Flags of a node.
 const (
@@ -831,8 +838,8 @@ func (e *engine) mark(id nodeID, bits uint32) {
 			if pn.dirty&(dirtyLayout<<16) == 0 {
 				pn.dirtyKid = child
 				e.tightDirty = append(e.tightDirty, p)
-			} else if pn.dirtyKid != child {
-				pn.dirtyKid = dirtyKidMany
+			} else if pn.dirtyKid != child && pn.dirtyKid != dirtyKidMany {
+				pn.dirtyKid = dirtyKidSome
 			}
 			pn.dirty |= up
 			// Clear cached intrinsic/height measurements on this boundary and
@@ -868,14 +875,14 @@ func (e *engine) mark(id nodeID, bits uint32) {
 			}
 			if pn.dirty&(dirtyLayout<<16) == 0 {
 				pn.dirtyKid = child
-			} else if pn.dirtyKid != child {
-				pn.dirtyKid = dirtyKidMany
+			} else if pn.dirtyKid != child && pn.dirtyKid != dirtyKidMany {
+				pn.dirtyKid = dirtyKidSome
 			}
 		}
 		// A group (Show, For, Dynamic), an unlaid node, or a deferred node
 		// still carries its own dirty bits even while its parent is clean,
 		// so its bits tell nothing of what is marked above.
-		if pn.dirty&up == up && (lay == 0 || pn.dirtyKid == child || pn.dirtyKid == dirtyKidMany) && pn.kind != kindGroup && pn.laid && !pn.deferred {
+		if pn.dirty&up == up && (lay == 0 || pn.dirtyKid == child || pn.dirtyKid >= dirtyKidSome) && pn.kind != kindGroup && pn.laid && !pn.deferred {
 			if lay != 0 {
 				for q := pn.parent; q != 0; q = e.nodes[q].parent {
 					qn := &e.nodes[q]
