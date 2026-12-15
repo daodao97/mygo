@@ -2108,17 +2108,20 @@ type TerminatingReply struct {
 func (m *TerminatingReply) Encode(w *Writer) {
 }
 
-// ResizedEvent is the window's size in DIPs, the scale, and the insets of what covers it: the system's bars, the cutout, the keyboard.
+// ResizedEvent is the window's size in DIPs, the scale, and the insets of what covers it: the system's bars, the cutout, the keyboard; the regions the system reserves, as x, y, width and height in DIPs each: where the screen divides in two (a foldable's fold) and what it occludes (a camera); and the edge the system stands its bars on in a column, "left" or "right", or "".
 type ResizedEvent struct {
-	ID         int
-	Width      float64
-	Height     float64
-	Scale      float64
-	SafeTop    float64
-	SafeLeft   float64
-	SafeBottom float64
-	SafeRight  float64
-	Keyboard   float64
+	ID          int
+	Width       float64
+	Height      float64
+	Scale       float64
+	SafeTop     float64
+	SafeLeft    float64
+	SafeBottom  float64
+	SafeRight   float64
+	Keyboard    float64
+	Divisions   []float64
+	Occlusions  []float64
+	VerticalBar string
 }
 
 func (m *ResizedEvent) Decode(r *Reader) {
@@ -2131,6 +2134,9 @@ func (m *ResizedEvent) Decode(r *Reader) {
 	m.SafeBottom = r.Float()
 	m.SafeRight = r.Float()
 	m.Keyboard = r.Float()
+	m.Divisions = r.Floats()
+	m.Occlusions = r.Floats()
+	m.VerticalBar = r.String()
 }
 
 // BackGestureEvent is the system's gesture of going back, as it goes: Phase is "started", "progress" or "cancelled".

@@ -151,7 +151,8 @@ func (p Placement) margin() float32 {
 	return p.EdgeMargin
 }
 
-// Side is a side of an overlay's anchor.
+// Side is a side of an overlay's anchor (Placement), or of the window
+// (Reserved).
 type Side uint8
 
 const (

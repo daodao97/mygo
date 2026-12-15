@@ -357,11 +357,20 @@ class HostWindow: UIView {
     /// It opens in a scene of its own, on iPad.
     var ownScene = false
     private var lastSize: [Double] = []
+    private var lastReserved = Reserved()
 
     init(id: Int) {
         self.id = id
         super.init(frame: Host.shared.root.view.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // The edge of the vertical bar may change with no layout to follow.
+        #if canImport(UIKit, _version: 9127.1)
+        if #available(iOS 27.1, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) { (w: HostWindow, _) in
+                w.reportSize()
+            }
+        }
+        #endif
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -375,6 +384,37 @@ class HostWindow: UIView {
         return max(0, bounds.maxY - local.minY)
     }
 
+    /// What the system keeps of the window, as Resized tells it.
+    private struct Reserved: Equatable {
+        var divisions: [Double] = []
+        var occlusions: [Double] = []
+        var verticalBar = ""
+    }
+
+    /// The active reserved regions and the edge of the vertical bar, of iOS
+    /// 27.1 and later (the iPhone Duo): none before it, or built with an
+    /// Xcode whose SDK has no such API.
+    private var reserved: Reserved {
+        var r = Reserved()
+        // UIKit 9127.1 is that of the iOS 27.1 SDK, which has them.
+        #if canImport(UIKit, _version: 9127.1)
+        if #available(iOS 27.1, *) {
+            let flat = { (regions: [UIView.ReservedRegion]) in
+                regions.flatMap { [Double($0.frame.minX), Double($0.frame.minY), Double($0.frame.width), Double($0.frame.height)] }
+            }
+            r.divisions = flat(reservedRegions(kind: .division))
+            r.occlusions = flat(reservedRegions(kind: .occlusion))
+            let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            switch traitCollection.verticalBarEdge {
+            case .leading: r.verticalBar = rtl ? "right" : "left"
+            case .trailing: r.verticalBar = rtl ? "left" : "right"
+            default: break
+            }
+        }
+        #endif
+        return r
+    }
+
     /// Tells Go the window's size and what covers it, when they changed.
     func reportSize() {
         var s = holder == nil ? safeAreaInsets : .zero
@@ -384,10 +424,13 @@ class HostWindow: UIView {
         let scale = window?.screen.scale ?? traitCollection.displayScale
         let size = [Double(bounds.width), Double(bounds.height), Double(scale), Double(s.top), Double(s.left),
                     Double(s.bottom), Double(s.right), Double(keyboardCover)]
-        if size == lastSize || bounds.width == 0 { return }
+        let r = holder == nil ? reserved : Reserved()
+        if size == lastSize && r == lastReserved || bounds.width == 0 { return }
         lastSize = size
+        lastReserved = r
         Go.send(Event.resized(id: id, width: size[0], height: size[1], scale: size[2], safeTop: size[3],
-                              safeLeft: size[4], safeBottom: size[5], safeRight: size[6], keyboard: size[7]))
+                              safeLeft: size[4], safeBottom: size[5], safeRight: size[6], keyboard: size[7],
+                              divisions: r.divisions, occlusions: r.occlusions, verticalBar: r.verticalBar))
     }
 
     override func safeAreaInsetsDidChange() {

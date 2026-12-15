@@ -117,6 +117,7 @@ func (e *engine) setZoom(z float32) {
 	e.changed(e.zoomSig)
 	e.setSize(zs.w, zs.h, zs.scale)
 	e.setInsets(zs.insets)
+	e.setReserved(e.reserved)
 	if bar, ok := e.bar.(*reactive.Signal[TitleBar]); ok {
 		if h, ok := e.host.(titleBarHost); ok {
 			e.handle(func() { bar.Set(e.titleBar(h)) })

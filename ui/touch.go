@@ -338,6 +338,9 @@ func (f *fingers) surface(s platform.Surface) {
 	if in, ok := s.(platform.InsetSurface); ok {
 		f.e.setInsets(in.Insets())
 	}
+	if r, ok := s.(platform.ReservedSurface); ok {
+		f.e.setReserved(r.Reserved())
+	}
 }
 
 // lowMemory lets go of the text shaped, which the next frames shape again.
