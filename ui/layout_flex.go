@@ -1735,7 +1735,9 @@ func (e *engine) layoutTight() {
 		}
 		if e.underHidden(id) {
 			// Inside a hidden element, as a page a router keeps: it keeps
-			// its marks and lays out as that shows again.
+			// its marks and lays out as that shows again, which finds it by
+			// the marks of what holds it.
+			e.markToHidden(id)
 			continue
 		}
 		e.layWIndep, e.layHIndep = true, true
@@ -1758,6 +1760,23 @@ func (e *engine) underHidden(id nodeID) bool {
 		}
 	}
 	return false
+}
+
+// markToHidden marks what holds id, up to the hidden element, as holding a
+// node to lay out: mark stopped at id, a boundary (tightDirty).
+func (e *engine) markToHidden(id nodeID) {
+	for child, p := id, e.n(id).parent; p != 0; child, p = p, e.n(p).parent {
+		n := e.n(p)
+		if n.dirty&(dirtyLayout<<16) == 0 {
+			n.dirtyKid = child
+		} else if n.dirtyKid != child {
+			n.dirtyKid = dirtyKidMany
+		}
+		n.dirty |= dirtyLayout << 16
+		if n.flags&flagHidden != 0 && !e.overHidden(p) {
+			return
+		}
+	}
 }
 
 // tryArrangeSingleText arranges a plain box holding a single non-wrapping text

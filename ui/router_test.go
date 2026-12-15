@@ -1006,3 +1006,101 @@ func TestRouteLocation(t *testing.T) {
 		t.Errorf("timers left running: %d", n)
 	}
 }
+
+// TestRouterHiddenPageNestedLayout: what changed in a fixed-size box of a
+// hidden page, inside others that did not, is laid out as the page shows
+// again: a card that lost a row has no room for it.
+func TestRouterHiddenPageNestedLayout(t *testing.T) {
+	for _, tr := range []PageTransition{PageNone, PageAuto} {
+		r := NewRouter("/a")
+		r.Transition = tr
+		more := NewSignal(true)
+		var card Element
+		tt := NewTester(func() {
+			r.View(func(rt *Route) {
+				if rt.Path() != "/a" {
+					return
+				}
+				Column().Style(style.Grow(1)).Children(func() {
+					card = Column().Style(style.Padding(6))
+					card.Children(func() {
+						Show(more, func() { Box().Style(style.Size(20)) })
+					})
+				})
+			})
+		}, 300, 300)
+		for _, on := range []bool{false, true} {
+			r.Push("/b")
+			tt.Advance(2 * time.Second)
+			more.Set(on)
+			tt.Frame()
+			r.Back()
+			tt.Advance(2 * time.Second)
+			want := float32(12)
+			if on {
+				want = 32
+			}
+			if h := card.Bounds().H; h != want {
+				t.Errorf("transition %v, the row shown %v: back, the card is %v high, want %v", tr, on, h, want)
+			}
+		}
+		tt.Close()
+	}
+}
+
+// TestHiddenNestedLayout: the same in elements hidden with Hidden, one
+// inside the other, shown from the inside out, and in a row of a list.
+func TestHiddenNestedLayout(t *testing.T) {
+	outer, inner, more := NewSignal(false), NewSignal(false), NewSignal(true)
+	var card, row Element
+	fixed := func(h float32, f func()) {
+		Column().Style(style.Width(200), style.Height(h)).Children(func() {
+			Column().Style(style.Grow(1)).Children(f)
+		})
+	}
+	tt := NewTester(func() {
+		Column().Hidden(outer).Children(func() {
+			fixed(150, func() {
+				Column().Hidden(inner).Children(func() {
+					fixed(100, func() {
+						card = Column().Style(style.Padding(6))
+						card.Children(func() {
+							Show(more, func() { Box().Style(style.Size(20)) })
+						})
+					})
+				})
+			})
+			List(func() []int { return []int{1} }, func(i int) int { return i }, func(int, ListRow) {
+				fixed(60, func() {
+					row = Column().Style(style.Padding(6))
+					row.Children(func() {
+						Show(more, func() { Box().Style(style.Size(20)) })
+					})
+				})
+			}).Style(style.Height(100))
+		})
+	}, 300, 300)
+	defer tt.Close()
+	tt.Frame()
+	if c, r := card.Bounds().H, row.Bounds().H; c != 32 || r != 32 {
+		t.Fatalf("the card is %v high and the row's %v, want 32", c, r)
+	}
+	for _, on := range []bool{false, true} {
+		outer.Set(true)
+		inner.Set(true)
+		tt.Frame()
+		more.Set(on)
+		tt.Frame()
+		inner.Set(false)
+		tt.Frame()
+		outer.Set(false)
+		tt.Frame()
+		want := float32(12)
+		if on {
+			want = 32
+		}
+		if c, r := card.Bounds().H, row.Bounds().H; c != want || r != want {
+			t.Errorf("the box shown %v: the card is %v high and the row's %v, want %v", on, c, r, want)
+		}
+	}
+}
