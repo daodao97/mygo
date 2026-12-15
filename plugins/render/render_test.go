@@ -865,6 +865,7 @@ func TestCodecs(t *testing.T) {
 		comp := beeping(160, 90, 20, tone(440, sampleRate))
 		comp.Transparent = c.codec == ProRes4444
 		path := filepath.Join(dir, c.name)
+		t.Logf("encoding %s", c.name) // which one, should it hang
 		err := Video(context.Background(), comp, path, Options{Codec: c.codec})
 		if errors.Is(err, errors.ErrUnsupported) {
 			t.Logf("%s: %v", c.name, err)

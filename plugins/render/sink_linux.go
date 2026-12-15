@@ -3,6 +3,7 @@
 package render
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -30,6 +31,8 @@ var (
 	gstElementSetState     func(el uintptr, state int32) int32
 	gstElementGetBus       func(el uintptr) uintptr
 	gstBusTimedPopFiltered func(bus uintptr, timeout uint64, types uint32) uintptr
+	gstBusPost             func(bus, msg uintptr) int32
+	gstMessageNewCustom    func(kind uint32, src, structure uintptr) uintptr
 	gstMessageParseError   func(msg uintptr, gerr, debug *uintptr)
 	gstMiniObjectUnref     func(obj uintptr)
 	gstMiniObjectCopy      func(obj uintptr) uintptr
@@ -39,6 +42,7 @@ var (
 	gstElementFactoryFind  func(name string) uintptr
 	gstAppSrcPushBuffer    func(src, buf uintptr) int32
 	gstAppSrcEndOfStream   func(src uintptr) int32
+	gstAppSrcSetMaxBytes   func(src uintptr, n uint64)
 	gErrorFree             func(err uintptr)
 	gFree                  func(p uintptr)
 )
@@ -48,6 +52,7 @@ const (
 	gstStatePlaying = 4
 	gstMessageEOS   = 1 << 0
 	gstMessageError = 1 << 1
+	gstMessageApp   = 1 << 14 // GST_MESSAGE_APPLICATION
 	gstClockNone    = ^uint64(0)
 	// The offsets of a GstBuffer's PTS and duration, after its
 	// GstMiniObject and pool (GST_BUFFER_PTS, GST_BUFFER_DURATION).
@@ -78,6 +83,8 @@ func loadGStreamer() error {
 		purego.RegisterLibFunc(&gstElementSetState, gst, "gst_element_set_state")
 		purego.RegisterLibFunc(&gstElementGetBus, gst, "gst_element_get_bus")
 		purego.RegisterLibFunc(&gstBusTimedPopFiltered, gst, "gst_bus_timed_pop_filtered")
+		purego.RegisterLibFunc(&gstBusPost, gst, "gst_bus_post")
+		purego.RegisterLibFunc(&gstMessageNewCustom, gst, "gst_message_new_custom")
 		purego.RegisterLibFunc(&gstMessageParseError, gst, "gst_message_parse_error")
 		purego.RegisterLibFunc(&gstMiniObjectUnref, gst, "gst_mini_object_unref")
 		purego.RegisterLibFunc(&gstMiniObjectCopy, gst, "gst_mini_object_copy")
@@ -87,6 +94,7 @@ func loadGStreamer() error {
 		purego.RegisterLibFunc(&gstElementFactoryFind, gst, "gst_element_factory_find")
 		purego.RegisterLibFunc(&gstAppSrcPushBuffer, app, "gst_app_src_push_buffer")
 		purego.RegisterLibFunc(&gstAppSrcEndOfStream, app, "gst_app_src_end_of_stream")
+		purego.RegisterLibFunc(&gstAppSrcSetMaxBytes, app, "gst_app_src_set_max_bytes")
 		purego.RegisterLibFunc(&gErrorFree, glib, "g_error_free")
 		purego.RegisterLibFunc(&gFree, glib, "g_free")
 		gstInit(0, 0)
@@ -201,8 +209,16 @@ func busError(bus uintptr, timeout uint64) error {
 	if msg == 0 {
 		return nil
 	}
+	return messageError(msg)
+}
+
+func messageType(msg uintptr) uint32 { return *(*uint32)(unsafe.Add(cptr(msg), 64)) }
+
+// messageError returns the error msg says, nil for a message of another
+// type, and frees msg.
+func messageError(msg uintptr) error {
 	defer gstMiniObjectUnref(msg)
-	if *(*uint32)(unsafe.Add(cptr(msg), 64)) != gstMessageError {
+	if messageType(msg) != gstMessageError {
 		return nil
 	}
 	var gerr, debug uintptr
@@ -242,6 +258,7 @@ func probe(e gstEncoder, w, h int) error {
 
 // gstSink writes a video with a GStreamer pipeline.
 type gstSink struct {
+	ctx          context.Context
 	spec         videoSpec
 	pipe, bus    uintptr
 	video, audio uintptr
@@ -257,9 +274,11 @@ type gstSink struct {
 	at      int64
 	buf     []byte // straight BGRA when spec.alpha is set
 	stop    sync.Once
+	// unwatch ends what watch began.
+	unwatch func()
 }
 
-func newVideoSink(spec videoSpec, _ drawer) (sink, error) {
+func newVideoSink(ctx context.Context, spec videoSpec, _ drawer) (sink, error) {
 	if err := loadGStreamer(); err != nil {
 		return nil, err
 	}
@@ -307,7 +326,7 @@ func newVideoSink(spec videoSpec, _ drawer) (sink, error) {
 		desc += " appsrc name=audio format=time block=true max-bytes=192000 caps=\"audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved\"" +
 			" ! audioconvert ! " + aenc + " ! queue ! mux."
 	}
-	s := &gstSink{spec: spec}
+	s := &gstSink{ctx: ctx, spec: spec}
 	var gerr uintptr
 	s.pipe = gstParseLaunch(desc, &gerr)
 	if s.pipe == 0 || gerr != 0 {
@@ -330,11 +349,47 @@ func newVideoSink(spec videoSpec, _ drawer) (sink, error) {
 		}
 		return nil, fmt.Errorf("render: GStreamer: %w", err)
 	}
+	s.watch()
 	if s.audio != 0 {
 		s.sound.Add(1)
 		go s.pushSound()
 	}
 	return s, nil
+}
+
+// watch has the end of ctx wake whatever waits for the pipeline, which
+// may never get there: a push of a frame, as its appsrc is full no more,
+// and end, with a message of ours. The pipeline itself is stopped by free.
+func (s *gstSink) watch() {
+	woken := make(chan struct{})
+	stop := context.AfterFunc(s.ctx, func() {
+		defer close(woken)
+		gstAppSrcSetMaxBytes(s.video, 0) // no limit
+		gstBusPost(s.bus, gstMessageNewCustom(gstMessageApp, 0, 0))
+	})
+	s.unwatch = func() {
+		if !stop() {
+			<-woken
+		}
+	}
+}
+
+// end waits for the pipeline to write all it was given, and returns its
+// error, or ctx's when that ends first.
+func (s *gstSink) end() error {
+	// A busError since ctx's end took watch's message off the bus.
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	msg := gstBusTimedPopFiltered(s.bus, gstClockNone, gstMessageEOS|gstMessageError|gstMessageApp)
+	if messageType(msg) == gstMessageApp {
+		gstMiniObjectUnref(msg)
+		return s.ctx.Err()
+	}
+	if err := messageError(msg); err != nil {
+		return fmt.Errorf("render: GStreamer: %w", err)
+	}
+	return nil
 }
 
 // quote quotes a value of gst_parse_launch's.
@@ -448,7 +503,7 @@ func (s *gstSink) close() error {
 		return err
 	}
 	gstAppSrcEndOfStream(s.video)
-	err := busError(s.bus, gstClockNone)
+	err := s.end()
 	if err != nil {
 		// The muxer takes no more: stopping the pipeline flushes the
 		// sound's appsrc, whose push may be blocked.
@@ -459,16 +514,16 @@ func (s *gstSink) close() error {
 		err = s.soundErr
 	}
 	s.free()
-	if err != nil {
-		return fmt.Errorf("render: GStreamer: %w", err)
-	}
-	return nil
+	return err
 }
 
 func (s *gstSink) abort() { s.free() }
 
 func (s *gstSink) free() {
 	s.stop.Do(func() {
+		if s.unwatch != nil {
+			s.unwatch()
+		}
 		if s.pipe != 0 {
 			// Stopping flushes the appsrcs: a push blocked returns.
 			gstElementSetState(s.pipe, gstStateNull)
