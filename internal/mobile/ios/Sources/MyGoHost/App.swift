@@ -274,6 +274,12 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     /// UIKit tells a scroll view of a tap on the status bar, the only way it
     /// tells: this one shows nothing, and tells Go.
     private let statusBarTap = UIScrollView()
+    /// A view of no size at the top of the keyboard's layout guide: as the
+    /// guide moves, the view lays out again (keyboardFollowsGuide).
+    private let keyboardTop = UIView()
+    /// Ends the wait for the animation of the keyboard's last notification,
+    /// nil once it's over: the guide lags behind the keyboard till then.
+    private var keyboardSettling: DispatchWorkItem?
     /// What the app asked of the system's bars and the screen's orientation.
     var barStyle = "auto"
     var barsHidden = false
@@ -300,6 +306,16 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
         statusBarTap.contentOffset = CGPoint(x: 0, y: 1)
         statusBarTap.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
         view.addSubview(statusBarTap)
+        keyboardTop.isHidden = true
+        keyboardTop.isUserInteractionEnabled = false
+        keyboardTop.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyboardTop)
+        NSLayoutConstraint.activate([
+            keyboardTop.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboardTop.topAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            keyboardTop.widthAnchor.constraint(equalToConstant: 0),
+            keyboardTop.heightAnchor.constraint(equalToConstant: 0),
+        ])
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         nc.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -333,11 +349,40 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
             keyboardFrame = frame
             for w in Host.shared.windows.values { w.reportSize() }
         }
+        keyboardSettling?.cancel()
+        let settled = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.keyboardSettling = nil
+            if self.keyboardFollowsGuide() {
+                for w in Host.shared.windows.values { w.reportSize() }
+            }
+        }
+        keyboardSettling = settled
+        let duration = n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.1, execute: settled)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        _ = keyboardFollowsGuide()
         for w in Host.shared.windows.values { w.reportSize() }
+    }
+
+    /// Moves the keyboard showing to where its layout guide is, when the
+    /// keyboard moved without UIKit telling: folding an iPhone Duo with the
+    /// keyboard up moves it (half-open it takes the half below the fold), and
+    /// no keyboard notification comes. The guide also stands at the bottom
+    /// of the safe area while the keyboard comes up or floats, which says
+    /// nothing of it: only a guide above that counts, and only once the
+    /// keyboard's own animation is over. It reports whether it moved it.
+    private func keyboardFollowsGuide() -> Bool {
+        guard keyboardSettling == nil, let frame = keyboardFrame, let screen = view.window?.screen else { return false }
+        let guide = view.keyboardLayoutGuide.layoutFrame
+        if guide.minY >= view.bounds.maxY - view.safeAreaInsets.bottom - 0.5 { return false }
+        let top = view.convert(CGPoint(x: 0, y: guide.minY), to: screen.coordinateSpace).y
+        if abs(top - frame.minY) <= 0.5 { return false }
+        keyboardFrame = CGRect(x: frame.minX, y: top, width: frame.width, height: screen.bounds.maxY - top)
+        return true
     }
 
     override func viewSafeAreaInsetsDidChange() {
