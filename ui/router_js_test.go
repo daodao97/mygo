@@ -108,3 +108,25 @@ func TestRouterBasePath(t *testing.T) {
 		}
 	}
 }
+
+// After a reload at entry 2 the router has no record of entries 0 and 1.
+func TestRouterBrowserBackPastReload(t *testing.T) {
+	r := NewRouter("/detail")
+	r.base = 2
+	r.Transition = PageSlide
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/detail") {
+				rt.Transition(PageNone)
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer tt.Close()
+	h := tabHistory{r: r}
+	h.popped(js.ValueOf(map[string]any{stateKey: 0}), "/home")
+	tt.Frame()
+	if !tt.HasText("/home") || tt.Animating() {
+		t.Errorf("back two entries: %q, animating %v", tt.Texts(), tt.Animating())
+	}
+}

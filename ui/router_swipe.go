@@ -80,14 +80,15 @@ func backRouteView(r *Router) (*routeView, *routeEntry) {
 // before shows another of. nil where the pages do not slide, the page shown
 // prevents its pop, or the entry before is the same page with another query.
 func backView(r *Router) (*routeView, *routeEntry) {
-	if r == nil || (r.Transition != PageAuto && r.Transition != PageSlide && r.Transition != PageSlideFade) || r.stackMoves {
-		return nil, nil
-	}
 	v, prev := backRouteView(r)
-	if v == nil || v.c.e.reduceMotion || r.prevents(r.current()) {
+	if v == nil || r.stackMoves || v.c.e.reduceMotion || r.prevents(r.current()) {
 		return nil, nil
 	}
-	return v, prev
+	switch v.pages[v.shown].pageTransition() {
+	case PageAuto, PageSlide, PageSlideFade:
+		return v, prev
+	}
+	return nil, nil
 }
 
 // startSwipe starts a gesture going back in the Router the Back key goes
@@ -120,7 +121,7 @@ func (f *fingers) giveUpSwipe() {
 }
 
 // backGesture follows Android's predictive back. Letting go goes back
-// with the back key, which commits it (routeView.update); or it comes as
+// with the back key, which commits it (routeView.showPage); or it comes as
 // cancelled.
 func (f *fingers) backGesture(ev platform.SurfaceEvent) bool {
 	switch ev.Text {
@@ -223,7 +224,8 @@ func (v *routeView) peekGiveUp() {
 	upper, lower, at := v.slide()
 	x := v.peekX
 	v.peekX = 0
-	anim := v.r.animation(-1)
+	p := v.peek
+	anim := p.shown.animation(-1)
 	if e.motion == nil {
 		e.motion = motionCode{}
 	}
@@ -237,16 +239,11 @@ func (v *routeView) peekGiveUp() {
 	if shown := v.pages[v.shown]; shown != nil {
 		move(shown, at(upper, 100*x), upper)
 	}
-	p := v.peek
 	move(p.under, at(lower, -30*(1-x)), at(lower, -30))
-	d := anim.Duration
-	if d <= 0 {
-		d = anim.Spring.SettleTime()
-	}
 	if p.settle != nil {
 		p.settle()
 	}
-	p.settle = e.settleAfter(d+anim.Delay, func() {
+	p.settle = e.settleAfter(anim.length()+anim.Delay, func() {
 		p.settle = nil
 		if v.peek == p {
 			p.end(true)

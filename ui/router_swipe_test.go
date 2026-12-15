@@ -147,6 +147,33 @@ func TestRouterSwipePageSlide(t *testing.T) {
 	}
 }
 
+func TestRouteSwipeBack(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	r := NewRouter("/home")
+	r.Transition = PageFade
+	tt := phoneTester(nil, func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/detail") {
+				rt.Transition(PageSlide)
+				rt.Animation(Animation{Duration: time.Second, Ease: Linear})
+			}
+			Text(rt.Path())
+		})
+	}, 400, 400)
+	defer tt.Close()
+	r.Push("/detail")
+	tt.Advance(time.Second)
+	swipeFrom(tt, 110)
+	if x := shownX(tt, "/detail"); x != 100 {
+		t.Fatalf("following the finger at %v, want 100", x)
+	}
+	tt.FingerCancel()
+	tt.Advance(500 * time.Millisecond)
+	if x := shownX(tt, "/detail"); x < 45 || x > 55 {
+		t.Errorf("halfway back after cancelling at %v, want about 50", x)
+	}
+}
+
 // Without a page to go back to, an edge swipe is any other finger; with
 // one that doesn't slide (PageNone), it goes back as it lifts, showing
 // nothing beneath.

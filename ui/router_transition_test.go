@@ -35,6 +35,163 @@ func transitionTester(r *Router) *Tester {
 // shownX is where the element labeled s shows, after poses.
 func shownX(tt *Tester, s string) float32 { return tt.e.shownBox(tt.find(s)).X }
 
+func TestRouteTransition(t *testing.T) {
+	r := NewRouter("/home")
+	r.Transition = PageNone
+	r.Animation = &Animation{Duration: time.Second}
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/detail") {
+				rt.Transition(PageSlide)
+				rt.Animation(Animation{Duration: 200 * time.Millisecond, Ease: Linear})
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer tt.Close()
+
+	r.Push("/detail")
+	tt.Advance(34 * time.Millisecond) // 50 ms with Advance's frame
+	if x := box(t, tt, "/detail").X; x != 300 {
+		t.Fatalf("a quarter of the way in, detail at %v, want 300", x)
+	}
+	tt.Advance(150 * time.Millisecond)
+	r.Back()
+	tt.Advance(34 * time.Millisecond)
+	if x := box(t, tt, "/detail").X; x != 100 {
+		t.Errorf("a quarter of the way back, detail at %v, want 100", x)
+	}
+}
+
+func TestRouteAnimation(t *testing.T) {
+	r := NewRouter("/home")
+	r.Transition = PageSlide
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/detail") {
+				rt.Animation(Animation{Duration: 200 * time.Millisecond, Ease: Linear})
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer tt.Close()
+	r.Push("/detail")
+	tt.Advance(84 * time.Millisecond) // 100 ms with Advance's frame
+	if x := box(t, tt, "/detail").X; x != 200 {
+		t.Fatalf("halfway in at %v, want 200", x)
+	}
+	tt.Advance(100 * time.Millisecond)
+	r.Back()
+	tt.Advance(84 * time.Millisecond)
+	if x := box(t, tt, "/detail").X; x != 200 {
+		t.Errorf("halfway back at %v, want 200", x)
+	}
+}
+
+func TestRouteBackThenReplaceQuery(t *testing.T) {
+	r := NewRouter("/list")
+	r.Transition = PageSlide
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/detail") {
+				rt.Transition(PageNone)
+				Button("Save").OnClick(func() {
+					r.Back()
+					r.Replace("?saved=1")
+				})
+			} else {
+				Text(func() string { return "Saved " + rt.Query("saved") })
+			}
+		})
+	}, 400, 300)
+	defer tt.Close()
+	r.Push("/detail")
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Saved 1") || tt.Animating() {
+		t.Errorf("back with a new query: %q, animating %v", tt.Texts(), tt.Animating())
+	}
+}
+
+func TestRouteTransitionDefaults(t *testing.T) {
+	r := NewRouter("/home")
+	r.Transition = PageSlide
+	r.Animation = &Animation{Duration: 200 * time.Millisecond, Ease: Linear}
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			switch rt.Path() {
+			case "/instant":
+				rt.Transition(PageNone)
+			case "/settings":
+				rt.Transition(PageAuto)
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer tt.Close()
+	r.Push("/instant")
+	tt.Frame()
+	if tt.Animating() || !slices.Equal(tt.Texts(), []string{"/instant"}) {
+		t.Fatalf("PageNone should show the page at once, got %q", tt.Texts())
+	}
+	r.Push("/other")
+	tt.Advance(84 * time.Millisecond)
+	if x := box(t, tt, "/other").X; x != 200 {
+		t.Fatalf("halfway through the router's slide at %v, want 200", x)
+	}
+	tt.Advance(100 * time.Millisecond)
+	r.Push("/settings")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.Animating() || box(t, tt, "/settings").X != 0 || tt.HasText("/other") {
+		t.Error("PageAuto should fade across with the router's animation")
+	}
+}
+
+func TestRouteReplaceDuringSlide(t *testing.T) {
+	r := NewRouter("/home")
+	r.Transition = PageNone
+	made := 0
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			switch rt.Path() {
+			case "/detail":
+				rt.Transition(PageSlide)
+				rt.Animation(Animation{Duration: time.Second})
+			case "/search":
+				made++
+				rt.Transition(PageFade)
+				rt.Animation(Animation{Duration: 100 * time.Millisecond, Ease: Linear})
+				rt.Page().Style(style.Background(style.RGB(255, 0, 0)))
+				Text(func() string { return "Search " + rt.Query("q") })
+				return
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer tt.Close()
+	r.Push("/detail")
+	tt.Advance(100 * time.Millisecond)
+	if box(t, tt, "/detail").X <= 0 {
+		t.Fatal("detail isn't sliding in")
+	}
+	r.Replace("/search?q=a")
+	tt.Advance(34 * time.Millisecond)
+	if !tt.Animating() || !slices.Equal(tt.Texts(), []string{"Search a"}) || box(t, tt, "Search a").X != 0 {
+		t.Fatalf("search should fade in alone, got %q", tt.Texts())
+	}
+	tt.Advance(50 * time.Millisecond)
+	if c := pixel(tt, Point{200, 150}); c.R != 255 || c.G != 0 || c.B != 0 || c.A != 255 || tt.Animating() || tt.Timers() != 0 {
+		t.Errorf("after the fade, color %v, animating %v, timers %d", c, tt.Animating(), tt.Timers())
+	}
+	r.Replace("?q=b")
+	tt.Frame()
+	if made != 1 || !tt.HasText("Search b") || tt.Animating() {
+		t.Errorf("query changed, made %d pages, showing %q, animating %v", made, tt.Texts(), tt.Animating())
+	}
+}
+
 // TestRouterSlides slides a page in going deeper and out going back, the
 // page under it moving less, then shows only the page: nothing is laid out
 // while they slide, and no frame is asked for once they rest.

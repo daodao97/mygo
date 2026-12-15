@@ -46,7 +46,7 @@ func (app *notesApp) view() {
 
 - `Push(target)` 在当前条目之后导航到新页面（丢弃前进的历史记录）。相对路径的解析方式与网页链接相同（`Push("?tab=info")`、`Push("edit")`、`Push("../")`）。
 - `Replace(target)` 替换当前历史条目，不添加新条目。
-- `ReplaceForward(target)` 同样替换当前条目，但在 `ui.PageSlide` 下像 `Push` 一样前进，让页面滑入：用于返回时不应回到的页面，例如启动画面或登录之后的第一页。在其他过渡下它与 `Replace` 相同。
+- `ReplaceForward(target)` 同样替换当前条目，但在 `ui.PageSlide` 和 `ui.PageSlideFade` 下像 `Push` 一样前进，适用于启动画面或登录之后的第一页。在其他过渡下它与 `Replace` 相同。
 - `Back()`、`Forward()` 和 `Go(n)` 在历史记录中移动。
 - 目标为路径的 [`ui.Link`](link.md) 在其外围的路由器中导航：`ui.Link("Open note", "/notes/42")`。
 
@@ -92,6 +92,10 @@ func (app *notesApp) sidebar() {
 - `ui.PageMatch` 让离开的页面淡出，同时进入的页面淡入，进入页面中带 `Transition.Match` 的元素从离开页面中带相同键的元素所在处移过来（见[过渡](transitions.md#共享元素match)）。
 
 设置了 `Router.Animation` 时，它决定页面如何移动：默认情况下，滑动时在 250 ms 内缓出，淡入时为 150 ms，相互淡化时为 300 ms；`ui.PageSlideFade` 与 Android 一样，在 Material 的强调曲线上用 450 ms。桌面要求减少动效时，页面只淡入淡出；`c.DisableAnimations()` 让下一个页面立即显示。页面离开期间，它不接收单击和焦点。在测试中，在新页面中单击之前，先把时钟推进到过渡之后（`tt.Advance(time.Second)`），或者使用 `PageNone`。
+
+在 `Router.View` 中，调用 `r.Transition(ui.PageSlide)` 或 `r.Animation(ui.Snappy)` 可以为单个页面覆盖路由器的过渡或动画设置。未设置的项沿用路由器的设置。`Push`、`Forward`、`Replace` 和 `ReplaceForward` 使用进入页面的设置，`Back` 使用离开页面的设置。即使一次跨过多个历史条目，`Go(n)` 在 `n` 为正时也使用目标页面的设置，在 `n` 为负时使用离开页面的设置。
+
+`r.Transition(ui.PageAuto)` 让路由器根据路径选择过渡。设置 `r.Transition(ui.PageNone)` 后，进入该页面和从该页面后退时都会立即切换。从该页面用 `Push` 前往另一页面时，使用下一页面的设置。
 
 ## 浏览器历史记录
 

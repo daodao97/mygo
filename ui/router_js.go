@@ -140,7 +140,7 @@ func (h *tabHistory) popped(state js.Value, loc string) {
 		r.Go(k - r.at)
 	case k == -1:
 		e := &routeEntry{loc: loc}
-		e.pages = r.shared(r.entries[0], escapedPathOf(loc))
+		e.pages, _ = r.shared(r.entries[0], escapedPathOf(loc))
 		r.entries = append([]*routeEntry{e}, r.entries...)
 		r.base--
 		r.at, r.step = 0, -1
@@ -149,9 +149,10 @@ func (h *tabHistory) popped(state js.Value, loc string) {
 		r.at = len(r.entries) - 1
 		r.Push(loc)
 	default:
-		// Out of what the router knows: the entry starts its history anew.
+		// The entry starts the history anew, but its number still tells
+		// which way the browser went.
+		r.step = k - r.at
 		r.entries, r.at, r.base = []*routeEntry{{loc: loc}}, 0, k+r.base
-		r.step = 0
 		r.changed()
 	}
 }
