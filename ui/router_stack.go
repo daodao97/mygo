@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/reactive"
@@ -18,6 +19,9 @@ import (
 // page at once. On Android, whose apps move their pages themselves, the
 // router slides them as anywhere, under the system's toolbar. Only
 // fingers (touch.go) reach this, which desktops do not link.
+
+// A delayed back tap must not reach a new router in the same window.
+var nextScreenKey atomic.Uint64
 
 // routerStack is a window's stack (engine.stack).
 type routerStack struct {
@@ -73,6 +77,13 @@ func (f *fingers) router(v any) {
 		}
 		return true
 	})
+	e.on(platform.SurfaceStackPopAttempt, func(ev platform.SurfaceEvent) bool {
+		// A second tap can reach us after the first took the page away.
+		if !st.gone && r.at > 0 && r.current().key == ev.ID {
+			e.handle(r.popAttempt)
+		}
+		return true
+	})
 	e.afterFrame(st.shown)
 	reactive.NewEffect(func() {
 		screens := st.screens()
@@ -85,6 +96,13 @@ func (f *fingers) router(v any) {
 			e.stack = nil
 		}
 		delete(e.events, platform.SurfaceStackPopped)
+		delete(e.events, platform.SurfaceStackPopAttempt)
+		// Renew the keys for the next mount, keeping each push's HideTabs.
+		for _, en := range r.entries {
+			if en.key != 0 {
+				en.key = nextScreenKey.Add(1)
+			}
+		}
 		if !e.closed && len(st.sent) > 0 {
 			// No screens take the stack away.
 			st.sent = nil
@@ -100,6 +118,7 @@ func (f *fingers) router(v any) {
 func (st *routerStack) screens() []platform.StackScreen {
 	r := st.router
 	r.track()
+	r.popSignal().Get()
 	r.current()
 	screens := make([]platform.StackScreen, 0, r.at+1)
 	for i, en := range r.entries[:r.at+1] {
@@ -107,13 +126,21 @@ func (st *routerStack) screens() []platform.StackScreen {
 			en.title = t
 		}
 		if en.key == 0 {
-			r.keyed++
-			en.key = r.keyed
+			en.key = nextScreenKey.Add(1)
 			en.hideTabs = r.hidesTabs(en)
+		}
+		// Keep the last protection of an unmounted entry until a page is live again.
+		if i > 0 && r.stackMoves {
+			if pg, live := r.preventingPop(en, (*reactive.Signal[bool]).Get); live {
+				en.preventPop = pg != nil
+			}
 		}
 		// The first screen is the window's own page, which the bar of
 		// tabs belongs to: it does not hide it.
-		screens = append(screens, platform.StackScreen{Key: en.key, Title: en.title, HideTabs: i > 0 && en.hideTabs})
+		screens = append(screens, platform.StackScreen{
+			Key: en.key, Title: en.title, HideTabs: i > 0 && en.hideTabs,
+			PreventPop: i > 0 && r.stackMoves && en.preventPop,
+		})
 	}
 	return screens
 }
@@ -168,8 +195,11 @@ func (st *routerStack) popped(n int) {
 	if f, ok := st.e.touch.(*fingers); ok {
 		f.titleScrollTold = false
 	}
-	if r := st.router; r.at >= n-1 {
-		r.Go(n - 1 - r.at)
+	if r := st.router; r.stackMoves {
+		// Its screens are gone, whatever the page wants.
+		r.Go(min(0, n-1-r.at))
+	} else if r.at >= n {
+		r.userBack(r.at - n + 1)
 	}
 	st.e.mark(st.e.root, dirtyPaint)
 	st.e.wake()

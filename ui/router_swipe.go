@@ -77,14 +77,14 @@ func backRouteView(r *Router) (*routeView, *routeEntry) {
 
 // backView returns the view whose page a gesture going back moves in r,
 // and the entry it goes back to: the shallowest view whose page the entry
-// before shows another of. nil where the pages do not slide, or the entry
-// before is the same page with another query.
+// before shows another of. nil where the pages do not slide, the page shown
+// prevents its pop, or the entry before is the same page with another query.
 func backView(r *Router) (*routeView, *routeEntry) {
 	if r == nil || (r.Transition != PageAuto && r.Transition != PageSlide && r.Transition != PageSlideFade) || r.stackMoves {
 		return nil, nil
 	}
 	v, prev := backRouteView(r)
-	if v == nil || v.c.e.reduceMotion {
+	if v == nil || v.c.e.reduceMotion || r.prevents(r.current()) {
 		return nil, nil
 	}
 	return v, prev
@@ -330,8 +330,9 @@ type BackGesture struct {
 // the page shown the gesture's way off the page before, Finish goes back
 // one entry from there, and Cancel slides it back, staying. Where the
 // pages do not slide (Transition, reduced motion, SystemStack), Update
-// moves nothing and Finish goes back all the same. It returns nil where
-// there is no page before. The swipe from iOS's edge and Android's
+// moves nothing and Finish goes back all the same; where the page prevents
+// its pop (Route.PreventPop), Finish calls its OnPopAttempt instead. It
+// returns nil where there is no page before. The swipe from iOS's edge and Android's
 // predictive back need none of it.
 //
 //	var back *ui.BackGesture
@@ -393,7 +394,7 @@ func (g *BackGesture) Finish() {
 	}
 	g.done = true
 	if g.v == nil || g.moving() {
-		g.r.Back()
+		g.r.userBack(1)
 	}
 }
 

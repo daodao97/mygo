@@ -181,3 +181,14 @@ ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 ```
 
 `r.HideTabs` 在页面显示时隐藏标签栏，就像 UIKit 的 `hidesBottomBarWhenPushed`，用于想要整个屏幕高度的页面：它接受一个 bool，或给出 bool 的信号、memo 或函数，在页面进入栈时读取。路由器的第一页显示在窗口本身中，标签栏属于窗口，因此第一页从不隐藏它（参见[手机上的界面](../mobile/interface.md#标签页和栈)）。
+
+有未保存修改的页面可以用 `PreventPop` 防止用户不小心离开，并在 `OnPopAttempt` 中询问：
+
+```go
+case r.Match("/notes/{id}/edit"):
+	r.PreventPop(app.dirty)
+	r.OnPopAttempt(func() { app.asking.Set(true) }) // 一个对话框，其中的“放弃”调用 app.router.Back()
+	app.editor(r.Param("id"))
+```
+
+`PreventPop` 接受一个 bool，或给出 bool 的信号、memo 或函数，并在页面存在期间一直跟随它。它为真时，后退键及其快捷键、`ui.BackButton`、返回滑动、Android 的返回和系统栈的返回按钮都会调用 `OnPopAttempt` 而不是返回；从它上面推入的页面返回时，也不会越过它。在 iOS 上，系统栈中 UIKit 的滑动返回在此期间关闭。`router.Back()` 和路由器的其他方法仍然可以离开该页面；浏览器自己的后退按钮无法阻止。

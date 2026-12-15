@@ -353,6 +353,9 @@ type StackScreen struct {
 	Title string
 	// HideTabs tells that the bar of tabs hides while the screen shows.
 	HideTabs bool
+	// PreventPop disables swipe-back on iOS and makes the back button
+	// report SurfaceStackPopAttempt while this screen is on top.
+	PreventPop bool
 }
 
 // PluginViewSurface is a Surface that holds native views of plugins' native
@@ -688,6 +691,9 @@ const (
 	// of StackSurface.SetStack, with its back button or a swipe: To is how
 	// many screens stay.
 	SurfaceStackPopped
+	// SurfaceStackPopAttempt reports a tap on the back button of a screen
+	// with PreventPop on iOS. ID is the screen's Key.
+	SurfaceStackPopAttempt
 	// WebViewKey reports Key with Mods, pressed in the page of WebView,
 	// which has the keyboard, and which the page left unhandled: it did
 	// not cancel it, type it into an editable element or compose with it,

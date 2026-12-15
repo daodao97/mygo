@@ -274,3 +274,22 @@ takes a bool, or a signal, memo or function giving one, read as the page
 goes onto the stack. The router's first page shows in the window itself,
 which the bar belongs to, and never hides it (see
 [Interfaces on phones](../mobile/interface.md#tabs-and-stacks)).
+
+A page with edits not saved keeps the user from leaving it by accident with
+`PreventPop`, and asks in `OnPopAttempt`:
+
+```go
+case r.Match("/notes/{id}/edit"):
+	r.PreventPop(app.dirty)
+	r.OnPopAttempt(func() { app.asking.Set(true) }) // a dialog, whose Discard calls app.router.Back()
+	app.editor(r.Param("id"))
+```
+
+`PreventPop` takes a bool, or a signal, memo or function giving one, which
+it follows while the page stays. While it is true, the Back key and its
+shortcuts, `ui.BackButton`, a swipe back, Android's back and the back button
+of the system's stack call `OnPopAttempt` instead of going back, and nothing
+the user goes back with goes past the page from one pushed over it. On iOS,
+UIKit's swipe in the system's stack is off meanwhile. `router.Back()` and
+the router's other methods still leave the page, and a browser's own Back
+button cannot be prevented.

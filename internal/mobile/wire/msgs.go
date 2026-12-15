@@ -174,6 +174,7 @@ const (
 	EventPictureInPictureChanged = 66
 	EventPictureInPictureRestore = 67
 	EventOpenShare               = 68
+	EventStackPopAttempt         = 69
 )
 
 // AppInfo is the app's bundle and the system's settings, asked once at start.
@@ -622,12 +623,13 @@ func (m *PopWindow) Encode(w *Writer) {
 // Wait reports whether the caller waits for the host to run it.
 func (*PopWindow) Wait() bool { return false }
 
-// SetStack is a router's pages as the window's stack of screens, its first page and those deeper (Titles, told apart by Keys): the screens of the keys the stack shows stay, the others are pushed, popped or replaced; none take the stack away. HideTabs tells, per screen, that the bar of tabs hides while it shows. Answered once the screen going out of sight holds what the surface shows, as the surface is about to show the page coming.
+// SetStack is a router's pages as the window's stack of screens, its first page and those deeper (Titles, told apart by Keys): the screens of the keys the stack shows stay, the others are pushed, popped or replaced; none take the stack away. HideTabs tells, per screen, that the bar of tabs hides while it shows. PreventPop makes the back button report StackPopAttempt and disables swipe-back on iOS. Answered once the screen going out of sight holds what the surface shows, as the surface is about to show the page coming.
 type SetStack struct {
-	ID       int
-	Titles   []string
-	Keys     []string
-	HideTabs []bool
+	ID         int
+	Titles     []string
+	Keys       []string
+	HideTabs   []bool
+	PreventPop []bool
 }
 
 func (m *SetStack) Encode(w *Writer) {
@@ -636,6 +638,7 @@ func (m *SetStack) Encode(w *Writer) {
 	w.Strings(m.Titles)
 	w.Strings(m.Keys)
 	w.Bools(m.HideTabs)
+	w.Bools(m.PreventPop)
 }
 
 // Wait reports whether the caller waits for the host to run it.
@@ -3010,6 +3013,17 @@ type OpenShareEvent struct {
 func (m *OpenShareEvent) Decode(r *Reader) {
 	m.Text = r.String()
 	m.URL = r.String()
+}
+
+// StackPopAttemptEvent is the user tapped the back button of the screen with Key and PreventPop on iOS.
+type StackPopAttemptEvent struct {
+	ID  int
+	Key string
+}
+
+func (m *StackPopAttemptEvent) Decode(r *Reader) {
+	m.ID = r.Int()
+	m.Key = r.String()
 }
 
 // EventWaits reports whether the host waits for the reply of event op.

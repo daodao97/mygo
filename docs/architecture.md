@@ -1270,7 +1270,11 @@ exclude `ios` and `android`, which their constraints otherwise include.
   the transaction before answering, as Metal's frames show without
   waiting for UIKit's commit. A screen the user pops (`StackPopped`)
   takes the router back; the surface hides under the snapshot until the
-  core presented the page there (`StackShown`). The router shows each
+  core presented the page there (`StackShown`). A screen with `PreventPop` (`Route.PreventPop`)
+  has a `backAction`, which reports `StackPopAttempt`, and no swipe back;
+  `StackController` refuses the pops of the menu the back button shows when
+  held, which UIKit makes past that action. Elsewhere the router asks the
+  page itself (`Router.userBack`). The router shows each
   page at once there, the system moving the screens; on Android the
   toolbar alone follows the stack and the router slides the pages. Each
   screen of native UI on iOS holds an empty scroll view over the surface

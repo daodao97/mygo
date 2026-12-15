@@ -395,12 +395,14 @@ public struct SetStackCall {
     public var titles: [String] = []
     public var keys: [String] = []
     public var hideTabs: [Bool] = []
+    public var preventPop: [Bool] = []
     public init() {}
     init(_ r: inout WireReader) {
         id = r.int()
         titles = r.strings()
         keys = r.strings()
         hideTabs = r.bools()
+        preventPop = r.bools()
     }
 }
 
@@ -1443,7 +1445,7 @@ public protocol HostCalls: AnyObject {
     /// shows Child over Parent in Parent's stack, under a bar with its Title and a back button
     func pushWindow(_ c: PushWindowCall)
     func popWindow(_ c: PopWindowCall)
-    /// a router's pages as the window's stack of screens, its first page and those deeper (Titles, told apart by Keys): the screens of the keys the stack shows stay, the others are pushed, popped or replaced; none take the stack away. HideTabs tells, per screen, that the bar of tabs hides while it shows. Answered once the screen going out of sight holds what the surface shows, as the surface is about to show the page coming
+    /// a router's pages as the window's stack of screens, its first page and those deeper (Titles, told apart by Keys): the screens of the keys the stack shows stay, the others are pushed, popped or replaced; none take the stack away. HideTabs tells, per screen, that the bar of tabs hides while it shows. PreventPop makes the back button report StackPopAttempt and disables swipe-back on iOS. Answered once the screen going out of sight holds what the surface shows, as the surface is about to show the page coming
     func setStack(_ c: SetStackCall) -> SetStackReply
     /// the surface shows the page of the stack's last screen, after SetStack or StackPopped
     func stackShown(_ c: StackShownCall)
@@ -2428,6 +2430,14 @@ public enum Event {
         w.uvarint(68)
         w.string(text)
         w.string(url)
+        return w.buf
+    }
+    /// the user tapped the back button of the screen with Key and PreventPop on iOS
+    public static func stackPopAttempt(id: Int, key: String) -> [UInt8] {
+        var w = WireWriter()
+        w.uvarint(69)
+        w.int(id)
+        w.string(key)
         return w.buf
     }
 }

@@ -327,10 +327,12 @@ func (s *surface) CanStack() bool { return !s.w.opts.OwnScene && s.w.parent == n
 func (s *surface) StackMoves() bool { return runtime.GOOS == "ios" }
 
 func (s *surface) SetStack(screens []platform.StackScreen) {
-	c := wire.SetStack{ID: s.w.id, Titles: make([]string, len(screens)), Keys: make([]string, len(screens)), HideTabs: make([]bool, len(screens))}
+	c := wire.SetStack{ID: s.w.id, Titles: make([]string, len(screens)), Keys: make([]string, len(screens)),
+		HideTabs: make([]bool, len(screens)), PreventPop: make([]bool, len(screens))}
 	for i, sc := range screens {
 		c.Titles[i], c.Keys[i] = sc.Title, strconv.FormatUint(sc.Key, 10)
 		c.HideTabs[i] = sc.HideTabs
+		c.PreventPop[i] = sc.PreventPop
 	}
 	s.w.b.call(&c, &wire.SetStackReply{})
 }
@@ -754,6 +756,13 @@ func (b *Backend) handleSurface(op uint64, r *wire.Reader, w *wire.Writer) bool 
 		e.Decode(r)
 		if s := sf(e.ID); s != nil {
 			s.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: e.Depth})
+		}
+	case wire.EventStackPopAttempt:
+		var e wire.StackPopAttemptEvent
+		e.Decode(r)
+		if s := sf(e.ID); s != nil {
+			key, _ := strconv.ParseUint(e.Key, 10, 64)
+			s.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopAttempt, ID: key})
 		}
 	case wire.EventStatusBarTapped:
 		if w := b.front(); w != nil && w.s != nil {
