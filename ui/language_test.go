@@ -15,7 +15,7 @@ import (
 // translatedApp has the Testers of the test follow the app's language as
 // an app with catalogs does, saying messages of a catalog in English and
 // German. It returns the function saying a message as the functions
-// `mygo generate` writes do (i18n.Say), the one saying it as they did
+// `mygo generate` writes do (Catalog.Say), the one saying it as they did
 // before them, reading the language and formatting (In(i18n.Locale())),
 // and the one changing the app's language, which tells tt's window as an
 // app does.
@@ -40,17 +40,14 @@ func translatedApp(t *testing.T) (say, sayRead func(key string, args ...any) str
 		sayAgain, said, saidNext = nil, [len(said)]saidMessage{}, 0
 		reactive.Outside(nil, nil)
 	})
-	format := func(l, key string, args []any) string {
-		var m map[string]any
-		if len(args) > 0 {
-			m = map[string]any{"n": args[0]}
+	named := func(args []any) map[string]any {
+		if len(args) == 0 {
+			return nil
 		}
-		return cat.Format(l, key, m)
+		return map[string]any{"n": args[0]}
 	}
-	say = func(key string, args ...any) string {
-		return i18n.Say(func(l string) string { return format(l, key, args) })
-	}
-	sayRead = func(key string, args ...any) string { return format(i18n.Locale(), key, args) }
+	say = func(key string, args ...any) string { return cat.Say(key, named(args)) }
+	sayRead = func(key string, args ...any) string { return cat.Format(i18n.Locale(), key, named(args)) }
 	setLang = func(tt *Tester, tag string) {
 		lang.Store(tag)
 		tt.SetLocale(tag)

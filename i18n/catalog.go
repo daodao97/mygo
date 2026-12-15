@@ -274,6 +274,20 @@ func (c *Catalog) format(locale, key string, args map[string]any) string {
 	return m.format(locale, lang, args)
 }
 
+// Say formats the message of key in the language the app shows (Locale)
+// with args, as Format does, and reports it as Say does so that in native
+// UI (package ui), a message a view's body says this way and shows as it
+// is, as ui.Text(locales.Title()), is said again in place as the language
+// changes. The functions `mygo generate` writes say their messages with
+// it. args must not be modified after Say returns.
+func (c *Catalog) Say(key string, args map[string]any) string {
+	s := c.Format(Locale(), key, args)
+	if h := i18nlink.Said.Load(); h != nil {
+		(*h)(s, i18nlink.LocaleReads.Load(), func(locale string) string { return c.Format(locale, key, args) })
+	}
+	return s
+}
+
 // Message returns the message of key that Format formats in locale, and
 // the language it is in.
 func (c *Catalog) Message(locale, key string) (m *Message, lang string, ok bool) {
@@ -470,12 +484,12 @@ func Locale() string {
 	return ""
 }
 
-// Say returns what say says in the language the app shows (Locale): the
-// functions `mygo generate` writes say their messages with it. In native
-// UI (package ui), a message a view's body says this way and shows as it
-// is, as ui.Text(locales.Title()), is said again in place as the language
-// changes, as a binding saying it is. say must be safe to call from any
-// goroutine, and say the same message again given another language.
+// Say returns what say says in the language the app shows (Locale). In
+// native UI (package ui), a message a view's body says this way and shows
+// as it is, as ui.Text(locales.Title()), is said again in place as the
+// language changes, as a binding saying it is. say must be safe to call
+// from any goroutine, and say the same message again given another
+// language.
 func Say(say func(locale string) string) string {
 	s := say(Locale())
 	if h := i18nlink.Said.Load(); h != nil {

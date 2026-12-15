@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+
+	"github.com/egoist/mygo/internal/i18nlink"
 )
 
 // resetRegistry forgets the catalogs a test registered.
@@ -358,5 +360,78 @@ func TestCatalogAdd(t *testing.T) {
 	}
 	if err := c.Add(files(map[string]string{"german.json": `{}`})); err == nil {
 		t.Error("a file not named after a language was added")
+	}
+}
+
+func TestCatalogSay(t *testing.T) {
+	c, err := NewCatalog(files(appFiles), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lang atomic.Value
+	lang.Store("en")
+	SetLocaleFunc(func() string { return lang.Load().(string) })
+	t.Cleanup(func() {
+		SetLocaleFunc(nil)
+		i18nlink.Said.Store(nil)
+	})
+
+	readsBefore := i18nlink.LocaleReads.Load()
+	if got := c.Say("color", nil); got != "Color" {
+		t.Errorf("Say(en, color) = %q, want %q", got, "Color")
+	}
+	if got := c.Say("hello", map[string]any{"name": "Ada"}); got != "Hello, Ada!" {
+		t.Errorf("Say(en, hello) = %q, want %q", got, "Hello, Ada!")
+	}
+	if got := i18nlink.LocaleReads.Load(); got != readsBefore+2 {
+		t.Errorf("LocaleReads advanced by %d, want 2", got-readsBefore)
+	}
+
+	lang.Store("de")
+	if got := c.Say("hello", map[string]any{"name": "Ada"}); got != "Hallo, Ada!" {
+		t.Errorf("Say(de, hello) = %q, want %q", got, "Hallo, Ada!")
+	}
+
+	// Without a Said hook, a kept message without arguments allocates nothing.
+	if allocs := testing.AllocsPerRun(100, func() {
+		if c.Say("color", nil) != "Color" {
+			t.Fatal("the message changed")
+		}
+	}); allocs != 0 {
+		t.Errorf("Say without hook allocates %v times", allocs)
+	}
+
+	var gotText string
+	var gotAt uint64
+	var gotResay func(string) string
+	said := func(s string, at uint64, say func(string) string) {
+		gotText, gotAt, gotResay = s, at, say
+	}
+	i18nlink.Said.Store(&said)
+
+	lang.Store("en")
+	before := i18nlink.LocaleReads.Load()
+	if got := c.Say("color", nil); got != "Color" {
+		t.Errorf("Say with hook (color) = %q, want %q", got, "Color")
+	}
+	if gotText != "Color" || gotAt != before+1 || gotResay == nil {
+		t.Fatalf("hook got (%q, %d, %v), want (%q, %d, non-nil)", gotText, gotAt, gotResay != nil, "Color", before+1)
+	}
+	if got := gotResay("en-AU"); got != "Colour" {
+		t.Errorf("resay(en-AU, color) = %q, want %q", got, "Colour")
+	}
+	if got := gotResay("zh-TW"); got != "顏色" {
+		t.Errorf("resay(zh-TW, color) = %q, want %q", got, "顏色")
+	}
+
+	before = i18nlink.LocaleReads.Load()
+	if got := c.Say("files", map[string]any{"n": 1}); got != "1 file" {
+		t.Errorf("Say with hook (files) = %q, want %q", got, "1 file")
+	}
+	if gotText != "1 file" || gotAt != before+1 || gotResay == nil {
+		t.Fatalf("hook got (%q, %d, %v), want (%q, %d, non-nil)", gotText, gotAt, gotResay != nil, "1 file", before+1)
+	}
+	if got := gotResay("de"); got != "1 Datei" {
+		t.Errorf("resay(de, files) = %q, want %q", got, "1 Datei")
 	}
 }
