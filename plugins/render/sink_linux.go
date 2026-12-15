@@ -144,7 +144,12 @@ var gstEncoders = map[Codec][]gstEncoder{
 		{"vah265enc", "vah265enc bitrate=%k key-int-max=%g", "NV12", "h265parse"},
 		{"vaapih265enc", "vaapih265enc bitrate=%k keyframe-period=%g", "NV12", "h265parse"},
 		{"nvh265enc", "nvh265enc bitrate=%k gop-size=%g", "NV12", "h265parse"},
-		{"x265enc", "x265enc bitrate=%k key-int-max=%g speed-preset=medium", "I420", "h265parse"},
+		// One frame thread: with more, x265 (4.1, and its master) now and
+		// then never finishes a video. RateControl::rateControlEnd can
+		// miss being woken by the flush that says no more frames come,
+		// and one thread alone never waits there. Each frame's rows are
+		// still encoded in parallel.
+		{"x265enc", "x265enc bitrate=%k key-int-max=%g speed-preset=medium option-string=frame-threads=1", "I420", "h265parse"},
 	},
 	VP9: {
 		{"vavp9enc", "vavp9enc bitrate=%k key-int-max=%g", "NV12", ""},
