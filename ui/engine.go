@@ -477,9 +477,10 @@ type engine struct {
 	// pacing the drawings asking for a rate, a *pacer (framerate.go),
 	// repaints those asking to paint again later, a *repaintTimers
 	// (animate.go), and inMotion those telling whether they move, a
-	// *transitionings (transitioning.go), and sizes those telling their
-	// size, a *sizeWatches (elsize.go).
-	matches, inViews, truncs, pacing, repaints, inMotion, sizes any
+	// *transitionings (transitioning.go), sizes those telling their size,
+	// a *sizeWatches (elsize.go), and hooks the functions the app runs
+	// after each frame, a *frameHooks (afterframe.go).
+	matches, inViews, truncs, pacing, repaints, inMotion, sizes, hooks any
 	// unpace has the display refresh at its own rate again, for a frame
 	// asked for while the drawings asking for a rate had it refresh less
 	// often (framerate.go); nil until one asks.

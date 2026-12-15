@@ -698,7 +698,7 @@ func uiArgRole(fn *types.Func, param *types.Var) role {
 		return roleTracked
 	case name == "MaterialFunc":
 		return roleTracked
-	case recv == "" && (name == "OnCleanup" || name == "Shortcut" || name == "OnFrame"):
+	case recv == "" && (name == "OnCleanup" || name == "Shortcut" || name == "OnFrame" || name == "AfterFrame"):
 		return roleHandler
 	case recv == "Context":
 		return roleHandler // Post, After, ToastAction
