@@ -353,7 +353,7 @@ func build(c *ui.Context, src func() string, streaming func() bool, o *Options) 
 	if o == nil {
 		o = &defaultOptions
 	}
-	st := &viewState{c: c, o: o, revealed: ui.NewSignal(false), tick: ui.NewSignal(0)}
+	st := &viewState{c: c, o: o, revealed: ui.NewSignal(false), tick: ui.NewSignal(0).OwnedWrite()}
 	// The theme as the view is made: its colors are the palette's, which
 	// follow the window's theme.
 	st.th = resolve(o.Theme, DefaultTheme(ui.Untrack(c.Theme)))

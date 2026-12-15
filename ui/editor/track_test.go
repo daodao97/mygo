@@ -325,3 +325,33 @@ func TestBindingsFollowFindAndFold(t *testing.T) {
 		t.Fatalf("find and fold reported owned writes: %v", w)
 	}
 }
+
+// A diff refreshed in a view body, as a viewer whose options follow the
+// view applies them, is not reported as writing a signal.
+func TestDiffRefreshInABody(t *testing.T) {
+	d := &DiffState{Old: NewBuffer("one\n"), New: NewBuffer("two\n")}
+	show := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		ui.DynamicOn(show.Get, func(on bool) {
+			if !on {
+				return
+			}
+			DiffView(d)
+			d.Refresh()
+			ui.Text(func() string {
+				added, deleted := d.Stats()
+				return fmt.Sprintf("+%d -%d", added, deleted)
+			})
+		})
+	}, 400, 200)
+	show.Set(false)
+	tt.Frame()
+	show.Set(true)
+	tt.Frame()
+	if !tt.HasText("+1 -1") {
+		t.Fatalf("the stats show %q", tt.Texts())
+	}
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Fatalf("the diff's own writes are reported: %v", w)
+	}
+}

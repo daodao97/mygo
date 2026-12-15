@@ -1022,7 +1022,7 @@ func (d *DiffState) rebuildIfMoved() {
 // track has a binding reading the changes follow them.
 func (d *DiffState) track() {
 	if d.changes == nil {
-		d.changes = reactive.NewSignal(uint64(0))
+		d.changes = reactive.NewSignal(uint64(0)).OwnedWrite()
 	}
 	d.changes.Get()
 	// The texts' edits, as other editors make them too.
