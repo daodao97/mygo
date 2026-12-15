@@ -1024,6 +1024,10 @@ func (v *virtual[T, K]) layout(full bool) {
 	saved := e.windowing
 	e.windowing = v.id
 	defer func() { e.windowing = saved }()
+	// Cleared first: a nested virtual container whose measured height changes
+	// during this layout marks v.id dirtyWindow for another round of the
+	// frame's layout.
+	e.n(v.id).dirty &^= dirtyWindow
 	x0 := l
 	if v.side != nil {
 		x0 -= v.side.left(v.w, e.rtlAt(v.id))
@@ -1305,7 +1309,6 @@ func (v *virtual[T, K]) layout(full bool) {
 		e.wake()
 	}
 	n = e.n(v.id)
-	n.dirty &^= dirtyWindow
 	if v.gliding {
 		// Gliding to the end: the rows are placed again in the next
 		// frame, which repainting the list asks for.
