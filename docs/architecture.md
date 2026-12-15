@@ -4220,8 +4220,10 @@ closed window is retained.
   app calls `TogglePictureInPicture` or
   `SetPictureInPictureAutomatically`. An engine that plays with a player
   object of the system's media framework implements `media.NativePlayer`,
-  which returns the AVFoundation engine's `AVPlayer`, and the player hands that pointer to the surface
-  with the frame of the element showing the video. After each frame, the
+  which returns the `AVPlayer`, the `IMFMediaEngine` or the `playbin`, as
+  `VideoPlayer.NativePlayer` gives it to apps. Where the window has such a
+  surface (iOS), the player hands it that pointer with the frame of the
+  element showing the video. After each frame, the
   window sends that frame again if it moved. On iOS, the Swift host
   (`PictureInPicture.swift`) attaches an `AVPlayerLayer` to the
   `AVPlayer`, puts it in a view at that frame under the surface's layer,

@@ -945,6 +945,16 @@ func (e *gstEngine) Close() error {
 	return nil
 }
 
+// NativePlayer returns the playbin's GstElement, or 0 once it is closed.
+func (e *gstEngine) NativePlayer() uintptr {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return 0
+	}
+	return e.pipe
+}
+
 func (e *gstEngine) free() {
 	if e.bus != 0 {
 		gstObjectUnref(e.bus)
@@ -962,3 +972,5 @@ func (e *gstEngine) free() {
 		e.memfd = -1
 	}
 }
+
+var _ media.NativePlayer = (*gstEngine)(nil)
