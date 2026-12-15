@@ -686,7 +686,15 @@ func soundtrack(ctx context.Context, comp Composition, from, to int) ([]int16, e
 		if i < from {
 			continue
 		}
-		heard = heard || len(s.plays) > 0
+		if !heard {
+			if len(s.plays) == 0 {
+				continue
+			}
+			heard = true
+			total := 2 * int(s.mix.sampleAt(to)-s.mix.sampleAt(from))
+			lead := 2 * int(s.mix.sampleAt(i)-s.mix.sampleAt(from))
+			track = make([]int16, lead, total)
+		}
 		for _, x := range s.mix.frame(i, s.plays) {
 			track = append(track, int16(math.Round(float64(x)*32767)))
 		}
