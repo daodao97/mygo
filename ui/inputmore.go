@@ -134,7 +134,14 @@ func (el Element) PassThrough[V BoolValue](v V) Element {
 				return
 			}
 			e.inputOf(id).pass = on
-			e.rehover()
+			if e.n(id).laid {
+				e.rehover()
+			} else {
+				// One just made is under the pointer once it laid out,
+				// as the frame rehovers: not in the body making it, where
+				// a tooltip showing at once would write in an owned scope.
+				e.moved++
+			}
 		})
 	}
 	return el
