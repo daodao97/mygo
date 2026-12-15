@@ -18,6 +18,11 @@ type SplitLimits struct {
 	SecondMin, SecondMax float32
 }
 
+// clamped returns l with no limit under zero, which is none.
+func (l SplitLimits) clamped() SplitLimits {
+	return SplitLimits{FirstMin: max(l.FirstMin, 0), FirstMax: max(l.FirstMax, 0), SecondMin: max(l.SecondMin, 0), SecondMax: max(l.SecondMax, 0)}
+}
+
 // swapped returns l with its panes' limits swapped.
 func (l SplitLimits) swapped() SplitLimits {
 	return SplitLimits{FirstMin: l.SecondMin, FirstMax: l.SecondMax, SecondMin: l.FirstMin, SecondMax: l.FirstMax}
@@ -65,6 +70,7 @@ type splitState struct {
 	gapSet                bool
 	collapsed             bool
 	lim                   SplitLimits
+	limFn                 func(room float32) SplitLimits
 	reset                 float32
 	resetSet              bool
 	dragFrom, dragPointer float32
@@ -91,8 +97,8 @@ const (
 // double click on the divider put first back at a size the app chooses,
 // and Second makes size the width of second instead, as a panel at the
 // end of a window takes. Gap spaces the panes apart without drawing the
-// divider's line, and Limits gives either pane a minimum and a maximum
-// size; Collapsed hides first, and the divider, while second takes all
+// divider's line, and Limits and LimitsFunc give either pane a minimum and
+// a maximum size; Collapsed hides first, and the divider, while second takes all
 // the room. Dragging the divider lays out the two panes, and what in them
 // follows their size.
 //
@@ -187,9 +193,25 @@ func (sp *SplitElement) Gap(v float32) *SplitElement {
 // from either edge, both as the user drags it and as the arrows move it,
 // and the panes keep within them as the room changes.
 func (sp *SplitElement) Limits(l SplitLimits) *SplitElement {
-	l.FirstMin, l.FirstMax = max(l.FirstMin, 0), max(l.FirstMax, 0)
-	l.SecondMin, l.SecondMax = max(l.SecondMin, 0), max(l.SecondMax, 0)
-	sp.s.lim = l
+	sp.s.lim, sp.s.limFn = l.clamped(), nil
+	sp.s.layout()
+	return sp
+}
+
+// LimitsFunc gives the panes limits that depend on the room: fn returns
+// them for room, the DIPs the panes and the divider share along the split,
+// as the split is laid out, so that they hold from its first frame and as
+// the room changes, as Limits' would. It runs as the divider moves too:
+// keep it a computation of room. After what else it reads changes, call
+// LimitsFunc again, as in an Effect. Of Limits and LimitsFunc, the last
+// called decides, and a nil fn sets no limits.
+//
+//	// The first pane takes a fifth of the room at most.
+//	sp.LimitsFunc(func(room float32) ui.SplitLimits {
+//		return ui.SplitLimits{FirstMax: room / 5}
+//	})
+func (sp *SplitElement) LimitsFunc(fn func(room float32) SplitLimits) *SplitElement {
+	sp.s.lim, sp.s.limFn = SplitLimits{}, fn
 	sp.s.layout()
 	return sp
 }
@@ -284,12 +306,16 @@ func (s *splitState) access(n *platform.AccessNode) {
 func (s *splitState) lineShown() bool { return s.dragging || s.hovered.Peek() }
 
 // limits returns the split's limits with the pane its size measures
-// first.
+// first, in the room it has where they depend on it (LimitsFunc).
 func (s *splitState) limits() SplitLimits {
-	if s.second {
-		return s.lim.swapped()
+	l := s.lim
+	if s.limFn != nil {
+		l = s.limFn(max(s.total(), 0)).clamped()
 	}
-	return s.lim
+	if s.second {
+		return l.swapped()
+	}
+	return l
 }
 
 // total returns the room the panes share, as last laid out.

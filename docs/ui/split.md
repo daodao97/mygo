@@ -110,6 +110,33 @@ conflict, a pane's minimum wins over its maximum; when the container is
 smaller than both minimums together, give the window a minimum size
 (`WindowOptions.MinWidth`) that holds them.
 
+`LimitsFunc` takes a function of the room instead, for limits that depend
+on it, such as a sidebar that takes a fifth of the window at most. It gets
+the DIPs the panes and the divider share along the split, as the split is
+laid out, so the limits hold from the first frame and as the window is
+resized:
+
+```go
+ui.Split(sidebarWidth, filesPane, editorPane).LimitsFunc(func(room float32) ui.SplitLimits {
+	return ui.SplitLimits{FirstMin: 160, FirstMax: room / 5}
+}).Style(s.Width(s.Fill), s.Height(s.Fill))
+```
+
+The function runs whenever the split is laid out or its divider moves, so
+keep it a computation. It does not follow signals: for limits that depend
+on the app's state too, call `Limits` or `LimitsFunc` again in a
+`ui.Effect` that reads it, and the last call decides:
+
+```go
+split := ui.Split(sidebarWidth, filesPane, gridPane)
+ui.Effect(func() {
+	n := float32(columns.Get())
+	split.LimitsFunc(func(room float32) ui.SplitLimits {
+		return ui.SplitLimits{FirstMax: room / 5, SecondMin: n * 240}
+	})
+})
+```
+
 ## Accessibility
 
 Assistive technology sees the divider as a splitter (`RoleSplitter`)
