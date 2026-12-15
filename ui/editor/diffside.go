@@ -216,6 +216,7 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 	d := s.d
 	ov := &d.oldView
 	ov.setTheme(ed.theme)
+	ov.bracketColors = d.BracketColors
 	dc := s.colors(ed)
 	lh := ed.view.lineHeight
 	ox := r.X + ed.textX - ed.scrollX

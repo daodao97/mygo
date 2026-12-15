@@ -33,7 +33,11 @@ type bracketCache struct {
 
 // bracketPairs returns the language's brackets of one byte each.
 func (ed *editor) bracketPairs() (opens, closes string) {
-	l := ed.language()
+	return bracketPairsOf(ed.language())
+}
+
+// bracketPairsOf returns the brackets of l of one byte each.
+func bracketPairsOf(l *Language) (opens, closes string) {
 	if l == nil {
 		return "([{", ")]}"
 	}
@@ -48,6 +52,87 @@ func (ed *editor) bracketPairs() (opens, closes string) {
 
 func bracketToken(k TokenKind) bool {
 	return k != TokenString && k != TokenComment && k != TokenRegexp && k != TokenEscape && k != TokenCode
+}
+
+// walkBrackets follows the brackets of a line outside its strings and
+// comments from depth, and returns the depth it ends at and the lowest
+// it comes down to. fn, unless nil, is called with each bracket and the
+// depth of its pair: a closing bracket takes its opener's.
+func walkBrackets(text string, toks []Token, opens, closes string, depth int, fn func(at, depth int)) (end, low int) {
+	low = depth
+	at := 0
+	run := func(to int) {
+		for ; at < to; at++ {
+			c := text[at]
+			switch o, cl := indexByte(opens, c), indexByte(closes, c); {
+			case o >= 0 && cl < 0:
+				if fn != nil {
+					fn(at, depth)
+				}
+				depth++
+			case cl >= 0 && o < 0:
+				depth--
+				low = min(low, depth)
+				if fn != nil {
+					fn(at, depth)
+				}
+			}
+		}
+	}
+	for _, t := range toks {
+		if to := min(t.End, len(text)); bracketToken(t.Kind) {
+			run(to)
+		} else {
+			at = max(at, to)
+		}
+	}
+	run(len(text))
+	return depth, low
+}
+
+// bracketDepth is the depth at the start of line, as of knows it.
+func (ed *editor) bracketDepth(line int) (int, bool) {
+	opens, closes := ed.bracketPairs()
+	if opens == "" {
+		return 0, false
+	}
+	return ed.view.depths.of(&ed.view, line, opens, closes)
+}
+
+// rainbowSpans are the colors of a line's brackets, from the depth it
+// starts at, in a theme.
+type rainbowSpans struct {
+	spans []colorSpan
+	depth int
+	theme *Theme
+	ok    bool // spans are of the line's confirmed tokens
+}
+
+// rainbowBrackets colors the brackets of l by the depth their pair
+// nests at, as VS Code's bracket pair colorization.
+func (v *view) rainbowBrackets(l *lineLayout, out *runColors) {
+	if v.buf == nil {
+		return
+	}
+	opens, closes := bracketPairsOf(v.buf.Language())
+	if opens == "" || !hasAnyByte(l.text, opens, closes) {
+		return
+	}
+	depth, ok := v.depths.of(v, l.n, opens, closes)
+	if !ok {
+		return
+	}
+	c := &l.rainbow
+	if !c.ok || c.depth != depth || c.theme != v.theme {
+		*c = rainbowSpans{spans: c.spans[:0], depth: depth, theme: v.theme, ok: l.exact}
+		n := len(v.theme.Brackets)
+		walkBrackets(l.text, l.toks, opens, closes, depth, func(at, d int) {
+			if a, b := l.toDisp(at, false), l.toDisp(at+1, false); a < b {
+				c.spans = append(c.spans, colorSpan{a, b, v.theme.Brackets[(d%n+n)%n]})
+			}
+		})
+	}
+	out.overlayAll(c.spans)
 }
 
 // matchBracket finds the bracket matching the one at off.

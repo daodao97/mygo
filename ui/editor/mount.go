@@ -601,6 +601,7 @@ func (ed *editor) followOptions() {
 		ed.o = ed.opts()
 	}
 	ed.view.semantic.set(ed.o.semantic)
+	ed.view.bracketColors = ed.o.bracketColors
 	if ed.c == nil {
 		return
 	}
@@ -659,6 +660,7 @@ func (ed *editor) optionsKey() uint64 {
 		h.int(g)
 	}
 	h.bool(o.indentGuides)
+	h.bool(o.bracketColors)
 	h.bool(o.folding)
 	h.bool(o.activeLine)
 	h.int(int(o.cursorShape))
@@ -776,6 +778,11 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 		h.int(int(t.Kind))
 	}
 	h.f32(l.rowHeight)
+	if v.bracketColors {
+		depth, known := ed.bracketDepth(line)
+		h.int(depth)
+		h.bool(known)
+	}
 	// Offsets relative to the line's start, which an edit above moves.
 	a, z := l.start, l.start+len(l.text)
 	for _, t := range v.semantic.between(a, z) {

@@ -228,6 +228,10 @@ st.OnInput = func(ev editor.InputEvent) bool {
   scroll; clicking one brings its line into the text. Brackets make the
   scopes, or indentation in a language of `IndentScopes`, as Python and
   YAML.
+- `BracketColors` colors the brackets of nested pairs by their depth, as VS
+  Code's bracket pair colorization: the two of a pair share a color, and the
+  four colors (`Theme.Brackets`) start over past the fourth. Brackets in
+  strings and comments are left alone.
 - `KeepFoldMarkers` keeps fold markers visible when the pointer leaves the
   gutter. By default only folded lines keep their markers. `NoFolding`
   turns folding off and hides them all.

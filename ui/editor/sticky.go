@@ -87,39 +87,10 @@ func (d *bracketDepths) of(v *view, line int, opens, closes string) (int, bool) 
 		if hasAnyByte(s, opens, closes) {
 			toks = v.lineTokens(i, s)
 		}
-		end, low := walkBrackets(s, toks, opens, closes, d.starts[i])
+		end, low := walkBrackets(s, toks, opens, closes, d.starts[i], nil)
 		d.starts, d.lows = append(d.starts, end), append(d.lows, low)
 	}
 	return d.starts[line], true
-}
-
-// walkBrackets follows the brackets of a line outside its strings and
-// comments from depth, and returns the depth it ends at and the lowest
-// it comes down to.
-func walkBrackets(text string, toks []Token, opens, closes string, depth int) (end, low int) {
-	low = depth
-	at := 0
-	run := func(to int) {
-		for ; at < to; at++ {
-			c := text[at]
-			switch o, cl := indexByte(opens, c), indexByte(closes, c); {
-			case o >= 0 && cl < 0:
-				depth++
-			case cl >= 0 && o < 0:
-				depth--
-				low = min(low, depth)
-			}
-		}
-	}
-	for _, t := range toks {
-		if to := min(t.End, len(text)); bracketToken(t.Kind) {
-			run(to)
-		} else {
-			at = max(at, to)
-		}
-	}
-	run(len(text))
-	return depth, low
 }
 
 // lineIndents keeps the indentation of the lines looked at, so that a
@@ -269,6 +240,10 @@ func (ed *editor) hashSticky(h *hasher) {
 		l := v.line(line)
 		h.int(line)
 		h.str(l.disp)
+		if v.bracketColors {
+			depth, _ := ed.bracketDepth(line)
+			h.int(depth)
+		}
 		for _, t := range l.toks {
 			h.int(t.End)
 			h.int(int(t.Kind))

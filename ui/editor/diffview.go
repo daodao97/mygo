@@ -87,6 +87,8 @@ type DiffState struct {
 	LineHeight float32
 	TabSize    int
 	Theme      *Theme
+	// BracketColors is State's BracketColors, for both sides.
+	BracketColors bool
 	// Bindings add key bindings to the editors of the sides.
 	Bindings []Binding
 	// MultiCursorModifier is State's MultiCursorModifier, applied to both
@@ -770,7 +772,7 @@ func (d *DiffState) sideOptions(old bool) options {
 	digits := max(3, len(strconv.Itoa(max(d.Old.LineCount(), d.New.LineCount()))))
 	o := options{
 		readOnly: old || !d.Editable, font: d.Font, lineHeight: d.LineHeight, tabSize: d.TabSize,
-		wrap: d.Wrap, lineNumbers: LineNumbersOn, whitespace: WhitespaceNone, autoClose: true,
+		wrap: d.Wrap, lineNumbers: LineNumbersOn, whitespace: WhitespaceNone, autoClose: true, bracketColors: d.BracketColors,
 		theme: d.Theme, bindings: d.Bindings, multiCursorModifier: d.MultiCursorModifier, fitContent: d.FitContent, minDigits: digits,
 		scrollPastEnd:  d.ScrollPastEnd && !d.FitContent,
 		keepScrollbars: d.KeepScrollbars, hideScrollbars: d.NoScrollbars,

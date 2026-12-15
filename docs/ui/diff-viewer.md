@@ -81,8 +81,8 @@ empty line after the final newline so typing can append lines.
 - `Wrap` wraps long lines while keeping paired rows aligned; `FitContent`
   sizes the viewer to all its lines for embedding inside a scroll view.
 - `ScrollPastEnd`, `KeepScrollbars`, `NoScrollbars`, `Font`, `LineHeight`,
-  `TabSize`, `Theme`, `Bindings`, and `MultiCursorModifier` match
-  [Code editor](code-editor.md#options).
+  `TabSize`, `BracketColors`, `Theme`, `Bindings`, and `MultiCursorModifier`
+  match [Code editor](code-editor.md#options).
 
 ## Editing and review
 
