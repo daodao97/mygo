@@ -185,12 +185,13 @@ func (n Node) Retry() { Retry(n) }
 func Retry(nodes ...Node) {
 	seen := map[*node]bool{}
 	Batch(func() {
+		var sources []*node
 		for _, n := range nodes {
 			if n.n == nil || n.n.flags&disposed != 0 || seen[n.n] {
 				continue
 			}
 			seen[n.n] = true
-			retrySources(n.n, seen)
+			sources = appendRetrySources(sources, n.n, seen)
 			n.n.flags |= dirty
 			switch n.n.kind {
 			case kindEffect:
@@ -202,12 +203,18 @@ func Retry(nodes ...Node) {
 				}
 			}
 		}
+		// A retry can flush the queue and change the links we just walked.
+		for _, src := range sources {
+			if src.flags&disposed == 0 && src.status&errored != 0 {
+				src.self.(asyncNode).retry()
+			}
+		}
 	})
 }
 
-// retrySources has the failed sources of n ask again, each once (seen):
-// memos compute when read next, an Async fetches again.
-func retrySources(n *node, seen map[*node]bool) {
+// appendRetrySources collects the failed Asyncs n read, each once, and
+// marks failed memos to compute when read next.
+func appendRetrySources(sources []*node, n *node, seen map[*node]bool) []*node {
 	for l := n.deps; l != nil; l = l.nextDep {
 		src := l.src
 		if src.status&errored == 0 || seen[src] {
@@ -216,12 +223,13 @@ func retrySources(n *node, seen map[*node]bool) {
 		seen[src] = true
 		switch src.kind {
 		case kindAsync:
-			src.self.(asyncNode).retry()
+			sources = append(sources, src)
 		case kindMemo:
-			retrySources(src, seen)
+			sources = appendRetrySources(sources, src, seen)
 			src.flags |= dirty
 		}
 	}
+	return sources
 }
 
 // Throw gives err to the innermost owner from o up that takes errors
