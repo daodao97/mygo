@@ -468,6 +468,26 @@ func TestOwnedWrites(t *testing.T) {
 	}
 }
 
+// The methods of MyGo's elements that keep what they are given in a signal
+// of their own report no write in the view calling them.
+func TestElementSettersReportNoWrites(t *testing.T) {
+	tags := NewSignalFunc([]string(nil), slices.Equal)
+	tt := NewTester(func() {
+		RangeCalendar(NewSignal(DateRange{})).Months(2)
+		ShortcutRecorder(NewSignal(KeyShortcut{})).Placeholder("None")
+		ShortcutRecorder(NewSignal(KeyShortcut{})).Element.Placeholder("None")
+		MultiSelect(tags, []string{"a"}).Placeholder("Tags")
+		TokenField(tags, []string{"a"}).Query(NewSignal(""))
+		List([]int{1}, self, func(int, ListRow) { Text("row") }).KeepAccent()
+	}, 800, 800)
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Errorf("reported writes: %q", w)
+	}
+	if !tt.HasText("None") {
+		t.Errorf("the recorder does not show its placeholder: %q", tt.Texts())
+	}
+}
+
 // Flush applies a handler's writes before it goes on.
 func TestFlushInHandler(t *testing.T) {
 	open := NewSignal(false)
