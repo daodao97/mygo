@@ -286,7 +286,55 @@ Rust, C, C++, Java, Kotlin, Scala, Swift, Dart, C#, shell, YAML, TOML, SQL, R,
 Ruby, Lua, PHP, CSS, HTML, ERB, Svelte, XML, Markdown, diff, Dockerfile,
 Makefile, Protobuf, GraphQL, Zig, Nix, Jinja, and HCL.
 
-Define a custom language with `editor.TokenizerFunc`:
+### Custom languages
+
+Describe a language of your own by its comments, strings, words, and operators,
+and `editor.NewLexer` makes its tokenizer, the same one most built-in languages
+use:
+
+```go
+tokenizer, err := editor.NewLexer(editor.LexerRules{
+	LineComments:  []string{"--"},
+	BlockComments: [][2]string{{"--[[", "]]"}},
+	Strings: []editor.StringRule{
+		{Open: "[[", Close: "]]", Multiline: true},
+		{Open: `"`, Close: `"`, Escape: '\\'},
+		{Open: "'", Close: "'", Escape: '\\'},
+	},
+	Words: map[string]editor.TokenKind{
+		"function": editor.TokenKeyword,
+		"local":    editor.TokenKeyword,
+		"end":      editor.TokenKeyword,
+		"nil":      editor.TokenConstant,
+	},
+	Calls:     true, // name( is a function
+	Operators: "+-*/%^#=<>~:",
+})
+if err != nil {
+	return err
+}
+lang := &editor.Language{
+	Name:           "Lua",
+	Extensions:     []string{".lua"},
+	LineComment:    "--",
+	Brackets:       []editor.BracketPair{{Open: "(", Close: ")"}, {Open: "{", Close: "}"}},
+	IncreaseIndent: regexp.MustCompile(`\b(then|do|else|function\b.*\))\s*$`),
+	DecreaseIndent: regexp.MustCompile(`^\s*(end|else|elseif|until)\b`),
+	Tokenizer:      tokenizer,
+}
+st.Buffer.SetLanguage(lang)
+```
+
+`LexerRules` also covers interpolations, string prefixes, nested comments,
+annotations, and case-insensitive keywords. The rules are plain data, so an app
+can read them from files its users add, in a format of its own: `NewLexer`
+returns an error for rules it can't follow. `LanguageFor` and `Languages` know
+the built-in languages only, so match files with your own languages first. The
+built-in languages are linked into an app only when it looks one up, or shows
+patches or Markdown.
+
+For a language rules can't describe, write the tokenizer with
+`editor.TokenizerFunc`:
 
 ```go
 lang := &editor.Language{

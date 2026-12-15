@@ -166,7 +166,46 @@ st.OnInput = func(ev editor.InputEvent) bool {
 
 `LanguageFor`、`LanguageForText`（检查 shebang）、`LanguageNamed` 和 `Languages` 来自 `ui/syntax` 包（由 `ui/editor` 重新导出）。内置了 35 种以上的语言，包括 Go、JavaScript、TypeScript、JSON、Python、Rust、C、C++、Java、Kotlin、Scala、Swift、Dart、C#、shell、YAML、TOML、SQL、R、Ruby、Lua、PHP、CSS、HTML、ERB、Svelte、XML、Markdown、diff、Dockerfile、Makefile、Protobuf、GraphQL、Zig、Nix、Jinja 和 HCL。
 
-用 `editor.TokenizerFunc` 定义自定义语言：
+### 自定义语言
+
+用注释、字符串、单词和运算符描述你自己的语言，`editor.NewLexer` 就会生成它的分词器，大多数内置语言用的也是这个分词器：
+
+```go
+tokenizer, err := editor.NewLexer(editor.LexerRules{
+	LineComments:  []string{"--"},
+	BlockComments: [][2]string{{"--[[", "]]"}},
+	Strings: []editor.StringRule{
+		{Open: "[[", Close: "]]", Multiline: true},
+		{Open: `"`, Close: `"`, Escape: '\\'},
+		{Open: "'", Close: "'", Escape: '\\'},
+	},
+	Words: map[string]editor.TokenKind{
+		"function": editor.TokenKeyword,
+		"local":    editor.TokenKeyword,
+		"end":      editor.TokenKeyword,
+		"nil":      editor.TokenConstant,
+	},
+	Calls:     true, // name( is a function
+	Operators: "+-*/%^#=<>~:",
+})
+if err != nil {
+	return err
+}
+lang := &editor.Language{
+	Name:           "Lua",
+	Extensions:     []string{".lua"},
+	LineComment:    "--",
+	Brackets:       []editor.BracketPair{{Open: "(", Close: ")"}, {Open: "{", Close: "}"}},
+	IncreaseIndent: regexp.MustCompile(`\b(then|do|else|function\b.*\))\s*$`),
+	DecreaseIndent: regexp.MustCompile(`^\s*(end|else|elseif|until)\b`),
+	Tokenizer:      tokenizer,
+}
+st.Buffer.SetLanguage(lang)
+```
+
+`LexerRules` 还支持插值、字符串前缀、嵌套注释、注解和不区分大小写的关键字。这些规则是普通数据，因此应用可以用自己的格式从用户添加的文件中读取它们：遇到无法遵循的规则，`NewLexer` 会返回错误。`LanguageFor` 和 `Languages` 只认识内置语言，所以请先用你自己的语言匹配文件。只有当应用查找内置语言，或显示补丁或 Markdown 时，内置语言才会链接进应用。
+
+对于规则无法描述的语言，用 `editor.TokenizerFunc` 编写分词器：
 
 ```go
 lang := &editor.Language{

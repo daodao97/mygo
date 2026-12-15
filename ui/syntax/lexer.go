@@ -86,6 +86,8 @@ func (o *lexOut) add(end int, k TokenKind) {
 			last.End = end
 			return
 		}
+	} else if end == 0 {
+		return
 	}
 	o.toks = append(o.toks, Token{End: end, Kind: k})
 }
