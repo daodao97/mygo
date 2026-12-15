@@ -911,7 +911,7 @@ func windowValue(fn *types.Func) bool {
 		return false
 	}
 	switch fn.Name() {
-	case "Theme", "Preferences", "Zoom", "Modifiers", "Direction":
+	case "Theme", "Preferences", "Zoom", "Modifiers", "Direction", "PopoverMenuOpen":
 		return true
 	}
 	return false
