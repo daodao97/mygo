@@ -291,13 +291,17 @@ func (b Band) step() (step, start float32) {
 func (b Band) Band(i int) Span {
 	step, start := b.step()
 	lo := start + step*float32(i)
-	return Span{lo, lo + b.Width()}
+	return Span{lo, lo + b.width(step)}
 }
 
 // Width returns the width of a band, in a fraction of the plot.
 func (b Band) Width() float32 {
 	step, _ := b.step()
-	return step * (1 - b.Inner)
+	return b.width(step)
+}
+
+func (b Band) width(step float32) float32 {
+	return float32(step * (1 - b.Inner))
 }
 
 // At returns the middle of the i-th band.
