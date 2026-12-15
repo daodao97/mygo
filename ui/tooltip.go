@@ -30,13 +30,13 @@ const tooltipDelay = 600 * time.Millisecond
 // The tip shows after the theme's TooltipDelay (0.6 seconds by default),
 // and at once as the keyboard focus comes; within two thirds of the delay
 // after a tip went, the next one shows at once, as the pointer moves
-// along a toolbar. It goes above the element, centered, or below it where
-// there is no room above, unless TooltipPlacement or
-// TooltipFollowsPointer place it otherwise. It goes as the pointer leaves, and a press on
-// the element or Escape hides it until the pointer leaves and comes
-// back. Over elements inside one another, the innermost one's tip shows;
-// a disabled element shows its tip too, so that it can say why it is
-// disabled.
+// along a toolbar, unless the theme's TooltipWarm says otherwise. It goes
+// above the element, centered, or below it where there is no room above,
+// unless TooltipPlacement or TooltipFollowsPointer place it otherwise. It
+// goes as the pointer leaves, and a press on the element or Escape hides
+// it until the pointer leaves and comes back. Over elements inside one
+// another, the innermost one's tip shows; a disabled element shows its
+// tip too, so that it can say why it is disabled.
 func (el Element) Tooltip[V StringValue](v V) Element {
 	id := el.node()
 	if id == 0 {
@@ -300,17 +300,22 @@ type tipState struct {
 }
 
 // delay returns how long the pointer rests on id before its tip shows,
-// and for how long after a tip went the next shows at once: the
-// TooltipDelay of id's theme, a Themed's around it too.
-func (t *tipState) delay(id nodeID) (time.Duration, time.Duration) {
-	d := t.e.themeOf(id).TooltipDelay
+// and for how long after a tip went id's shows at once, negative for
+// never: the TooltipDelay and the TooltipWarm of id's theme, a Themed's
+// around it too.
+func (t *tipState) delay(id nodeID) (delay, warm time.Duration) {
+	th := t.e.themeOf(id)
+	delay, warm = th.TooltipDelay, th.TooltipWarm
 	switch {
-	case d < 0:
-		return 0, 0
-	case d == 0:
-		d = tooltipDelay
+	case delay < 0:
+		delay = 0
+	case delay == 0:
+		delay = tooltipDelay
 	}
-	return d, d * 2 / 3
+	if warm == 0 {
+		warm = delay * 2 / 3
+	}
+	return delay, warm
 }
 
 // tipped reports whether id has a tooltip, and which of its links' it
@@ -391,7 +396,7 @@ func (t *tipState) update() {
 		return
 	}
 	delay, warmFor := t.delay(want)
-	warm := shown != 0 || !t.hidden.IsZero() && now.Sub(t.hidden) <= warmFor
+	warm := warmFor >= 0 && (shown != 0 || !t.hidden.IsZero() && now.Sub(t.hidden) <= warmFor)
 	if now0 || warm || delay == 0 {
 		t.show(want, link, pointer)
 		return

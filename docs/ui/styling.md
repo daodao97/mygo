@@ -453,8 +453,9 @@ c.SetTheme(&t)
   your own pair of themes (`c.SetThemes(nil, nil)` resets to defaults).
 - `ui.Theme` holds `Dark`, the 20 palette colors, `Radius`, `FontSize`,
   `Font`, `Spacing`, `FocusRingWidth`, `FocusRingOffset`,
-  `ScrollbarWidth`, `ScrollbarStyle` and `TooltipDelay` (default `0.6s`;
-  negative shows immediately).
+  `ScrollbarWidth`, `ScrollbarStyle`, `TooltipDelay` (default `0.6s`;
+  negative shows immediately) and `TooltipWarm` (how long after a tip the
+  next shows immediately; negative never).
 - `Theme.Space(n)` returns `n` units of the theme's `Spacing` (4 DIPs by
   default), and `Theme.Rem(n)` `n` times its `FontSize`, as CSS's `rem`,
   to size an app's own elements in step: a theme with a larger

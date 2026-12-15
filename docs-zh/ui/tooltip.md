@@ -35,7 +35,7 @@ ui.Button("Commit").
 
 ## 延迟
 
-`Theme.TooltipDelay` 控制指针停留多久后出现提示：`0` 表示 `0.6` 秒，负值表示立即显示。下一条提示立即出现的预热时间随之缩放（延迟的三分之二）：
+`Theme.TooltipDelay` 控制指针停留多久后出现提示：`0` 表示 `0.6` 秒，负值表示立即显示：
 
 ```go
 c := ui.Current()
@@ -43,6 +43,23 @@ t := *c.Theme()
 t.TooltipDelay = 300 * time.Millisecond
 c.SetTheme(&t)
 ```
+
+`Theme.TooltipWarm` 控制一条提示隐藏后多久之内下一条会立即出现：`0` 表示延迟的三分之二。为负时，指针在每个元素上都要停留完整的延迟，即使它直接来自一个正在显示提示的元素。这适合密集的列表，否则提示会跟着指针走，盖住下面的行。[`ui.Themed`](styling.md#视图局部的主题) 可以只为列表设置它，上方的工具栏仍保持默认值：
+
+```go
+c := ui.Current()
+ui.Themed(func() *ui.Theme {
+	t := *c.Theme()
+	t.TooltipWarm = -1
+	return &t
+}).Style(s.Background(s.Transparent)).Children(func() {
+	ui.For(files, key, func(f File) {
+		ui.Text(f.Name).Tooltip(f.Path)
+	})
+})
+```
+
+起作用的是指针所到元素所在的主题；为键盘焦点显示的提示始终立即出现。
 
 ## 位置
 
