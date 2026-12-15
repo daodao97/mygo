@@ -317,6 +317,7 @@ func TokenField[V ListValue[string]](tokens *Signal[[]string], suggestions V) *T
 	})
 	t.input = input
 	ed := input.ed
+	e.x(field.id).setPlaceholder = ed.setPlaceholder
 	if list, ok := any(suggestions).([]string); !ok || len(list) > 0 {
 		input.Role(RoleComboBox)
 		input.AutoComplete(AutoCompleteList)

@@ -461,7 +461,8 @@ func (m *migration) styleChain(call *ast.CallExpr) ast.Expr {
 			m.todo(call, ".Draggable takes a *ui.Signal[ui.Point] in 1.0, not a pointer: keep "+exprString(u.X)+" in a signal and pass it")
 		}
 	}
-	if typedMethods[name][m.rootName(sel.X)] {
+	// A method Element has too stays where 1.0 code has it: it builds there.
+	if typedMethods[name][m.rootName(sel.X)] && (m.old || !typedOverElement[name]) {
 		return m.typedFirst(call, sel)
 	}
 	if m.isMethod(name, sel.X, len(call.Args)) {
@@ -800,7 +801,8 @@ func (m *migration) isMethod(name string, x ast.Expr, n int) bool {
 // typedFirst moves call, a method of the element the chain's function
 // makes (as a text input's Placeholder), down the chain, before the
 // methods of ui.Element there (as the Style the migration made), which
-// return a plain ui.Element.
+// return a plain ui.Element. Element may have a method of that name too,
+// which does less (its ReadOnly only tells assistive technology).
 func (m *migration) typedFirst(call *ast.CallExpr, sel *ast.SelectorExpr) ast.Expr {
 	root := m.rootName(sel.X)
 	// The calls of the chain, from the outermost.

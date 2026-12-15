@@ -247,6 +247,31 @@ func TestStylesElsewhere(t *testing.T) {
 	}
 }
 
+// TestOwnMethodsFirst puts what an element does itself before what gives
+// a plain ui.Element, also where Element has a method of that name:
+// after Style, ReadOnly would tell assistive technology alone, and the
+// input would take typing.
+func TestOwnMethodsFirst(t *testing.T) {
+	src := "package p\n\nimport \"github.com/egoist/mygo/ui\"\n\nfunc v(c *ui.Context, t *ui.Signal[string], l *ui.Signal[[]string]) {\n" +
+		"\tui.TextInput(c, t).Bold().ReadOnly(true)\n" +
+		"\tui.TextInput(c, t).Bold().Placeholder(\"Name\")\n" +
+		"\tui.TokenField(c, l, nil).Width(3).Label(\"To\")\n}\n"
+	got, err := File("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(got.Source)
+	for _, want := range []string{
+		"ui.TextInput(t).ReadOnly(true).Style(",
+		"ui.TextInput(t).Placeholder(\"Name\").Style(",
+		"ui.TokenField(l, nil).Label(\"To\").Style(",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}
+
 // TestChanges checks the TODOs left at what 1.0 changed under the same
 // names (testdata/changes.input) and the rewrites of what it changed
 // mechanically (testdata/rewrites.input, which TestCounterBuilds builds).

@@ -386,6 +386,10 @@ type nodeExt struct {
 	// baseline says the node's baseline is its parent's, whatever its
 	// parent aligns by: a check box's label, beside its box.
 	baseline bool
+	// setPlaceholder shows a placeholder in a field of MyGo's own whose
+	// element is not the text input itself (Element.Placeholder): a
+	// TokenField, a MultiSelect, a ShortcutRecorder.
+	setPlaceholder func(string)
 }
 
 // propsTeller is what an element tells assistive technology of what the

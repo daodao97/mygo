@@ -177,6 +177,7 @@ func (a *clientEditor) insert(s string, replace bool, from, to int) {
 	if c == nil {
 		return
 	}
+	a.e.mark(a.id, dirtyAccess)
 	if replace {
 		r := TextInputRange{Start: from, End: to}
 		c.ReplaceText(&r, s)
@@ -190,6 +191,7 @@ func (a *clientEditor) compose(s string, caret int, replace bool, from, to int) 
 	if c == nil {
 		return
 	}
+	a.e.mark(a.id, dirtyAccess)
 	n := UTF16Len(s)
 	sel := TextInputRange{Start: max(0, min(caret, n)), End: max(0, min(caret, n))}
 	if replace {
@@ -227,8 +229,48 @@ func (a *clientEditor) inputState() platform.TextInputState {
 
 // changed shows what the client changed: the text input's state follows.
 func (a *clientEditor) changed() {
+	a.e.mark(a.id, dirtyAccess)
 	a.e.wake()
 	a.e.updateTextInput()
+}
+
+// describe tells assistive technology the client's text, selection (in
+// runes, converted from the client's UTF-16 code units) and read-only
+// state while assistive technology is reading the window. An element
+// with an Element.Access callback opts out completely and describes its
+// own text (for example, ui/editor slices very large buffers to visible
+// lines).
+func (a *clientEditor) describe(an *platform.AccessNode) {
+	if a.c == nil || a.e.n(a.id).gen != a.gen {
+		return
+	}
+	if x := a.e.ext[a.id]; x != nil && x.access != nil {
+		return
+	}
+	const maxInt = int(^uint(0) >> 1)
+	var (
+		text     string
+		got      TextInputRange
+		sel      TextInputSelection
+		readOnly bool
+	)
+	a.e.handle(func() {
+		text, got = a.c.TextForRange(TextInputRange{Start: 0, End: maxInt})
+		sel = a.c.Selection()
+		if o, ok := a.c.(TextInputOptions); ok {
+			readOnly = o.ReadOnly()
+		}
+	})
+	an.Value = text
+	got = platform.NormalizeTextRange(got)
+	r := platform.NormalizeTextRange(sel.Range)
+	startOff := UTF16ByteOffset(text, r.Start-got.Start)
+	endOff := UTF16ByteOffset(text, r.End-got.Start)
+	an.SelStart = utf8.RuneCountInString(text[:startOff])
+	an.SelEnd = an.SelStart + utf8.RuneCountInString(text[startOff:endOff])
+	if readOnly {
+		an.States |= platform.AccessReadOnly
+	}
 }
 
 // The platform's client methods, in window DIPs.
