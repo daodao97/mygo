@@ -165,7 +165,7 @@ func (e *engine) windowControls() *windowControls {
 // finger scrolls instead.
 func (e *engine) dragRegionAt(p Point) bool {
 	drag := false
-	for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+	for id := e.pressHit(p); id != 0; id = e.n(id).parent {
 		n := e.n(id)
 		if x := e.ext[id]; x != nil {
 			sx, sy := e.style(id).scrolls()

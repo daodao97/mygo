@@ -196,6 +196,13 @@ var styleFields = []styleField{
 	intField("ColumnSpan", func(s *cstyle) *int16 { return &s.ColumnSpan }),
 	intField("RowSpan", func(s *cstyle) *int16 { return &s.RowSpan }),
 	intField("Order", func(s *cstyle) *int16 { return &s.Order }),
+	{name: "HitSlop",
+		get: func(s *cstyle) (string, bool) { return fmtEdges(s.HitSlop), s.HitSlop.IsSet() },
+		set: func(s *cstyle, xs []valExpr, _ string) (err error) {
+			s.HitSlop, err = toEdges(xs)
+			return err
+		},
+		unset: func(s *cstyle) { s.HitSlop = style.Edges{} }},
 	enumField("Position", false, positionNames, func(s *cstyle) *style.PositionMode { return &s.Position }),
 	lengthField("Top", func(s *cstyle) *style.Length { return &s.Top }),
 	lengthField("Right", func(s *cstyle) *style.Length { return &s.Right }),
@@ -469,7 +476,7 @@ func fieldUnits(i int) []uint {
 					continue
 				case rest == "",
 					name == "Pose",
-					(name == "Padding" || name == "Margin" || name == "Borders") &&
+					(name == "Padding" || name == "Margin" || name == "Borders" || name == "HitSlop") &&
 						(rest == "Top" || rest == "Right" || rest == "Bottom" || rest == "Left" || rest == "Flags"):
 					unitsOf[i] = append(unitsOf[i], uint(u))
 				}
@@ -602,7 +609,7 @@ func attrCall(name, value string) string {
 		return value
 	}
 	switch name {
-	case "Padding", "Margin":
+	case "Padding", "Margin", "HitSlop":
 		return valuePkg + name + "(" + args("Pad") + ")"
 	case "Borders":
 		return valuePkg + "BorderWidth(" + args("Pad") + ")"

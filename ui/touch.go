@@ -736,7 +736,7 @@ func follows(xe *nodeExt) bool { return xe != nil && xe.onPointer != nil && !xe.
 // slider, which it presses at once.
 func (f *fingers) overScroller(x, y float32) bool {
 	e := f.e
-	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+	for id := e.pressHit(Point{x, y}); id != 0; id = e.n(id).parent {
 		if follows(e.ext[id]) && e.n(id).flags&flagDisabled == 0 {
 			return false
 		}
@@ -926,7 +926,7 @@ func (f *fingers) dragsPress(axis panAxes) bool {
 // sheet.
 func (f *fingers) dragAlong(x, y float32, axis panAxes, toward float32) nodeID {
 	e := f.e
-	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+	for id := e.pressHit(Point{x, y}); id != 0; id = e.n(id).parent {
 		if e.disabledIn(id, 0) {
 			return 0
 		}
@@ -1531,7 +1531,7 @@ func (f *fingers) flingStep(now time.Time) bool {
 // a text that can be selected, whose word it chooses, a context menu.
 func (f *fingers) longPressTarget(x, y float32) nodeID {
 	e := f.e
-	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+	for id := e.pressHit(Point{x, y}); id != 0; id = e.n(id).parent {
 		n := e.n(id)
 		if n.flags&flagDisabled != 0 {
 			return 0

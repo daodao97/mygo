@@ -205,7 +205,7 @@ func (d *dragger) press(p Point, button int) {
 		return
 	}
 	e := d.e
-	for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+	for id := e.pressHit(p); id != 0; id = e.n(id).parent {
 		if e.n(id).flags&flagDisabled != 0 {
 			return
 		}

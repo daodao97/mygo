@@ -45,6 +45,15 @@ ui.Box().Style(s.Width(120), s.Height(120)).
 	OnClick(choose)
 ```
 
+`s.HitSlop(v)` 则相反：元素在自己的盒子之外也接收指针，范围由 `v` 指定，单位为 DIP，这样密集工具栏中的图标等小控件很容易点中，而布局和绘制仍是它原来的大小。它与 `s.Padding` 一样接受一到四个值，`s.HitSlopX`、`s.HitSlopTop`、`s.HitSlopStart` 等设置各个边：
+
+```go
+ui.ButtonBase().Label("Close").Style(s.Size(18), s.HitSlop(6)).OnClick(dismiss).
+	Children(func() { ui.Icon(xmark) })
+```
+
+悬停、光标、按下、触发单击的松开以及长按都按这个更大的盒子计算。相邻元素在自己的盒子内仍由它自己接收指针，两个扩展范围重叠时由较近的元素接收；在元素所在的可单击的行上，扩展范围属于该元素。会裁剪的祖先（`s.Overflow`）会截断它；与 `HitTest` 一起使用时，扩展范围内同样由 `fn` 决定。
+
 ```go
 var last ui.Point
 panning := false

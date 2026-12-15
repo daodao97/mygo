@@ -160,6 +160,10 @@ type engine struct {
 	// no press, as a label out of its clickable row's box: the press goes
 	// to the row.
 	hitOver bool
+	// slopHit is the element hitIn found in whose hit slop (s.HitSlop)
+	// the pointer is, the nearest, and slopDist how far its box is, squared.
+	slopHit  nodeID
+	slopDist float32
 	// arranging is the innermost node arranging its children, which
 	// measuring them may lay out (relaid).
 	arranging nodeID

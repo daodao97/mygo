@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -610,7 +611,7 @@ func (e *engine) hitLayers(p Point) (nodeID, bool) {
 			return h, true
 		}
 		if l.flags&layerModal != 0 || e.inPanel(l, p) {
-			return 0, true
+			return e.slopHit, true
 		}
 	}
 	return 0, false
@@ -636,6 +637,10 @@ func (e *engine) deepHit(p Point) nodeID {
 	return e.hitAny(e.root, p, 0, 0, false)
 }
 
+// pressHit returns the innermost node a press at p goes to, whatever it
+// takes: deepHit's, or the element whose hit slop p is in (slopAt).
+func (e *engine) pressHit(p Point) nodeID { return cmp.Or(e.slopAt(p), e.deepHit(p)) }
+
 // pressOutside dismisses the layers a press at p is outside of, from the
 // top, and reports whether one of them took the press.
 func (e *engine) pressOutside(p Point) bool {
@@ -644,13 +649,17 @@ func (e *engine) pressOutside(p Point) bool {
 	}
 	layers := slices.Clone(e.layers)
 	dismissed := false
+	// What p is in the hit slop of is pressed as in its box: the layer
+	// holding it, or anchored to it, stays.
+	slop := e.slopAt(p)
 	for i := len(layers) - 1; i >= 0; i-- {
 		l := layers[i]
 		if !l.open || l.flags&layerNoInput != 0 {
 			continue
 		}
 		if e.inPanel(l, p) || e.hitIn(l.root, p, 0, 0) != 0 ||
-			l.anchor != 0 && e.alive(l.anchor, l.anchorGen) && e.shownBox(l.anchor).Contains(p) {
+			l.anchor != 0 && e.alive(l.anchor, l.anchorGen) && (e.shownBox(l.anchor).Contains(p) || e.within(slop, l.anchor)) ||
+			e.within(slop, l.root) {
 			break
 		}
 		if l.flags&layerOutside != 0 && l.dismiss != nil {

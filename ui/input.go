@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"math"
 	"runtime"
 	"slices"
@@ -209,6 +210,7 @@ func (e *engine) byPosition(ev *platform.SurfaceEvent) {
 
 // hit returns the topmost node at p that takes the pointer, 0 for none.
 func (e *engine) hit(p Point) nodeID {
+	e.slopHit = 0
 	if len(e.layers) > 0 {
 		if h, took := e.hitLayers(p); took {
 			return h
@@ -219,9 +221,50 @@ func (e *engine) hit(p Point) nodeID {
 			return h
 		}
 	}
-	return e.hitIn(e.root, p, 0, 0)
+	if h := e.hitIn(e.root, p, 0, 0); h != 0 {
+		return h
+	}
+	return e.slopHit
 }
 
+// slopAt returns the node hit finds at p where p is in its hit slop, past
+// its box, 0 where hit finds another or none.
+func (e *engine) slopAt(p Point) nodeID {
+	if e.styles.slop == 0 {
+		return 0
+	}
+	under := e.hitScroller
+	h := e.hit(p)
+	e.hitScroller = under
+	if h != e.slopHit {
+		return 0 // p is in h's box, which took it from slopHit's slop
+	}
+	return h
+}
+
+// offerSlop has id, whose box r does not hold p, take the pointer there
+// if p is in its hit slop (s.HitSlop) and nothing else takes it: of those
+// whose slops hold p, the one whose box is nearest. What is inside an
+// element comes before it, as it does where both their boxes hold p.
+func (e *engine) offerSlop(id nodeID, p Point, r Rect) {
+	n := e.n(id)
+	if e.slopHit != 0 || n.kind == kindRun ||
+		n.flags&(flagClickable|flagHovers|flagFocusable|flagTextInput|flagDragWindow) == 0 {
+		return
+	}
+	s := &e.style(id).HitSlop
+	l, t, rr, b := max(s.Left, 0), max(s.Top, 0), max(s.Right, 0), max(s.Bottom, 0)
+	if !(Rect{r.X - l, r.Y - t, r.W + l + rr, r.H + t + b}).Contains(p) || !e.takesAt(id, p, r) {
+		return
+	}
+	dx, dy := max(r.X-p.X, p.X-r.X-r.W, 0), max(r.Y-p.Y, p.Y-r.Y-r.H, 0)
+	e.slopHit, e.slopDist = id, dx*dx+dy*dy
+}
+
+// hitIn returns the topmost node at p in id's tree that takes the
+// pointer, 0 for none. An element in whose hit slop p is, inside the one
+// found, takes it for it, as a button does over its clickable row; while
+// none is found, slopHit is the one nearest to p.
 func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 	n := e.n(id)
 	if n.lifted && e.hitLift != id {
@@ -259,9 +302,20 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 		x, y = ox, oy
 	} else if !in {
 		if n.first == 0 || n.flags&(flagOverflows|flagPosed|flagMoving) == 0 {
-			return 0
+			// Nothing in it reaches p, but for a slop.
+			if d := e.styles.slop; d == 0 || !(Rect{x - d, y - d, n.w + 2*d, n.h + 2*d}).Contains(p) {
+				return 0
+			}
 		}
 		if st := e.style(id); st.clips() && !st.clipTo(Rect{x, y, n.w, n.h}).Contains(p) {
+			// What is inside it, slops included, stops at its clip; its
+			// own slop does not.
+			if e.styles.slop > 0 {
+				was, dist := e.slopHit, e.slopDist
+				e.slopHit = 0
+				e.offerSlop(id, p, Rect{x, y, n.w, n.h})
+				e.nearerSlop(was, dist)
+			}
 			return 0
 		}
 	}
@@ -282,6 +336,9 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 	// out of its box as well, as they bubble to it.
 	outer := e.hitOver
 	e.hitOver = false
+	// Whose slop p is in, of those inside it: slopHit until it returns.
+	slopHit, slopDist := e.slopHit, e.slopDist
+	e.slopHit = 0
 	if e.zUsed && n.kind != kindGroup && e.zOrdered(id) {
 		// Those painted last first, groups flattened.
 		base := e.zKids(id)
@@ -298,7 +355,7 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 		if fi.row {
 			coord = p.X - cx
 		}
-		a, b := flowRange(fi.spans, coord, math.Nextafter32(coord, float32(math.Inf(1))))
+		a, b := flowRange(fi.spans, coord-e.styles.slop, math.Nextafter32(coord+e.styles.slop, float32(math.Inf(1))))
 		for i := b - 1; i >= a; i-- {
 			if h := e.hitIn(fi.spans[i].id, p, cx, cy); h != 0 {
 				return h
@@ -317,11 +374,11 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 	over := in || n.kind != kindGroup && e.hitOver
 	e.hitOver = outer || e.hitOver || over && e.takesAt(id, p, box)
 	if over && n.flags&(flagClickable|flagHovers|flagFocusable|flagTextInput|flagDragWindow) != 0 && e.takesAt(id, p, box) {
-		return id
+		return cmp.Or(e.slopHit, id)
 	}
 	if in && e.ext[id] != nil {
 		if e.ext[id].onScroll != nil && e.takesAt(id, p, Rect{x, y, n.w, n.h}) {
-			return id
+			return cmp.Or(e.slopHit, id)
 		}
 		if e.hitScroller == 0 && e.overflowing(id) {
 			// The innermost scroll container at p, whose bars show, though
@@ -329,7 +386,22 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 			e.hitScroller = id
 		}
 	}
+	if e.styles.slop > 0 {
+		if !in && n.kind != kindGroup {
+			e.offerSlop(id, p, box)
+		}
+		e.nearerSlop(slopHit, slopDist)
+	}
 	return 0
+}
+
+// nearerSlop puts back id, the element found before whose hit slop holds
+// the point, dist away squared, unless the one found since is nearer:
+// as near, the one over the other stays, which is found first.
+func (e *engine) nearerSlop(id nodeID, dist float32) {
+	if id != 0 && (e.slopHit == 0 || dist <= e.slopDist) {
+		e.slopHit, e.slopDist = id, dist
+	}
 }
 
 // holds reports whether p, under id's pose, is in id's box r, or, for
@@ -626,11 +698,12 @@ func (e *engine) pressHover(p Point) {
 		// As the press began: what is entered now changes as it moves.
 		e.pressChain = append(e.pressBuf[:0], e.hoverChain...)
 	}
+	slop := e.slopAt(p)
 	for _, r := range e.pressChain {
 		if r.id == e.pressed || !e.alive(r.id, r.gen) {
 			continue
 		}
-		in := e.absRect(r.id).Contains(e.unpose(r.id, p))
+		in := e.absRect(r.id).Contains(e.unpose(r.id, p)) || e.within(slop, r.id)
 		i := slices.Index(e.hoverChain, r)
 		if in == (i >= 0) {
 			continue
@@ -893,7 +966,7 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 		e.gesture.press(p, button)
 	}
 	id := e.hit(p)
-	deep := e.deepHit(p)
+	deep := e.pressHit(p)
 	// The secondary button, or Control with the primary one on macOS,
 	// opens the innermost context menu.
 	if button == 1 || button == 0 && mods&Ctrl != 0 && macOS {
@@ -1067,11 +1140,12 @@ func (e *engine) pointerUp(p Point, button int, canceled bool, mods Modifiers) {
 }
 
 // holdsAt reports whether p is over what id holds out of its box, as a
-// label out of its clickable row's: a release there clicks it, as one
-// over what it holds in its box does.
+// label out of its clickable row's, or in its hit slop, or that of what
+// it holds: a release there clicks it, as one over what it holds in its
+// box does.
 func (e *engine) holdsAt(id nodeID, p Point) bool {
 	if e.n(id).flags&(flagOverflows|flagPosed|flagMoving) == 0 {
-		return false
+		return e.within(e.slopAt(p), id)
 	}
 	h := e.hit(p)
 	e.hitScroller = 0

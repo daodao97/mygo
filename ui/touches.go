@@ -108,7 +108,7 @@ func (t *touches) event(ev platform.SurfaceEvent) bool {
 	f, ok := t.fingers[ev.ID]
 	if ev.Kind == platform.TouchDown {
 		ok = false
-		for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+		for id := e.pressHit(p); id != 0; id = e.n(id).parent {
 			// A disabled ancestor stops the finger there, as it
 			// stops a press: nothing inside it hears, and nothing
 			// around it hears through it.

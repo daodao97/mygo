@@ -120,6 +120,23 @@ ui.Box().Style(s.Width(120), s.Height(120)).
 	OnClick(choose)
 ```
 
+`s.HitSlop(v)` goes the other way: the element takes the pointer past its
+box too, as far as `v` says in DIPs, so that a small control, as an icon in
+a dense toolbar, is easy to hit while it lays out and paints at its size.
+It takes one to four values as `s.Padding` does, and `s.HitSlopX`,
+`s.HitSlopTop`, `s.HitSlopStart` and the rest set its sides:
+
+```go
+ui.ButtonBase().Label("Close").Style(s.Size(18), s.HitSlop(6)).OnClick(dismiss).
+	Children(func() { ui.Icon(xmark) })
+```
+
+Hover, the cursor, presses, the release that clicks and long presses all
+follow the larger box. A neighbour still takes the pointer in its own box,
+and between two slops the nearer element takes it; over a clickable row the
+element is in, the slop is the element's. An ancestor that clips
+(`s.Overflow`) cuts it, and with `HitTest`, `fn` decides in the slop as well.
+
 ```go
 var last ui.Point
 panning := false
