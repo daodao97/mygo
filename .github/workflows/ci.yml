@@ -562,9 +562,9 @@ jobs:
         if: steps.sqlitecore-cache.outputs.cache-hit == 'true'
         shell: bash
         run: touch "${{ steps.sqlitecore.outputs.path }}"
-      # internal/nativegen builds Rust crates and Zig packages, with Zig
-      # emulated here, which takes it seven to eight minutes and, on a slow
-      # runner, past go test's ten: the same tests, more time.
+      # cmd/mygo builds and packages apps, as in the job above, which takes
+      # it minutes: the same tests, more time. internal/nativegen leaves
+      # its Zig packages to that job, as the emulated Zig hangs at times.
       - run: go test -timeout 20m ./...
       - name: Test without the inspector, as production builds
         if: runner.os == 'Linux'

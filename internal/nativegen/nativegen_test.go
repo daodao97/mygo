@@ -200,6 +200,13 @@ func TestScaffoldBuildsRustZig(t *testing.T) {
 			t.Logf("no %s", tool)
 			continue
 		}
+		if lang == "zig" && runtime.GOOS == "windows" && runtime.GOARCH == "arm64" {
+			// Zig 0.16's aarch64 build crashes there, and its x86_64 one,
+			// emulated, now and then never exits. Building for x86_64 as
+			// it does, it checks only what Windows on x86_64 does.
+			t.Log("no Zig that runs reliably on Windows on ARM")
+			continue
+		}
 		for _, src := range []string{"", string(clash)} {
 			dir := filepath.Join(t.TempDir(), "greeting")
 			if err := Scaffold(dir, "greeting", nil); err != nil {
