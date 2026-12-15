@@ -3,6 +3,7 @@ package reactive
 import (
 	"cmp"
 	"reflect"
+	"slices"
 	"sync"
 	"unsafe"
 )
@@ -33,12 +34,12 @@ func Reconcile[E any, K comparable](dst *[]E, src []E, key func(E) K) {
 
 	info := reconcileInfoOf[E]()
 
-	// Fast path 1a: flat element type, same length, safe to update in place.
-	// Flat values have no pointer identity to preserve and merge writes value
-	// copies, so matching keys in place needs neither a map nor monotonicity.
+	// Fast path 1a: flat element type, same length. Flat values have no
+	// pointer identity to preserve and merge writes value copies, so keys
+	// matching in place need neither a map nor monotonicity.
 	var prefix int
 	var prefixMono, allMono bool
-	if info.flat && len(old) == len(src) && safeInPlace(old, src) {
+	if info.flat && len(old) == len(src) {
 		prefix = len(old)
 		for i := range old {
 			ko := key(old[i])
@@ -48,7 +49,7 @@ func Reconcile[E any, K comparable](dst *[]E, src []E, key func(E) K) {
 			}
 		}
 		if prefix == len(old) {
-			mergeSliceInPlace(old, src, info)
+			*dst = mergeSameKeys(old, src, info)
 			return
 		}
 		if prefix > 0 && prefix >= len(old)/2 {
@@ -59,34 +60,24 @@ func Reconcile[E any, K comparable](dst *[]E, src []E, key func(E) K) {
 
 		// Fast path 1b: same length and every key matched in place with provably
 		// unique (strictly monotonic) keys, safe for pointers and deep types too.
-		if prefix == len(old) && len(old) == len(src) && allMono && safeInPlace(old, src) {
-			mergeSliceInPlace(old, src, info)
+		if prefix == len(old) && len(old) == len(src) && allMono {
+			*dst = mergeSameKeys(old, src, info)
 			return
 		}
 
 		// Fast path 2: pure append after a provably unique matching prefix.
 		// Every key in old is consumed by 0..len(old)-1, so src[len(old):]
 		// can never match any remaining entry in old.
-		if prefix == len(old) && len(src) > len(old) && allMono && safeInPlace(old, src[:len(old)]) {
-			mergeSliceInPlace(old, src[:len(old)], info)
-			if cap(old) < len(src) || disjointSlices(old[:cap(old)], src) {
-				*dst = append(old, src[len(old):]...)
-				return
-			}
-			out := make([]E, len(src))
-			copy(out, old)
-			copy(out[len(old):], src[len(old):])
-			*dst = out
+		if prefix == len(old) && len(src) > len(old) && allMono {
+			*dst = mergeSlice(old, src, info)
 			return
 		}
 
 		// Fast path 3: pure tail truncation after a provably unique matching
 		// prefix. Because the map retains the first index of each key, unique
 		// keys in old[:prefix] always match 0..prefix-1 regardless of old[prefix:].
-		if prefix == len(src) && len(src) < len(old) && prefixMono && safeInPlace(old[:prefix], src) {
-			mergeSliceInPlace(old[:prefix], src, info)
-			clear(old[prefix:])
-			*dst = old[:prefix]
+		if prefix == len(src) && len(src) < len(old) && prefixMono {
+			*dst = mergeSlice(old, src, info)
 			return
 		}
 	}
@@ -183,28 +174,7 @@ func ReconcileByIndex[E any](dst *[]E, src []E) {
 		mergeSliceInPlace(old, src, info)
 		return
 	}
-	if len(src) < len(old) && safeInPlace(old[:len(src)], src) {
-		mergeSliceInPlace(old[:len(src)], src, info)
-		clear(old[len(src):])
-		*dst = old[:len(src)]
-		return
-	}
-	if len(src) > len(old) && safeInPlace(old, src[:len(old)]) {
-		mergeSliceInPlace(old, src[:len(old)], info)
-		if cap(old) < len(src) || disjointSlices(old[:cap(old)], src) {
-			*dst = append(old, src[len(old):]...)
-			return
-		}
-	}
-	out := make([]E, len(src))
-	for i := range src {
-		if i < len(old) {
-			out[i], _ = mergeEntry(old[i], src[i], info)
-		} else {
-			out[i] = src[i]
-		}
-	}
-	*dst = out
+	*dst = mergeSlice(old, src, info)
 }
 
 // reconcileInfo caches reflection-derived comparison rules per element type.
@@ -264,6 +234,49 @@ func noInterface(t reflect.Type) bool {
 		return true
 	}
 	return true
+}
+
+// mergeSlice returns src's entries, merged with those of old at the same
+// indexes, in a slice of its own: the caller may hold old's array too, as
+// all the rows a filter shows some of, so a list that gets shorter or
+// longer neither clears the entries that went nor appends in old's array.
+func mergeSlice[E any](old, src []E, info *reconcileInfo) []E {
+	out := make([]E, len(src))
+	n := min(len(old), len(src))
+	for i := range n {
+		out[i], _ = mergeEntry(old[i], src[i], info)
+	}
+	copy(out[n:], src[n:])
+	return out
+}
+
+// mergeSameKeys returns old, whose entries have the keys of src's at the
+// same indexes, merged with them: old itself while its entries stay, as
+// pointers do whatever they point to, else a copy with the new ones. What
+// read old before, as a memo of it, then tells the two apart.
+func mergeSameKeys[E any](old, src []E, info *reconcileInfo) []E {
+	out := old
+	copied := false
+	set := func(i int, v E) {
+		if !copied {
+			out, copied = slices.Clone(old), true
+		}
+		out[i] = v
+	}
+	if !info.isPtr && info.safeEq {
+		for i := range src {
+			if any(old[i]) != any(src[i]) {
+				set(i, src[i])
+			}
+		}
+		return out
+	}
+	for i := range src {
+		if v, kept := mergeEntry(old[i], src[i], info); !kept && (!info.isPtr || any(v) != any(old[i])) {
+			set(i, v)
+		}
+	}
+	return out
 }
 
 func mergeSliceInPlace[E any](old, src []E, info *reconcileInfo) {
