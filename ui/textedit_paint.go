@@ -254,7 +254,32 @@ func (ed *textEdit) draw(p *Painter, r Rect) {
 		placeholder = ts.placeholder
 	}
 	last := ed.top
-	p.Clip(Rect{r.X + bw, r.Y + bw, max(r.W-2*bw, 0), max(r.H-2*bw, 0)}, max(st.Radius-bw, 0), func() {
+	inner := Rect{r.X + bw, r.Y + bw, max(r.W-2*bw, 0), max(r.H-2*bw, 0)}
+	// cut clips a single line laid out as pl, painted at px, to the
+	// content box at the sides it runs past, as browsers and AppKit's
+	// fields do: the padding may hold icons, as SearchField's does. A
+	// side it ends within keeps the padding, for what a glyph's ink
+	// reaches past its box. It reports whether it pushed a clip.
+	cut := func(pl *text.Layout, px float32) bool {
+		if ed.multi || len(pl.Lines) == 0 {
+			return false
+		}
+		const slack = 1e-3 // what rounding adds to a line that fits
+		ln := &pl.Lines[0]
+		left, right := inner.X, inner.X+inner.W
+		past := false
+		if px+ln.X < x0-slack {
+			left, past = x0, true
+		}
+		if px+ln.X+ln.Width > x0+w+slack {
+			right, past = x0+w, true
+		}
+		if past {
+			p.pushClip(Rect{left, inner.Y, max(right-left, 0), inner.H}, 0)
+		}
+		return past
+	}
+	p.Clip(inner, max(st.Radius-bw, 0), func() {
 		ox, oy := x0-ed.scrollX, y0-ed.scrollY
 		if ed.n() == 0 && ed.composing == "" && ed.placeholder != "" {
 			pp, px, py := ed.params(ed.placeholder), ox, oy
@@ -267,7 +292,11 @@ func (ed *textEdit) draw(p *Painter, r Rect) {
 			if !ed.multi {
 				py = y0 + max((h-pl.Height)/2, 0)
 			}
+			clipped := cut(pl, px)
 			p.Text(pl, px, py, placeholder)
+			if clipped {
+				p.popClip()
+			}
 		}
 		a, b := ed.sel()
 		rs := ed.ranges()
@@ -289,6 +318,7 @@ func (ed *textEdit) draw(p *Painter, r Rect) {
 			pl := ed.layoutOf(k)
 			pa, pb := ed.edges(k)
 			y := oy + py
+			clipped := cut(pl, ox)
 			_, rp := ed.rangeSpans(pa, pb, true)
 			if rp != nil {
 				// The ranges' boxes, under the selection.
@@ -319,9 +349,13 @@ func (ed *textEdit) draw(p *Painter, r Rect) {
 					p.Fill(Rect{ox + s.X, y + s.Y + s.H - 1.5, s.W, 1}, color, 0)
 				}
 			}
+			if clipped {
+				p.popClip()
+			}
 		}
 		if caret && caretW > 0 && (a == b || ed.composing != "") {
-			// On whole device pixels, as the system's fields draw it: a
+			// Not cut with the text: rounded, it may end a pixel past the
+			// content box. On whole device pixels, as the system's fields draw it: a
 			// width rounded, of one pixel at least, at a pixel's edge.
 			sc := p.scale
 			x := round((ox+cx)*sc) / sc
