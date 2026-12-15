@@ -146,7 +146,7 @@ func (v *routeView) peekStart(prev *routeEntry) {
 	id := v.r.pageAt(prev, v.level)
 	under := v.pages[id]
 	if under == nil {
-		under = v.make(id, prev)
+		under = v.make(id, prev, false)
 	} else {
 		under.frame.Hidden(false)
 	}

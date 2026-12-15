@@ -584,3 +584,425 @@ func TestRouterHiddenPagesWait(t *testing.T) {
 		tt.Close()
 	}
 }
+
+func TestRouteActive(t *testing.T) {
+	r := NewRouter("/a")
+	r.Transition = PageNone
+	var states []*Signal[bool]
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			active := NewSignal(false)
+			states = append(states, active)
+			Watch(rt.Active, func(on, _ bool) { active.Set(on) })
+			Text(func() string {
+				if rt.Active() {
+					return "active " + rt.Path()
+				}
+				return "idle " + rt.Path()
+			})
+		})
+	}, 400, 300)
+	defer tt.Close()
+
+	if len(states) != 1 || !states[0].Peek() || !tt.HasText("active /a") {
+		t.Fatalf("initial: %d pages, active=%v, texts=%q", len(states), states[0].Peek(), tt.Texts())
+	}
+	r.Push("/b")
+	tt.Frame()
+	if len(states) != 2 || states[0].Peek() || !states[1].Peek() || !tt.HasText("active /b") {
+		t.Fatalf("after push /b: %d pages, states=[%v %v], texts=%q", len(states), states[0].Peek(), states[1].Peek(), tt.Texts())
+	}
+	// Re-entering /a creates a second routePage instance; only the foreground one is active.
+	r.Push("/a")
+	tt.Frame()
+	if len(states) != 3 || states[0].Peek() || states[1].Peek() || !states[2].Peek() {
+		t.Fatalf("after second /a: states=[%v %v %v]", states[0].Peek(), states[1].Peek(), states[2].Peek())
+	}
+	r.Go(-2)
+	tt.Frame()
+	if !states[0].Peek() || states[1].Peek() || states[2].Peek() {
+		t.Fatalf("after Go(-2) to first /a: states=[%v %v %v]", states[0].Peek(), states[1].Peek(), states[2].Peek())
+	}
+
+	// Peeking a newly constructed (evicted) previous page keeps it inactive until Finish.
+	rPeek := NewRouter("/p0")
+	var peekActive []bool
+	ttPeek := NewTester(func() {
+		rPeek.View(func(rt *Route) {
+			if rt.Match("/p0") {
+				Effect(func() { peekActive = append(peekActive, rt.Active()) })
+			}
+			Text("page " + rt.Path())
+		})
+	}, 400, 300)
+	defer ttPeek.Close()
+	for i := 1; i <= keptPages+1; i++ {
+		rPeek.Push(fmt.Sprintf("/p%d", i))
+		ttPeek.Advance(time.Second)
+	}
+	// Go back until /p1 is shown while /p0 is still evicted, then peek /p0.
+	rPeek.Go(-keptPages)
+	ttPeek.Advance(time.Second)
+	peekActive = nil
+	gp := rPeek.BeginBack()
+	gp.Update(0.5)
+	ttPeek.Frame()
+	if len(peekActive) != 1 || peekActive[0] {
+		t.Fatalf("peeking evicted /p0 reported active=%v, want [false]", peekActive)
+	}
+	gp.Cancel()
+	ttPeek.Advance(time.Second)
+	if len(peekActive) != 1 || peekActive[0] {
+		t.Fatalf("after Cancel, evicted /p0 active=%v, want [false]", peekActive)
+	}
+	gp = rPeek.BeginBack()
+	gp.Finish()
+	ttPeek.Advance(time.Second)
+	if len(peekActive) != 2 || !peekActive[1] {
+		t.Fatalf("after Finish, /p0 active=%v, want [false true]", peekActive)
+	}
+
+	// Nested Route.View layout cascading (including 3-level nesting).
+	r2 := NewRouter("/org/acme/settings/general")
+	r2.Transition = PageNone
+	var (
+		orgActive, settingsActive, generalActive, fontsActive bool
+		orgRuns, settingsRuns, generalRuns, fontsRuns         int
+	)
+	tt2 := NewTester(func() {
+		r2.View(func(rt *Route) {
+			switch {
+			case rt.Match("/org/{id}/{rest...}"):
+				Effect(func() { orgRuns++; orgActive = rt.Active() })
+				Text("Org " + rt.Param("id"))
+				rt.View(func(mid *Route) {
+					switch {
+					case mid.Match("/settings/{section...}"):
+						Effect(func() { settingsRuns++; settingsActive = mid.Active() })
+						Text("Settings")
+						mid.View(func(in *Route) {
+							switch {
+							case in.Match("/general"):
+								Effect(func() { generalRuns++; generalActive = in.Active() })
+								Text("General")
+							case in.Match("/fonts"):
+								Effect(func() { fontsRuns++; fontsActive = in.Active() })
+								Text("Fonts")
+							}
+						})
+					default:
+						Text("Org Home")
+					}
+				})
+			default:
+				Text("Outside")
+			}
+		})
+	}, 400, 300)
+	defer tt2.Close()
+
+	if !orgActive || !settingsActive || !generalActive {
+		t.Fatalf("initial nested active: org=%v settings=%v general=%v", orgActive, settingsActive, generalActive)
+	}
+
+	// Switch inner page inside same layouts: layouts stay active without re-running.
+	orgRunsBefore, settingsRunsBefore := orgRuns, settingsRuns
+	r2.Push("/org/acme/settings/fonts")
+	tt2.Frame()
+	if !orgActive || !settingsActive || generalActive || !fontsActive {
+		t.Fatalf("inner switch: org=%v settings=%v general=%v fonts=%v", orgActive, settingsActive, generalActive, fontsActive)
+	}
+	if orgRuns != orgRunsBefore || settingsRuns != settingsRunsBefore {
+		t.Errorf("layouts re-ran on inner switch: orgRuns %d->%d, settingsRuns %d->%d", orgRunsBefore, orgRuns, settingsRunsBefore, settingsRuns)
+	}
+
+	// Leave outer /org layout: outer, middle, and current inner page all become inactive.
+	// Already-inactive sibling (general) must not spuriously re-run.
+	generalRunsBefore := generalRuns
+	r2.Push("/outside")
+	tt2.Frame()
+	if orgActive || settingsActive || generalActive || fontsActive {
+		t.Fatalf("outside layout: org=%v settings=%v general=%v fonts=%v, want all false", orgActive, settingsActive, generalActive, fontsActive)
+	}
+	if generalRuns != generalRunsBefore {
+		t.Errorf("inactive sibling general re-ran %d times when outer layout hid", generalRuns-generalRunsBefore)
+	}
+
+	// Return via Back: layouts and /fonts recover active=true, while /general remains false.
+	r2.Back()
+	tt2.Frame()
+	if !orgActive || !settingsActive || generalActive || !fontsActive {
+		t.Fatalf("back to layout: org=%v settings=%v general=%v fonts=%v", orgActive, settingsActive, generalActive, fontsActive)
+	}
+
+	for _, check := range []*Tester{tt, ttPeek, tt2} {
+		if got := check.Untracked(); len(got) != 0 {
+			t.Errorf("untracked reads: %q", got)
+		}
+		if got := check.OwnedWrites(); len(got) != 0 {
+			t.Errorf("owned writes: %q", got)
+		}
+		if got := check.StaticEffects(); len(got) != 0 {
+			t.Errorf("static effects: %q", got)
+		}
+		if n := check.Timers(); n != 0 {
+			t.Errorf("timers left running: %d", n)
+		}
+	}
+}
+
+func TestRouteActiveNoOverlapAndNoFalseWake(t *testing.T) {
+	// 1. Deactivate outgoing page before mounting incoming page so synchronous
+	// first-run effects never observe two pages active simultaneously.
+	rOverlap := NewRouter("/a")
+	rOverlap.Transition = PageNone
+	var first *Route
+	overlaps := 0
+	ttOverlap := NewTester(func() {
+		rOverlap.View(func(rt *Route) {
+			if rt.Match("/a") {
+				first = rt
+			} else {
+				Effect(func() {
+					if rt.Active() && first.Active() {
+						overlaps++
+					}
+				})
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer ttOverlap.Close()
+	rOverlap.Push("/b")
+	ttOverlap.Frame()
+	if overlaps != 0 {
+		t.Fatalf("simultaneous active pages observed %d times", overlaps)
+	}
+
+	// 2. Jumping directly from /outside to /settings/p0 (both normal and after
+	// peekStart+Finish on an evicted /settings/a) must never wake /settings/a or flash true.
+	for _, peekEvicted := range []bool{false, true} {
+		r := NewRouter("/settings/p0")
+		r.Transition = PageAuto
+		var aStates []bool
+		tt := NewTester(func() {
+			r.View(func(rt *Route) {
+				if rt.Match("/settings/{rest...}") {
+					rt.View(func(in *Route) {
+						if in.Match("/a") {
+							Effect(func() { aStates = append(aStates, in.Active()) })
+						}
+						Text("in " + in.Path())
+					})
+				} else {
+					Text("out " + rt.Path())
+				}
+			})
+		}, 400, 300)
+		r.Push("/settings/a")
+		tt.Advance(time.Second)
+		if peekEvicted {
+			for i := range keptPages + 1 {
+				r.Push(fmt.Sprintf("/settings/k%d", i))
+				tt.Advance(time.Second)
+			}
+			r.Go(-keptPages)
+			tt.Advance(time.Second)
+			aStates = nil
+			g := r.BeginBack()
+			g.Update(0.7)
+			tt.Frame()
+			g.Finish()
+			tt.Advance(time.Second)
+		}
+		r.Push("/outside")
+		tt.Advance(time.Second)
+		runsBefore := len(aStates)
+		aStates = nil
+		r.Go(-2)
+		tt.Advance(time.Second)
+		if len(aStates) != 0 || (peekEvicted && runsBefore == 0) {
+			t.Fatalf("peekEvicted=%v: /settings/a woke on /outside -> /settings/p0: states=%v (runsBefore=%d)",
+				peekEvicted, aStates, runsBefore)
+		}
+		tt.Close()
+	}
+
+	// 3. Recreating an evicted layout during peekStart activates parent before child
+	// (including when Router.View is mounted inside DynamicOn).
+	for _, dyn := range []bool{true, false} {
+		r := NewRouter("/s/a")
+		var violations []string
+		var outer, inner *Route
+		show := func() {
+			r.View(func(rt *Route) {
+				if rt.Match("/s/{rest...}") {
+					outer = rt
+					rt.View(func(in *Route) {
+						inner = in
+						Effect(func() {
+							if in.Active() && !rt.Active() {
+								violations = append(violations, in.Location()+" active while parent inactive")
+							}
+						})
+						Text(in.Location)
+					})
+				} else {
+					Text(rt.Path())
+				}
+			})
+		}
+		tt := NewTester(func() {
+			if dyn {
+				DynamicOn(NewSignal(1).Get, func(int) { show() })
+			} else {
+				show()
+			}
+		}, 400, 300)
+		for i := range keptPages + 1 {
+			r.Push(fmt.Sprintf("/p%d", i))
+			tt.Advance(time.Second)
+		}
+		r.Go(-keptPages)
+		tt.Advance(time.Second)
+		g := r.BeginBack()
+		g.Update(0.5)
+		tt.Frame()
+		g.Finish()
+		tt.Advance(time.Second)
+		if len(violations) != 0 || !outer.Active() || !inner.Active() {
+			t.Fatalf("dyn=%v: violations=%v final active=(%v, %v)", dyn, violations, outer.Active(), inner.Active())
+		}
+		tt.Close()
+	}
+}
+
+// TestRouteActiveBetweenLayouts checks that a page inside a layout goes
+// inactive with it, before the page inside the next layout is made.
+func TestRouteActiveBetweenLayouts(t *testing.T) {
+	r := NewRouter("/s/a")
+	r.Transition = PageNone
+	var inner []*Route
+	var seen []string
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if !rt.Match("/s/{rest...}") && !rt.Match("/t/{rest...}") {
+				t.Errorf("no layout for %s", rt.Path())
+				return
+			}
+			rt.View(func(in *Route) {
+				inner = append(inner, in)
+				Effect(func() {
+					if !in.Active() {
+						return
+					}
+					for _, o := range inner {
+						if o != in && Untrack(o.Active) {
+							seen = append(seen, Untrack(o.Location)+" with "+Untrack(in.Location))
+						}
+					}
+				})
+				Text(in.Location)
+			})
+		})
+	}, 400, 300)
+	defer tt.Close()
+	r.Push("/t/b")
+	tt.Frame()
+	r.Back()
+	tt.Frame()
+	if len(seen) != 0 {
+		t.Errorf("active at once: %q", seen)
+	}
+	if len(inner) != 2 || !inner[0].Active() || inner[1].Active() {
+		t.Errorf("after going back: %d inner pages, want the first of 2 active", len(inner))
+	}
+}
+
+func TestRouteLocation(t *testing.T) {
+	r := NewRouter("/search?tag=a&tag=b&q=go")
+	r.Transition = PageNone
+	var (
+		searchLocs []string
+		searchRuns int
+		innerPath  string
+		innerLocs  []string
+		innerRuns  int
+		made       int
+	)
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			switch {
+			case rt.Match("/search"):
+				made++
+				Effect(func() {
+					searchRuns++
+					searchLocs = append(searchLocs, rt.Location())
+				})
+				Text(rt.Location)
+			case rt.Match("/settings/{section...}"):
+				rt.View(func(in *Route) {
+					innerPath = in.Path()
+					Effect(func() {
+						innerRuns++
+						innerLocs = append(innerLocs, in.Location())
+					})
+					Text(in.Location)
+				})
+			default:
+				Text("Other " + rt.Path())
+			}
+		})
+	}, 400, 300)
+	defer tt.Close()
+
+	if made != 1 || searchRuns != 1 || !slices.Equal(searchLocs, []string{"/search?tag=a&tag=b&q=go"}) {
+		t.Fatalf("initial: made=%d runs=%d locs=%q", made, searchRuns, searchLocs)
+	}
+	if !tt.HasExactText("/search?tag=a&tag=b&q=go") {
+		t.Fatalf("missing location text: %q", tt.Texts())
+	}
+
+	// Same path with different multi-value query reuses the page and updates Location.
+	r.Replace("?tag=c&tag=d")
+	tt.Frame()
+	if made != 1 || searchRuns != 2 || searchLocs[1] != "/search?tag=c&tag=d" {
+		t.Fatalf("after Replace query: made=%d runs=%d locs=%q", made, searchRuns, searchLocs)
+	}
+
+	// Navigating to unrelated pages keeps /search hidden without recomputing its Location effect.
+	runsBefore := searchRuns
+	r.Push("/other")
+	tt.Frame()
+	r.Push("/third")
+	tt.Frame()
+	if searchRuns != runsBefore {
+		t.Fatalf("hidden /search recomputed %d times on unrelated navigation", searchRuns-runsBefore)
+	}
+
+	// Nested Route.View preserves full location while Route.Path returns remainder.
+	r.Push("/settings/general?tab=x&tab=y")
+	tt.Frame()
+	if innerPath != "/general" || !slices.Equal(innerLocs, []string{"/settings/general?tab=x&tab=y"}) {
+		t.Fatalf("nested: path=%q locs=%q", innerPath, innerLocs)
+	}
+	innerRunsBefore := innerRuns
+	r.Push("/away")
+	tt.Frame()
+	if innerRuns != innerRunsBefore || searchRuns != runsBefore {
+		t.Fatalf("hidden pages recomputed on /away: inner %d->%d, search %d->%d", innerRunsBefore, innerRuns, runsBefore, searchRuns)
+	}
+
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Errorf("untracked reads: %q", got)
+	}
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Errorf("owned writes: %q", got)
+	}
+	if got := tt.StaticEffects(); len(got) != 0 {
+		t.Errorf("static effects: %q", got)
+	}
+	if n := tt.Timers(); n != 0 {
+		t.Errorf("timers left running: %d", n)
+	}
+}

@@ -200,7 +200,11 @@ shows again.
 
 Navigating to the same path with a different query string keeps the same
 mounted page in a new history entry. Read query parameters reactively with
-`r.Query("tab")` inside bindings or effects so the page updates in place.
+`r.Query("tab")` or the page's full path and query with `r.Location()`
+inside bindings or effects so the page updates in place without waking
+hidden pages in the history cache. Read `r.Active()` inside a binding or
+effect to follow whether the page is currently shown (including through
+enclosing layouts).
 
 ## Focus
 
