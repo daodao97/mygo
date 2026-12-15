@@ -322,8 +322,14 @@ func (b Band) Index(f float32) (i int, ok bool) {
 // Ticks returns a tick in the middle of each band, labeled with its label.
 func (b Band) Ticks() []Tick {
 	out := make([]Tick, len(b.Labels))
+	if len(out) == 0 {
+		return out
+	}
+	step, start := b.step()
+	width := b.Width()
 	for i, l := range b.Labels {
-		out[i] = Tick{At: b.At(i), Value: float64(i), Label: l}
+		lo := start + step*float32(i)
+		out[i] = Tick{At: (Span{lo, lo + width}).Mid(), Value: float64(i), Label: l}
 	}
 	return out
 }
