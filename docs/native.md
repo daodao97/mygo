@@ -387,9 +387,15 @@ per key winning. An empty slice inherits nothing. Windows adds
 `SYSTEMROOT` if missing. Choose the executable and the variables you
 pass to it in trusted Go code.
 
-- **macOS** accepts executables and `.app` bundles. MyGo runs the bundle's
-  executable directly. Activating a running app can't change its arguments,
-  environment or working directory. Direct launch doesn't request focus.
+- **macOS** accepts executables and `.app` bundles. A bundle starts through
+  LaunchServices as a new instance, as `open -n` does, and asks for privacy
+  permissions as itself. It starts in `/`, so `Dir` returns an error
+  matching `errors.ErrUnsupported`: launch the executable in
+  `Contents/MacOS` instead. Its `Env` is added to the environment, not
+  replacing it. The call returns once the app has checked in with
+  LaunchServices, without holding the main thread. An executable runs
+  directly and doesn't request focus. Activating a running app can't change
+  its arguments, environment or working directory.
 - **Windows** needs a path to an `.exe`. Go quotes arguments for programs
   using the usual `CommandLineToArgvW` rules. Start menu items, shortcuts
   and batch files cannot take these options.

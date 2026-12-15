@@ -66,26 +66,25 @@ func TestLaunchExecutable(t *testing.T) {
 			report := filepath.Join(dir, "report")
 			opts := platform.LaunchOptions{Args: append([]string{"--mygo-launch-helper", report}, args...), Env: tc.env, Dir: dir}
 			if bundle {
-				if err := onMainValue(func() error { return launchExecutable(path, opts) }); !errors.Is(err, errors.ErrUnsupported) {
+				if err := startLaunch(t, path, opts); !errors.Is(err, errors.ErrUnsupported) {
 					t.Fatalf("bundle with a working directory: %v", err)
 				}
 				opts.Dir = ""
 			}
-			ready := func() {
+			// LaunchServices answers once the app has checked in, which the
+			// helper never does: the main thread must be free until then.
+			launched := make(chan error, 1)
+			onMain(func() { launchExecutable(path, opts, func(err error) { launched <- err }) })
+			if bundle && len(launched) > 0 {
+				t.Fatalf("the launch held the main thread until LaunchServices answered: %v", <-launched)
+			}
+			onMain(func() {
 				if err := os.WriteFile(report+".ready", nil, 0o600); err != nil {
-					t.Fatal(err)
+					t.Error(err)
 				}
-			}
-			if bundle {
-				// LaunchServices returns once the app has checked in, which
-				// the helper never does: let it report right away.
-				ready()
-			}
-			if err := onMainValue(func() error { return launchExecutable(path, opts) }); err != nil {
+			})
+			if err := wait.For(t, "the launch", launched); err != nil {
 				t.Fatal(err)
-			}
-			if !bundle {
-				ready()
 			}
 			wait.Until(t, "the child to report", func() bool { _, err := os.Stat(report); return err == nil })
 			data, err := os.ReadFile(report)
@@ -131,28 +130,28 @@ func TestLaunchExecutable(t *testing.T) {
 func TestLaunchExecutableErrors(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "missing.exe")
-	if err := launchExecutable(missing, platform.LaunchOptions{}); !errors.Is(err, os.ErrNotExist) {
+	if err := startLaunch(t, missing, platform.LaunchOptions{}); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing executable: %v", err)
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := launchExecutable(exe, platform.LaunchOptions{Args: []string{"-test.run=^$"}, Dir: missing}); err == nil {
+	if err := startLaunch(t, exe, platform.LaunchOptions{Args: []string{"-test.run=^$"}, Dir: missing}); err == nil {
 		t.Error("accepted missing working directory")
 	}
 	bad := filepath.Join(dir, "invalid.exe")
 	if err := os.WriteFile(bad, []byte("invalid binary"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := launchExecutable(bad, platform.LaunchOptions{}); err == nil || (runtime.GOOS != "windows" && !errors.Is(err, os.ErrPermission)) {
+	if err := startLaunch(t, bad, platform.LaunchOptions{}); err == nil || (runtime.GOOS != "windows" && !errors.Is(err, os.ErrPermission)) {
 		t.Errorf("non-executable: %v", err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(bad, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := launchExecutable(bad, platform.LaunchOptions{}); err == nil {
+		if err := startLaunch(t, bad, platform.LaunchOptions{}); err == nil {
 			t.Error("accepted an invalid executable image")
 		}
 	}
@@ -164,8 +163,16 @@ func TestLaunchExecutableErrors(t *testing.T) {
 		unsupported = []string{`shell:AppsFolder\app.exe`, "app.lnk", "script.cmd", "script.bat"}
 	}
 	for _, path := range unsupported {
-		if err := launchExecutable(path, platform.LaunchOptions{Args: []string{"one"}}); !errors.Is(err, errors.ErrUnsupported) {
+		if err := startLaunch(t, path, platform.LaunchOptions{Args: []string{"one"}}); !errors.Is(err, errors.ErrUnsupported) {
 			t.Errorf("launch of %q: %v", path, err)
 		}
 	}
+}
+
+// startLaunch starts path on the main thread, as Shell does, and waits for the
+// launcher's answer.
+func startLaunch(t *testing.T, path string, opts platform.LaunchOptions) error {
+	ch := make(chan error, 1)
+	onMain(func() { launchExecutable(path, opts, func(err error) { ch <- err }) })
+	return wait.For(t, "the launch", ch)
 }

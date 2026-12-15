@@ -291,7 +291,9 @@ func (s ShellModule) LaunchAppWithOptions(app InstalledApp, options LaunchOption
 // may itself hand off to another instance and quit.
 //
 // The path names an executable (.exe on Windows) or a .app bundle on
-// macOS, whose executable runs directly. Relative paths are resolved
+// macOS, which LaunchServices starts as a new instance: the call returns
+// once the app has checked in, without holding the main thread, and Env
+// adds to its environment. Relative paths are resolved
 // from the caller's working directory, without searching PATH.
 // Browsers and phones return an error matching [errors.ErrUnsupported].
 func (ShellModule) LaunchExecutable(path string, options LaunchOptions) error {
@@ -314,15 +316,22 @@ func (ShellModule) LaunchExecutable(path string, options LaunchOptions) error {
 			return fmt.Errorf("mygo: Shell.LaunchExecutable: invalid Env[%d], want KEY=value", i)
 		}
 	}
-	err := errLoopStopped
-	onMain(func() {
-		launch := launchExecutable
+	// Start on the main thread, but wait for the answer off it: macOS
+	// answers for a bundle once the app has checked in.
+	ch := make(chan error, 1)
+	start := func() {
 		if launcher, ok := backend().Shell().(platform.ProcessLauncher); ok {
-			launch = launcher.LaunchExecutable
+			ch <- launcher.LaunchExecutable(path, platform.LaunchOptions(options))
+			return
 		}
-		err = launch(path, platform.LaunchOptions(options))
-	})
-	return err
+		launchExecutable(path, platform.LaunchOptions(options), func(err error) { deliver(ch, err) })
+	}
+	if isMainThread() {
+		start()
+	} else if !postMain(start) {
+		return errLoopStopped
+	}
+	return await(ch)
 }
 
 // Windows converts the command line and environment to UTF-16. Refuse

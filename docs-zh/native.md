@@ -250,7 +250,7 @@ err := mygo.Shell.LaunchExecutable(editorPath, opts)
 
 `Env` 遵循 Go 的 `os/exec` 规则。nil 切片继承当前环境，此时设置 `Dir` 还会在 macOS 和 Linux 上更新 `PWD`。非 nil 切片用给定的 `KEY=value` 列表替换环境，每个键以最后一个值为准。空切片不继承任何变量。Windows 会补上缺失的 `SYSTEMROOT`。请在可信的 Go 代码中选择可执行文件和传给它的变量。
 
-- **macOS** 支持可执行文件和 `.app` 包。MyGo 直接运行包内的可执行文件。激活正在运行的应用无法更改其参数、环境或工作目录。直接启动时不会请求焦点。
+- **macOS** 支持可执行文件和 `.app` 包。`.app` 包经 LaunchServices 作为新实例启动（同 `open -n`），以自己的身份申请隐私权限。它从 `/` 启动，所以设置 `Dir` 会返回匹配 `errors.ErrUnsupported` 的错误，需要工作目录时请启动 `Contents/MacOS` 中的可执行文件。它的 `Env` 会加到环境中，而不是替换环境。调用在应用向 LaunchServices 报到后返回，期间不占用主线程。可执行文件直接运行，不会请求焦点。激活正在运行的应用无法更改其参数、环境或工作目录。
 - **Windows** 需要 `.exe` 文件的路径。Go 按常见的 `CommandLineToArgvW` 规则为参数加引号。开始菜单项、快捷方式和批处理文件无法使用这些选项。
 - **Linux** 需要可执行文件本身。对于 `.desktop` 条目，请使用 `LaunchApp`。MyGo 将其 `Exec` 行和 D-Bus 激活交给 GIO 处理。
 

@@ -4,4 +4,6 @@ package mygo
 
 import "github.com/egoist/mygo/internal/platform"
 
-func launchExecutable(string, platform.LaunchOptions) error { return platform.ErrUnsupported }
+func launchExecutable(_ string, _ platform.LaunchOptions, done func(error)) {
+	done(platform.ErrUnsupported)
+}
