@@ -66,10 +66,10 @@ class ScreenController: UIViewController, UIScrollViewDelegate {
     /// topInset is how far down the bars and a large title cover the page.
     var topInset: CGFloat? {
         guard let t = titles else { return nil }
-        if titleScrollY <= 0.5 {
-            let cur = t.adjustedContentInset.top
-            if cur > 0 { expandedTopInset = cur }
-        }
+        // Unscrolled, it follows the bars, as when the screen turns and
+        // the status bar goes (to 0); scrolled, it holds, as the title
+        // collapses.
+        if titleScrollY <= 0.5 { expandedTopInset = t.adjustedContentInset.top }
         return expandedTopInset > 0 ? expandedTopInset : t.adjustedContentInset.top
     }
 
