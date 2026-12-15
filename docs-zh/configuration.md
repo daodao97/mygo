@@ -57,6 +57,7 @@ export default defineConfig({
 | `frontendDist` | | 构建后的前端目录，`mygo build` 把它嵌入应用；没有 `devUrl` 时，`mygo dev` 从磁盘提供它 |
 | `bindings` | `frontend/package.json` 依赖 `mygo-runtime` 时是 `frontend/src/mygo.ts`；否则根目录的 package.json 依赖它时是 `src/mygo.ts`；否则配置中有前端（`devUrl`、`devCommand`、`buildCommand` 或 `frontendDist`）时是 `mygo.ts`；没有前端的应用，例如[原生 UI](ui/README.md) 的应用，则没有 | `mygo generate` 写入 TypeScript 客户端的位置 |
 | `out` | `dist` | `mygo build` 写入构建产物的位置，每个平台一个目录 |
+| `webBasePath` | 相对 URL | `mygo dev -web` 和 `mygo build -platform web` 使用[路径路由](ui/navigation.md#浏览器历史记录)时提供浏览器应用的目录，如 `/` 或 `/app/` |
 
 它们如何配合，见[前端](frontend.md#页面如何加载)。新项目把 `out` 设为 `build`，以区别于 Vite 的 `dist`。
 

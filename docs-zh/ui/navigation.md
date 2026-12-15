@@ -95,7 +95,17 @@ func (app *notesApp) sidebar() {
 
 ## 浏览器历史记录
 
-在浏览器中（`mygo dev -web`、`mygo build -platform web`），窗口挂载的第一个路由器会在 URL 的片段（`#/notes/42`）中跟随标签页的历史记录：它的页面是标签页历史记录的条目，因此浏览器的后退和前进按钮以及重新加载都会前往这些页面，指向某个片段的链接会打开对应的页面。
+在浏览器中，窗口挂载的第一个路由器会跟随标签页的历史记录。后退、前进和重新加载都会打开 URL 指向的页面。默认使用 URL 片段（`ui.HistoryHash`，如 `#/notes/42`）。在 `View` 前把 `HistoryMode` 设为 `ui.HistoryMemory`，就可以把标签页的历史记录留给其他路由器。
+
+要使用路径和查询参数，在 `View` 前把 `HistoryMode` 设为 `ui.HistoryPath`。例如，应用部署在 `/app/` 下时，访问 `/app/auth/callback?code=abc&state=xyz` 会打开 `/auth/callback`，`router.Query("code")` 返回 `"abc"`。打开 `/app/` 本身则显示传给 `NewRouter` 的页面。
+
+```go
+router := ui.NewRouter("/")
+router.HistoryMode = ui.HistoryPath
+router.BasePath = "/app/"
+```
+
+把[项目配置](../configuration.md)中的 `webBasePath` 设为同一目录。若部署在站点根目录，将其设为 `"/"`，省略 `BasePath`。`mygo dev -web` 会为该目录下的所有路由返回应用页面。部署 `mygo build -platform web` 的产物时，在该目录下提供静态文件，并把应用路由的请求重写到该目录的 `index.html`。
 
 ## 布局
 

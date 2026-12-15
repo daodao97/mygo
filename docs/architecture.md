@@ -1170,9 +1170,10 @@ gained one field, `SurfaceNative.Canvas`.
   call `ThemeChanged`; the root's `data-mygo-theme` (watched by a
   `MutationObserver`) chooses the appearance over the media's. `ShowMessageBox` uses `alert` and `confirm`.
 - **History** (`ui/router_js.go`): the first `ui.Router` a window (not a
-  `Tester`) shows claims the tab's history, through hooks the router calls
-  (`browserHistory`, nil elsewhere). Its location goes in the URL's
-  fragment and the number of its entry (`Router.base + at`, `base`
+  `Tester`) shows that allows it (`HistoryMode` other than `HistoryMemory`)
+  claims the tab's history through `browserHistory` (nil elsewhere). Its
+  location goes in the fragment by default, or in the path under `BasePath`
+  and the query with `HistoryPath`, and its entry number (`Router.base + at`, `base`
   counting the entries dropped past `maxHistory`) in `history.state`:
   `Push` is `pushState`, `Replace` `replaceState`, `Go` `history.go`,
   whose `popstate` finds the router there already. A `popstate` of the

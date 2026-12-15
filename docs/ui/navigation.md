@@ -139,11 +139,28 @@ in the new page.
 
 ## Browser history
 
-In a browser (`mygo dev -web`, `mygo build -platform web`), the first
-router a window mounts follows the tab's history in the URL's fragment
-(`#/notes/42`): its pages are entries of the tab's history, so the
-browser's back and forward buttons and reloads go to them, and a link to
-a fragment opens its page.
+In a browser, the first router a window mounts follows the tab's history.
+Back, forward and reload open the page in the URL. By default the router
+uses the fragment (`ui.HistoryHash`, as in `#/notes/42`). Set `HistoryMode`
+to `ui.HistoryMemory` before `View` to leave the tab to another router.
+
+To use the path and query, set `HistoryMode` to `ui.HistoryPath` before
+`View`. For example, with the app under `/app/`, a link to
+`/app/auth/callback?code=abc&state=xyz` opens `/auth/callback` and
+`router.Query("code")` returns `"abc"`. Opening `/app/` itself shows the
+page given to `NewRouter`.
+
+```go
+router := ui.NewRouter("/")
+router.HistoryMode = ui.HistoryPath
+router.BasePath = "/app/"
+```
+
+Set `webBasePath` in [the project configuration](../configuration.md)
+to the same directory. At the site root, use `"/"` and omit `BasePath`.
+`mygo dev -web` serves the app at every route there.
+When deploying `mygo build -platform web`, serve the files from that
+directory and rewrite requests for app routes to its `index.html`.
 
 ## Layouts
 

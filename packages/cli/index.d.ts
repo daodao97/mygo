@@ -86,6 +86,8 @@ export interface Config {
   main?: string;
   /** Where `mygo build` writes the builds, one directory per platform (default: `dist`). */
   out?: string;
+  /** Where the browser app is served, e.g. `/` or `/app/` (default: relative URLs). */
+  webBasePath?: string;
   /**
    * Where `mygo generate` writes the TypeScript client (default:
    * `src/mygo.ts` when package.json at the project root depends on

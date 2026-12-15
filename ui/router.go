@@ -70,6 +70,12 @@ type Router struct {
 	Transition PageTransition
 	Animation  *Animation
 
+	// HistoryMode chooses how the router follows the browser's history.
+	// BasePath is the directory holding the app with HistoryPath, as
+	// "/app" (default "/"). Set both before View. Elsewhere they have no effect.
+	HistoryMode HistoryMode
+	BasePath    string
+
 	// SystemStack has phones show the pages as the system's own stack of
 	// screens: the history up to the page shown is the stack, under the
 	// system's navigation bar, which shows the title of the page
@@ -119,6 +125,15 @@ type Router struct {
 	// back below, and 0 in place (Replace).
 	step int
 }
+
+// HistoryMode chooses how a Router uses the browser tab's history.
+type HistoryMode uint8
+
+const (
+	HistoryHash   HistoryMode = iota // Keep the location in the URL's fragment, as "#/notes/42".
+	HistoryPath                      // Use the URL's path and query, as "/notes/42?tab=info".
+	HistoryMemory                    // Leave the tab's history to another router.
+)
 
 // PageTransition is how a Router's pages replace each other.
 type PageTransition uint8
@@ -266,7 +281,11 @@ func (r *Router) resolve(target string) (loc, p string, ok bool) {
 	p = path.Clean("/" + escapeParts(u.EscapedPath()))
 	loc = p
 	if u.RawQuery != "" {
-		loc += "?" + u.RawQuery
+		query := "?" + u.RawQuery
+		if browserHistory != nil {
+			query = browserHistory.query(r.HistoryMode, query)
+		}
+		loc += query
 	}
 	return loc, p, true
 }
@@ -431,6 +450,7 @@ func (r *Router) Go(n int) {
 // browserHistory is the browser tab's history, which the first router of
 // a page in a browser follows (router_js.go), nil elsewhere.
 var browserHistory interface {
+	query(mode HistoryMode, query string) string
 	claim(r *Router, e *engine)
 	pushed(r *Router)
 	replaced(r *Router)

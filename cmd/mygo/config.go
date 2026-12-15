@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -58,6 +59,9 @@ type Config struct {
 	Main string `json:"main"`
 	// Out is where builds are written (default "dist").
 	Out string `json:"out"`
+	// WebBasePath is where the browser app is served, as "/" or "/app/".
+	// Without it the page loads its files by relative URL.
+	WebBasePath string `json:"webBasePath"`
 	// Bindings is the path of the generated TypeScript client (default:
 	// frontend/src/mygo.ts when frontend/package.json depends on
 	// mygo-runtime, src/mygo.ts when package.json at the root does, else
@@ -892,6 +896,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Out == "" {
 		c.Out = "dist"
+	}
+	if c.WebBasePath != "" {
+		c.WebBasePath = strings.TrimSuffix(path.Clean("/"+c.WebBasePath), "/") + "/"
 	}
 	if c.Icon == "" && fileExists(filepath.Join(c.root, resourcesDir, "icon.png")) {
 		c.Icon = filepath.Join(resourcesDir, "icon.png")
