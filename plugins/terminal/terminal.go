@@ -230,6 +230,13 @@ type Options struct {
 	// parsing, on the terminal's reader goroutine or within Feed. Calls to
 	// the terminal are safe in it.
 	OnDirChange func(dir string)
+	// OnShellStatus enables observation of OSC 133 and reports changes to
+	// ShellStatus after an output chunk has been parsed. A chunk may contain
+	// several markers. It runs unlocked on the terminal's reader goroutine
+	// or within Feed. Calls may nest or overlap, so ShellStatus may already
+	// differ from the callback's snapshot. Use OnExit or Done for the end
+	// of the session.
+	OnShellStatus func(status ShellStatus)
 	// OnResize reports changes to the columns or rows returned by Size.
 	// It runs synchronously on the main thread for a view, or in the
 	// caller of Resize or ResizePixels, with the terminal unlocked.
@@ -893,16 +900,19 @@ func (t *Terminal) write(p []byte) {
 	var ev events
 	var title string
 	var dir string
+	var oldShell, shell ShellStatus
 	onDirChange := t.opts.OnDirChange
+	onShellStatus := t.opts.OnShellStatus
 	if t.term != nil {
 		t.resetLeftModes()
 		if runtime.GOOS == "windows" {
 			t.input.track(p)
 		}
-		if t.opts.ShellIntegration {
+		if t.opts.ShellIntegration || onShellStatus != nil {
+			oldShell = t.prompt.status
 			var resume func(int) bool
 			written := 0
-			if t.opts.Conn != nil {
+			if t.opts.ShellIntegration && t.opts.Conn != nil {
 				resume = func(end int) bool {
 					// Apply the reset at the mark in the stream. The output
 					// after it can set modes of its own in the same read.
@@ -916,6 +926,7 @@ func (t *Terminal) write(p []byte) {
 				}
 			}
 			t.prompt.feed(p, resume)
+			shell = t.prompt.status
 			p = p[written:]
 		}
 		t.term.Write(p)
@@ -935,6 +946,9 @@ func (t *Terminal) write(p []byte) {
 	t.fire(ev, title)
 	if dir != "" {
 		onDirChange(dir)
+	}
+	if onShellStatus != nil && shell != oldShell {
+		onShellStatus(shell)
 	}
 	t.redraw()
 }
@@ -1028,6 +1042,18 @@ func (t *Terminal) Done() <-chan struct{} { return t.done }
 // the signal's number for a program a signal killed, -1 for one that
 // could not start.
 func (t *Terminal) ExitCode() int { return int(t.code.Load()) }
+
+// ShellStatus returns the last OSC 133 status reported by the shell.
+// Set OnShellStatus to track the markers of any shell; ShellIntegration
+// alone tracks a local zsh or a Conn. The zero status means no activity was
+// reported. Use Done to check whether the terminal's session ended. A
+// terminal fed by a Mirror gets the markers of its drawing, not the
+// shell's: read the status of the terminal the Mirror is of.
+func (t *Terminal) ShellStatus() ShellStatus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.prompt.status
+}
 
 // Title returns the title the program set (OSC 0, OSC 2).
 func (t *Terminal) Title() string {

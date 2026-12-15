@@ -321,7 +321,10 @@ func TestShellIntegrationZshReportsDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer term.Close()
+	defer func() {
+		term.Close()
+		wait.For(t, "zsh exit", term.Done()) // it writes its history first
+	}()
 	term.Resize(100, 24)
 	next := func(what string) string {
 		select {
