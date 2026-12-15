@@ -705,6 +705,24 @@ func (v *view) moveLines(cs []change) {
 	if len(v.lines.m) == 0 || len(cs) == 0 {
 		return
 	}
+	// One edit that keeps its line numbers can reuse the cache in place.
+	// A batch can shift lines between edits even if the total is unchanged.
+	if len(cs) == 1 {
+		c := cs[0]
+		if c.oldLine == c.newLine && c.oldEndLine == c.newEndLine {
+			for n, l := range v.lines.m {
+				if n < c.newLine {
+					continue
+				}
+				if n < c.newEndLine || n == c.newEndLine && !c.keepsEndLine {
+					delete(v.lines.m, n)
+				} else {
+					l.exact = false
+				}
+			}
+			return
+		}
+	}
 	moved := make(map[int]*lineLayout, len(v.lines.m))
 	first := cs[0].newLine
 	for n, l := range v.lines.m {
