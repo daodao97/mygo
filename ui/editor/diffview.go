@@ -78,6 +78,10 @@ type DiffState struct {
 	// as State's do unless NoScrollPastEnd, so that GoToHunk can bring a
 	// change near the end to the middle of the view too.
 	ScrollPastEnd bool
+	// NoCaretFind opens the find bar without the word at the caret: only
+	// a selection seeds its query. A caret in a diff is often where it was
+	// left, not on something to search for.
+	NoCaretFind bool
 	// KeepScrollbars and NoScrollbars are those of State: the scroll
 	// bars stay with the pointer away, or are taken away with their room.
 	KeepScrollbars bool
@@ -107,6 +111,9 @@ type DiffState struct {
 	// Key for another look.
 	LineActions       []DiffLineAction
 	RenderLineActions func(bar ui.Element, a DiffLineAction)
+	// Flagged marks lines of the sides in the warning color, as those of a
+	// merge conflict. A unified view marks the old side's on its rows too.
+	Flagged []DiffFlag
 	// LineSelection lets the numbers of lines be clicked and dragged to
 	// select lines, which OnLineSelection reports. A drag selects from the
 	// line pressed to the one under the pointer, on the side it started
@@ -177,8 +184,10 @@ type DiffState struct {
 	revealedVer uint64
 	revealedOf  *Buffer
 	expandV     int
-	selected    DiffLineRange
-	hasSel      bool
+	// keep is the line the next layout leaves where it was in the view.
+	keep     *keptLine
+	selected DiffLineRange
+	hasSel   bool
 	// extraSel are further ranges painted as selected, beside the one the
 	// clicks and keys extend (SetExtraSelectedLines).
 	extraSel []DiffLineRange
@@ -312,6 +321,14 @@ type DiffLineAction struct {
 	Key  any
 }
 
+// DiffFlag marks the lines First to Last, from 0, of a side as ones to look
+// at, as the lines of a merge conflict: they take the warning color, and
+// "!" for their sign where the diff has signs (DiffClassic).
+type DiffFlag struct {
+	Side        DiffSide
+	First, Last int
+}
+
 // DiffHunk is a change: the old lines OldStart to OldEnd, exclusive,
 // replaced by the new lines NewStart to NewEnd.
 type DiffHunk struct {
@@ -428,8 +445,17 @@ func (d *DiffState) ExpandAll() {
 func (d *DiffState) CollapseAll() {
 	defer d.update()
 	d.ExpandUnchanged = false
-	d.revealed = nil
+	d.revealed, d.keep = nil, nil
 	d.expandV++
+}
+
+// Expanded reports whether unchanged lines are shown that CollapseAll
+// would collapse again: expanded by their separators, or by ExpandAll. A
+// binding reading it follows it.
+func (d *DiffState) Expanded() bool {
+	d.ensure()
+	d.track()
+	return d.ExpandUnchanged || len(d.revealed) > 0
 }
 
 // SelectedLines returns the lines selected by their numbers, and whether
@@ -467,6 +493,16 @@ func (d *DiffState) SetSelectedLines(r DiffLineRange, ok bool) {
 func (d *DiffState) SetExtraSelectedLines(ranges []DiffLineRange) {
 	d.extraSel = append(d.extraSel[:0:0], ranges...)
 	d.update()
+}
+
+// flagged reports whether a line of a side is one of Flagged.
+func (d *DiffState) flagged(side DiffSide, line int) bool {
+	for _, f := range d.Flagged {
+		if f.Side == side && line >= f.First && line <= f.Last {
+			return true
+		}
+	}
+	return false
 }
 
 // lineSelected reports whether a line of a side is painted as selected.
@@ -523,7 +559,7 @@ func (d *DiffState) SetScrollY(y float64) {
 	ed := d.editorOf(DiffNew)
 	// The position asked for stands, as State.SetScrollY's does, though
 	// the sides are there already or not laid out yet.
-	d.eds[0].reveal, d.eds[1].reveal = revealNone, revealNone
+	d.eds[0].reveal, d.eds[1].reveal, d.keep = revealNone, revealNone, nil
 	if d.Layout == DiffSplit && !d.FitContent {
 		// Both sides, which the frame keeps together (sharedScroll).
 		d.scroll.set(y)
@@ -666,6 +702,23 @@ func (d *DiffState) Run(cmd Command) bool {
 	return ed.retry(func() bool { return ed.run(cmd) })
 }
 
+// BarOpen reports whether a find or go-to-line bar shows over the view,
+// so an app can keep what it floats over the diff out of the bar's way. A
+// binding reading it follows it.
+func (d *DiffState) BarOpen() bool {
+	d.track()
+	return d.barOpen()
+}
+
+func (d *DiffState) barOpen() bool {
+	for i := range d.eds {
+		if d.eds[i].find.open || d.eds[i].goTo.open {
+			return true
+		}
+	}
+	return false
+}
+
 // Find opens the find bar of the active side's editor (ActiveSide) with
 // query, and selects its first match after the caret.
 func (d *DiffState) Find(query string) {
@@ -776,6 +829,7 @@ func (d *DiffState) sideOptions(old bool) options {
 		theme: d.Theme, bindings: d.Bindings, multiCursorModifier: d.MultiCursorModifier, fitContent: d.FitContent, minDigits: digits,
 		scrollPastEnd:  d.ScrollPastEnd && !d.FitContent,
 		keepScrollbars: d.KeepScrollbars, hideScrollbars: d.NoScrollbars,
+		noCaretFind:   d.NoCaretFind,
 		renderFindBar: d.RenderFindBar, renderGoToLine: d.RenderGoToLine,
 	}
 	o.scrollMargin = defaultScrollMargin
@@ -854,6 +908,12 @@ func (d *DiffState) fit() {
 	}
 }
 
+// keptLine is a line of Old and how far below the view's top it was.
+type keptLine struct {
+	line int
+	at   float64
+}
+
 // expand reveals lines of the gap starting at old line a: at its top,
 // below the change before it (dir 1), at its bottom (dir -1), or all.
 func (d *DiffState) expand(a int, dir int, all bool) {
@@ -870,6 +930,15 @@ func (d *DiffState) expand(a int, dir int, all bool) {
 			to = min(to, from+n-1)
 		default:
 			from = max(from, to-n+1)
+		}
+		// The first line in view stays where it is. With one above the
+		// gap, the lines come in below it. With none, as for the gap
+		// before the first change, those revealed above the line after
+		// the gap come in above the view (placing).
+		after := g.hideA + g.hidden
+		above := g.hideA > 0 && d.LineTop(DiffOld, g.hideA-1) >= d.ScrollY()
+		if !above && (g.hideA == 0 || dir < 0 && !all) && !d.FitContent && after < d.Old.LineCount() {
+			d.keep = &keptLine{after, d.LineTop(DiffOld, after) - d.ScrollY()}
 		}
 		d.revealed = mergeSpans(append(d.revealed, lineSpan{from, to}))
 		d.expandV++
@@ -1050,8 +1119,11 @@ func (d *DiffState) notifyChanges() {
 		h = h*31 + d.New.Version()
 	}
 	h = h*31 + uint64(len(d.model.hunks))
-	if d.model.comparing() {
-		h++
+	for _, on := range [...]bool{d.model.comparing(), d.barOpen(), d.ExpandUnchanged, len(d.revealed) > 0} {
+		h *= 2
+		if on {
+			h++
+		}
 	}
 	if h != d.changedKey {
 		d.changedKey = h

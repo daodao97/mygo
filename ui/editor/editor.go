@@ -101,6 +101,8 @@ type options struct {
 	// noDefinitionClick and noDefinitionLink are State's
 	// NoDefinitionClick and NoDefinitionLink.
 	noDefinitionClick, noDefinitionLink bool
+	// noCaretFind is DiffState's NoCaretFind.
+	noCaretFind bool
 }
 
 // sharedScroll is the vertical scroll several editors share: the sides of

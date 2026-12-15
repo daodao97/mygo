@@ -895,3 +895,16 @@ func (d *diffModel) newLineOf(old int) (int, bool) {
 	}
 	return old + delta, true
 }
+
+// oldLineOf returns the line of the old text an unchanged line of the new
+// one is, and whether it is unchanged.
+func (d *diffModel) oldLineOf(line int) (int, bool) {
+	i := sort.Search(len(d.hunks), func(i int) bool { return d.hunks[i].B1 > line })
+	if i < len(d.hunks) && d.hunks[i].B0 <= line {
+		return 0, false
+	}
+	if i > 0 {
+		line += d.hunks[i-1].A1 - d.hunks[i-1].B1
+	}
+	return line, true
+}

@@ -157,7 +157,7 @@ func (f *finder) show(ed *editor, replace bool) {
 	p := ed.primary()
 	if !p.empty() && ed.view.text.LineOf(p.start()) == ed.view.text.LineOf(p.end()) {
 		f.query = ed.slice(p.start(), p.end())
-	} else if p.empty() {
+	} else if p.empty() && !ed.o.noCaretFind {
 		if a, z := wordAt(ed.view.text, p.head, ed.wordChars()); z > a && f.query == "" {
 			f.query = ed.slice(a, z)
 		}

@@ -831,6 +831,16 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 			h.int(w.start)
 			h.int(w.end)
 		}
+		if ds, ok := ed.o.decor.(*diffSide); ok && ds.unified {
+			above, below := v.heights.blocksOf(line)
+			for _, blks := range [][]block{above, below} {
+				for i := range blks {
+					if blks[i].kind == blockDeleted {
+						ds.hashDeleted(h, &blks[i])
+					}
+				}
+			}
+		}
 	}
 	// The selections, compositions, matches, brackets, diagnostics and the
 	// link on the line.

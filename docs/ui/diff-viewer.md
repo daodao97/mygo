@@ -77,7 +77,10 @@ empty line after the final newline so typing can append lines.
 - `ContextLines`: unchanged lines kept around changes (3 when 0; negative for
   none). Collapsed runs show separators expanding `ExpansionLines` (100 when
   0) per click, or all with Shift. `ExpandUnchanged`, `ExpandAll()`, and
-  `CollapseAll()` control collapsing.
+  `CollapseAll()` control collapsing, and `Expanded()` reports whether lines
+  are shown that `CollapseAll()` would collapse. Expanding keeps
+  the first line in view where it is: lines expanded above it, as those
+  before the first change, come in above the view.
 - `Wrap` wraps long lines while keeping paired rows aligned; `FitContent`
   sizes the viewer to all its lines for embedding inside a scroll view.
 - `ScrollPastEnd`, `KeepScrollbars`, `NoScrollbars`, `Font`, `LineHeight`,
@@ -110,6 +113,12 @@ macOS) jump between changes, as does `GoToHunk`.
   conflict marker. They take no room of their own and follow the line as
   the sides scroll, edit and rewrap; a line in a collapsed run has none.
   A unified view shows the old side's on its rows too.
+- `Flagged` marks lines of a side (`DiffFlag`: `Side`, `First`, `Last`) in
+  the warning color, with a `!` sign in `DiffClassic`, as the lines of a
+  merge conflict. A unified view marks the old side's on its rows too.
+- `NoCaretFind` opens the find bar without the word at the caret: only a
+  selection seeds its query. `BarOpen()` reports whether a find or go-to-line
+  bar shows over the view.
 - `OnGutterButton` shows a `+` button on the hovered line's gutter and calls
   the callback with its `DiffLineRange`.
 - `Annotations` and `RenderAnnotation` reserve room under lines for review
