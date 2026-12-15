@@ -1024,7 +1024,7 @@ func (w *Window) close() bool {
 	if w.native == nil {
 		return true
 	}
-	e := &CloseEvent{Window: w}
+	e := &CloseEvent{Window: w, Quitting: App.quitting}
 	fire1(&w.onClose, e)
 	if e.prevented {
 		return false
@@ -2443,7 +2443,7 @@ func (w *Window) readyToShow() {
 type windowHandler struct{ w *Window }
 
 func (h *windowHandler) ShouldClose() bool {
-	e := &CloseEvent{Window: h.w}
+	e := &CloseEvent{Window: h.w, Quitting: App.quitting}
 	fire1(&h.w.onClose, e)
 	if !e.prevented {
 		h.w.closeState()

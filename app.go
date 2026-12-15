@@ -314,7 +314,7 @@ func (a *Application) endSession() {
 	fire1(&a.onBeforeQuit, &QuitEvent{SessionEnding: true})
 	for _, w := range Windows() {
 		if w.native != nil {
-			fire1(&w.onClose, &CloseEvent{Window: w})
+			fire1(&w.onClose, &CloseEvent{Window: w, Quitting: true})
 			w.destroy()
 		}
 	}

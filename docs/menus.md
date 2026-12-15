@@ -545,15 +545,12 @@ every icon again, so an app never needs to rebuild its tray.
 A tray icon does not keep the app running: the app quits when its last
 window closes ([Quitting](app.md#quitting)). To close a window to the
 tray, hide it instead, which keeps the window and the app. A quit, as the
-tray menu's `RoleQuit`, starts before the windows close, so `OnClose` can
-tell the closes it makes from the user's:
+tray menu's `RoleQuit`, closes the windows too, and one kept open cancels
+it: `CloseEvent.Quitting` tells those closes from the user's:
 
 ```go
-var quitting bool // OnBeforeQuit and OnClose run on the main thread
-mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
-
 win.OnClose(func(e *mygo.CloseEvent) {
-	if !quitting {
+	if !e.Quitting {
 		e.PreventDefault()
 		win.Hide()
 	}

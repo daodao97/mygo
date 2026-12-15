@@ -668,8 +668,6 @@ hides. Clicks in the panel leave it active too.
 ```go
 mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory) // no Dock icon (macOS)
 mygo.App.OnWindowAllClosed(func() {})                     // keep running with no window
-var quitting bool // a quit closes the panel
-mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
 
 mygo.App.WhenReady(func() {
 	panel := mygo.NewWindow(mygo.WindowOptions{
@@ -686,7 +684,7 @@ mygo.App.WhenReady(func() {
 	// on Escape, Cmd-W or Alt-F4, and as the user goes elsewhere. A quit
 	// closes it: a window kept open cancels the quit.
 	panel.OnClose(func(e *mygo.CloseEvent) {
-		if !quitting {
+		if !e.Quitting {
 			e.PreventDefault()
 			panel.Hide()
 		}
@@ -808,7 +806,7 @@ slow work. Each `On…` method returns a function that removes the listener.
 
 | Event | When |
 |---|---|
-| `OnClose(func(e *mygo.CloseEvent))` | the window is about to close, by the user or `Close`; `e.PreventDefault()` keeps it open |
+| `OnClose(func(e *mygo.CloseEvent))` | the window is about to close, by the user or `Close`; `e.PreventDefault()` keeps it open, and `e.Quitting` says that the app is quitting, which closes it |
 | `OnClosed` | the window closed |
 | `OnFocus`, `OnBlur` | it gained or lost the keyboard focus |
 | `OnShow`, `OnHide` | it was shown or hidden |

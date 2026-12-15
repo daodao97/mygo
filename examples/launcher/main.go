@@ -57,9 +57,6 @@ type launcher struct {
 	list    *ui.ListElement[mygo.InstalledApp, string]
 	input   ui.Element
 	icons   map[string]*ui.Bitmap // by app path; nil where the app has none
-	// quitting is set while the app quits, when the panel closes rather
-	// than hides.
-	quitting bool
 	// launch opens an app, and hide hides the panel: the system's and the
 	// window's, but in tests.
 	launch func(mygo.InstalledApp) error
@@ -359,7 +356,7 @@ func (l *launcher) ready() {
 	// goes elsewhere: the panel shows again at once, as it was. Quitting
 	// destroys it: a panel kept open then would cancel the quit.
 	l.panel.OnClose(func(e *mygo.CloseEvent) {
-		if l.quitting {
+		if e.Quitting {
 			return
 		}
 		e.PreventDefault()
@@ -440,8 +437,6 @@ func main() {
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {}) // keep running without windows
 	mygo.App.OnSecondInstance(func([]string, string) { l.show() })
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { l.quitting = true })
-	mygo.App.OnQuitCanceled(func() { l.quitting = false })
 	mygo.App.WhenReady(l.ready)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

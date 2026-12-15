@@ -2558,9 +2558,9 @@ func TestEndSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	for mode, want := range map[string]string{
-		"fresh": "before true\nclose\nwill true\nquit\nended\n",
+		"fresh": "before true\nclose true\nwill true\nquit\nended\n",
 		// The quit ran the sequence; its loop had not stopped yet.
-		"quit": "before false\nclose\nwill false\nquit\nended\n",
+		"quit": "before false\nclose true\nwill false\nquit\nended\n",
 	} {
 		cmd := exec.Command(exe, "-test.run=^$")
 		cmd.Env = append(os.Environ(), "MYGO_TEST_END_SESSION="+mode)
@@ -2594,7 +2594,7 @@ func endSession(mode string) {
 	App.WhenReady(func() {
 		w := NewWindow(WindowOptions{})
 		w.OnClose(func(e *CloseEvent) {
-			fmt.Println("close")
+			fmt.Println("close", e.Quitting)
 			if mode == "fresh" {
 				e.PreventDefault()
 			}
