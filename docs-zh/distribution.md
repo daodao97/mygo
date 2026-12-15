@@ -53,6 +53,8 @@ export default defineConfig({
 
 图标是 `resources/icon.png`，或配置里的 `icon`：一个正方形 PNG，最好是 1024×1024。`mygo build` 把它做成 macOS 的 `.icns`、Windows 可执行文件的图标资源，以及 Linux 桌面条目的图标。在同一目录下，同名但带 `-dev` 的文件（`resources/icon-dev.png`）如果存在，就是 `mygo dev` 构建的开发版应用的图标，用来在 Dock 或任务栏中与正式应用区分开；它不会随应用发布。
 
+在 Windows 上，可将 `windows.icon` 设为 `.ico` 文件（如 `art/app.ico`），为任务栏单独绘制小尺寸图标。可执行文件、安装器和卸载器会使用其中的图像，替代从 PNG 生成的图标。如果同目录下有 `art/app-dev.ico`，`mygo dev` 会使用它。
+
 在 macOS 上，`macos.icon` 会添加一个资源目录，macOS 会优先使用它而不是 `.icns`：一个是 `actool` 编译出的 `Assets.car`，其中应用图标名为 `AppIcon`（或 `macos.infoPlist` 设置的 `CFBundleIconName`）；另一个是 Icon Composer `.icon`，即 macOS 26 的分层图标，由 `mygo build` 用 Xcode 26 或更高版本的 `actool` 编译，并用 `actool` 从中渲染出的 `.icns` 替代 PNG 生成的那份。在其他系统上构建，或者编译失败时，构建会跳过 `.icon` 并给出提示，应用仍使用 PNG 生成的 `.icns`。`mygo dev` 显示 `.icns`。
 
 `macos.icon` 也可以指定自备的 `.icns`，替代从 PNG 生成的图标。适合为不同尺寸单独绘制图标的情况，例如在 16 点和 32 点尺寸下采用更紧凑的裁剪，再用 `iconutil` 从 `.iconset` 生成图标文件。`mygo dev` 仍使用 PNG 生成的图标。

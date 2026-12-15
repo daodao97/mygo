@@ -598,6 +598,9 @@ func (c *Config) validate() error {
 			return fmt.Errorf("fileAssociations[%d].role is Editor or Viewer", i)
 		}
 	}
+	if icon := c.Windows.Icon; icon != "" && !strings.EqualFold(filepath.Ext(icon), ".ico") {
+		return fmt.Errorf("windows.icon %s must be an .ico file", icon)
+	}
 	if ext := strings.ToLower(filepath.Ext(c.MacOS.Icon)); c.MacOS.Icon != "" && ext != ".car" && ext != ".icon" && ext != ".icns" {
 		return fmt.Errorf("macos.icon %s is an Assets.car, an Icon Composer .icon or an .icns", c.MacOS.Icon)
 	}

@@ -134,18 +134,24 @@ func TestDevSessionMacOSICNS(t *testing.T) {
 }
 
 // The watcher used to miss macOS icons outside resources, including a newly created -dev sibling.
-func TestBuildInputsMacOSIcon(t *testing.T) {
-	for _, ext := range []string{".icns", ".car", ".icon"} {
+func TestBuildInputsPlatformIcon(t *testing.T) {
+	for _, ext := range []string{".icns", ".car", ".icon", ".ico"} {
 		t.Run(ext, func(t *testing.T) {
 			root := t.TempDir()
 			writeDevIconFixture(t, filepath.Join(root, "go.mod"), []byte("module example.com/devicon\n\ngo 1.25.0\n"))
 			writeDevIconFixture(t, filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"))
-			c := &Config{root: root, Main: ".", MacOS: MacOS{Icon: "icon/AppIcon" + ext}}
+			icon := "icon/AppIcon" + ext
+			c := &Config{root: root, Main: "."}
+			if ext == ".ico" {
+				c.Windows.Icon = icon
+			} else {
+				c.MacOS.Icon = icon
+			}
 			in, err := listBuildInputs(c)
 			if err != nil {
 				t.Fatal(err)
 			}
-			icons := []string{c.path(c.MacOS.Icon), c.path("icon/AppIcon-dev" + ext)}
+			icons := []string{c.path(icon), c.path("icon/AppIcon-dev" + ext)}
 			before := snapshot(in)
 			for _, icon := range icons {
 				if stamp, ok := before[icon]; !ok || stamp != "-" {

@@ -86,7 +86,10 @@ func listBuildInputs(c *Config) (*buildInputs, error) {
 			in.files = append(in.files, c.path(icon))
 		}
 	}
-	if icon := c.MacOS.Icon; icon != "" {
+	for _, icon := range []string{c.MacOS.Icon, c.Windows.Icon} {
+		if icon == "" {
+			continue
+		}
 		// Watch the missing sibling too, so adding it switches the dev icon.
 		icons := []string{c.path(icon), c.path(devIconPath(icon))}
 		if strings.EqualFold(filepath.Ext(icon), ".icon") {

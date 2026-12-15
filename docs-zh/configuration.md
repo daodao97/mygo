@@ -127,6 +127,7 @@ export default defineConfig({
 
 | 字段 | 默认值 | |
 |---|---|---|
+| `icon` | | 可执行文件、安装程序和卸载程序使用的 `.ico`，替代从 `icon` 生成的图标，例如单独绘制小尺寸的图标。同一目录下，同名但带 `-dev` 的文件（如 `app-dev.ico`）如果存在，就是开发版应用的图标。见[图标](distribution.md#名称图标与版本) |
 | `displayName` | `name` | Windows 显示应用时使用的名字：它的开始菜单和桌面快捷方式、它在“设置 > 应用”中的条目、安装程序的标题和消息，以及可执行文件文件属性中的产品名称。可执行文件、它的安装文件夹，以及以 `name` 或 `slug` 命名的文件仍沿用原来的名字，例如名为 `weather` 的应用显示为 `天气助手`，其可执行文件仍是 `weather.exe` |
 | `installDirName` | `name` | 安装程序安装应用的文件夹名，`%LOCALAPPDATA%\Programs\<installDirName>`，例如名为 `智链` 的应用用 ASCII 的 `ZhiLian`；可执行文件、快捷方式、“设置 > 应用”中的条目以及用户看到的其他内容也都保持原名。不能有路径分隔符、`:*?"<>\|`，也不能是 `.` 和 `..`。更改它只影响新的安装。见[安装程序](distribution.md#安装程序) |
 | `certificate` | | 用于可执行文件、资源中未签名的可执行文件和库，以及安装程序的代码签名证书（`.pfx`）；密码来自 `MYGO_WINDOWS_CERTIFICATE_PASSWORD` |

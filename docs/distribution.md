@@ -82,6 +82,11 @@ Beside it, the same name with `-dev` (`resources/icon-dev.png`) is the icon
 of the development app that `mygo dev` builds, when it exists, to tell it
 from the app in the Dock or the taskbar; it does not ship with the app.
 
+On Windows, set `windows.icon` to an `.ico` file, such as `art/app.ico`, to
+draw the small taskbar sizes separately. The executable, installer and
+uninstaller use its images in place of the ones rendered from the PNG.
+`mygo dev` uses `art/app-dev.ico` beside it when present.
+
 On macOS, `macos.icon` adds an asset catalog, which macOS prefers to the
 `.icns`: an `Assets.car` compiled with `actool`, whose app icon is named
 `AppIcon` (or what `macos.infoPlist` sets as `CFBundleIconName`), or an

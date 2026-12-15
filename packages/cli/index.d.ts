@@ -301,6 +301,11 @@ export interface NotarizeConfig {
 /** Windows packaging. */
 export interface WindowsConfig {
   /**
+   * An .ico for the executable and installer in place of the one rendered
+   * from icon. The development app uses its -dev sibling when it exists.
+   */
+  icon?: string;
+  /**
    * The name Windows shows the app by: its shortcuts, its entry in
    * Settings > Apps, the installer's title and the executable's product
    * name (default: the name). The executable and the install folder keep

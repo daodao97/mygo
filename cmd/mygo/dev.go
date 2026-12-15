@@ -607,6 +607,11 @@ func devConfig(c *Config) *Config {
 	if icon := c.devIcon(); icon != "" {
 		d.Icon = icon
 	}
+	if c.Windows.Icon != "" {
+		if icon := devIconPath(c.Windows.Icon); fileExists(c.path(icon)) {
+			d.Windows.Icon = icon
+		}
+	}
 	if c.MacOS.Icon != "" {
 		if icon := devIconPath(c.MacOS.Icon); fileExists(c.path(icon)) {
 			d.MacOS.Icon = icon
