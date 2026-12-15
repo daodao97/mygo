@@ -76,7 +76,7 @@ ui.Box().Style(s.Grow(1)).OnPointer(func(ev ui.PointerEvent) {
 - `el.OnFocus(func(in bool))` 在 `el` 获得或失去焦点时运行。
 - `el.Disabled(v)` 在 `v` 为 true 时让元素不再接收焦点和输入。
 - 没有任何东西处理的 Escape（没有浮层关闭，也没有快捷键或 `OnKey` 接收它）会让焦点留在原处，与浏览器相同，下一次 Tab 从那里继续。要在按 Escape 时移走焦点（例如空的搜索框），在它的 `OnKey` 中接收 Escape，并把它的 `FocusBind` 信号设为零值。
-- `el.Focus(ui.FocusOptions{PreventScroll: true})` 移动焦点但不滚动，与 Web 的 `focus({preventScroll: true})` 相同。
+- `el.Focus(ui.FocusOptions{PreventScroll: true})` 移动焦点但不滚动，与 Web 的 `focus({preventScroll: true})` 相同。`ui.FocusOptions{FocusVisible: true}` 即使在点击之后也显示焦点环；`ui.FocusOptions{NoRing: true}` 即使上一次输入是按键也不显示焦点环和提示，与 `focus({focusVisible: false})` 相同，用于指针只选择键盘从哪里继续的情形，下一次 Tab 会再次显示焦点环。
 - `el.AutoFocus()` 在元素显示时把焦点交给它，与 HTML 的 `autofocus` 相同：表单的第一个字段、对话框的按钮。
 - `el.TabStop(false)` 让元素可以通过单击或 `Focus` 获得焦点，而 Tab 会跳过它，与 HTML 的 `tabindex="-1"` 相同。
 - `el.OnFocusLeave(func())` 在焦点离开元素及其内部（包括附着在它们上的浮层），或窗口失去键盘时运行：组合框关闭它的列表，行内编辑器提交。
