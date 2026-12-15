@@ -12,6 +12,7 @@ import (
 type tipper interface {
 	update()
 	pressed()
+	scrolled(id nodeID)
 	opened(id nodeID)
 	layerOpened(l *layer)
 	keyed(id nodeID)
@@ -33,9 +34,10 @@ const tooltipDelay = 600 * time.Millisecond
 // along a toolbar, unless the theme's TooltipWarm says otherwise. It goes
 // above the element, centered, or below it where there is no room above,
 // unless TooltipPlacement or TooltipFollowsPointer place it otherwise. It
-// goes as the pointer leaves, and a press on the element or Escape hides
-// it until the pointer leaves and comes back. Over elements inside one
-// another, the innermost one's tip shows; a disabled element shows its
+// goes as the pointer leaves, and as the wheel or a touchpad scrolls the
+// element, until the pointer moves again; a press on the element or Escape
+// hides it until the pointer leaves and comes back. Over elements inside
+// one another, the innermost one's tip shows; a disabled element shows its
 // tip too, so that it can say why it is disabled.
 func (el Element) Tooltip[V StringValue](v V) Element {
 	id := el.node()
@@ -282,6 +284,9 @@ type tipState struct {
 	// shows once the delay is over, and dismissed one whose tip a press
 	// or Escape hid, until the pointer and the focus leave it.
 	shown, waiting, dismissed nodeID
+	// away is the element whose tip went as the wheel scrolled it, until
+	// the pointer moves on it, or the pointer and the focus leave it.
+	away nodeID
 	// link and waitLink are the runs of a RichText whose tips show and
 	// wait (a run's Tooltip), -1 for the element's own.
 	link, waitLink int
@@ -362,6 +367,9 @@ func (t *tipState) update() {
 	if t.dismissed != 0 && t.dismissed != hover && t.dismissed != focus && !t.opens(t.dismissed) {
 		t.dismissed = 0
 	}
+	if t.away != hover && t.away != focus {
+		t.away = 0
+	}
 	// An element whose menu or popover shows hides its tip, until the
 	// pointer and the focus leave it once that closed.
 	for _, id := range [2]nodeID{hover, focus} {
@@ -369,10 +377,10 @@ func (t *tipState) update() {
 			t.dismissed = id
 		}
 	}
-	if hover == t.dismissed {
+	if hover == t.dismissed || hover == t.away {
 		hover = 0
 	}
-	if focus == t.dismissed {
+	if focus == t.dismissed || focus == t.away {
 		focus = 0
 	}
 	var want nodeID
@@ -533,8 +541,31 @@ func (t *tipState) show(id nodeID, link int, pointer bool) {
 	})
 }
 
-// pointerMoved moves the tip that follows the pointer with it.
+// scrolled hides the tip of an element in container id, which the wheel or
+// a touchpad scrolls away from under the pointer, until the pointer moves
+// again. What the scroll brings under the pointer shows its tip after the
+// whole delay, over once the scrolling is, so that the tips of a list's
+// rows do not flash by.
+func (t *tipState) scrolled(id nodeID) {
+	waits := t.waiting != 0 && t.e.within(t.waiting, id)
+	if t.shown != 0 && t.e.within(t.shown, id) {
+		t.away = t.shown
+		t.hide()
+	}
+	t.hidden = time.Time{}
+	if waits {
+		t.hide()
+		t.update()
+	}
+}
+
+// pointerMoved moves the tip that follows the pointer with it, and waits
+// to show the one that went as its element scrolled.
 func (t *tipState) pointerMoved() {
+	if t.away != 0 && t.away == t.hover {
+		t.away = 0
+		t.update()
+	}
 	if t.shown != 0 && t.l.follow != 0 && t.l.pt != t.e.pointer {
 		t.l.pt = t.e.pointer
 		t.e.mark(t.l.root, dirtyLayout)

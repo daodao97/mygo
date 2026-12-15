@@ -1575,12 +1575,14 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 			// A list, which scrolls its rows itself.
 			if x.snap != nil && !precise && e.snap.notch(id, 0, hdy) {
 				// One that snaps, to the next place it rests at.
+				e.tipsScrolled(id)
 				return true, false
 			}
 			if w, ok := x.virt.(wheeler); ok && !x.appScroll && !precise && !e.reduceMotion {
 				// A wheel's notches glide, as in a scroll container; a
 				// touchpad's small moves already follow the fingers.
 				if gx, gy := w.notch(hdx, hdy); gx != 0 || gy != 0 {
+					e.tipsScrolled(id)
 					e.wheelScroll(id, gx, gy)
 					return true, gx != 0
 				}
@@ -1590,6 +1592,7 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 				fn := x.onScroll
 				e.handle(func() { took = fn(hdx, hdy) })
 				if took {
+					e.tipsScrolled(id)
 					if x.snap != nil && precise {
 						e.snap.scrolled(id)
 					}
@@ -1608,6 +1611,7 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 		can := sy && (dy > 0 && x.scrollY < x.contentH-n.h || dy < 0 && x.scrollY > 0) ||
 			sx && (dx > 0 && x.scrollX < x.contentW-n.w || dx < 0 && x.scrollX > 0)
 		if can {
+			e.tipsScrolled(id)
 			if !sx {
 				dx = 0
 			}
@@ -1634,6 +1638,14 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 		}
 	}
 	return false, false
+}
+
+// tipsScrolled tells the tooltips that the wheel or a touchpad scrolls
+// container id.
+func (e *engine) tipsScrolled(id nodeID) {
+	if e.tips != nil {
+		e.tips.scrolled(id)
+	}
 }
 
 // hitAny returns the innermost node at p that shows there, whatever it

@@ -41,6 +41,10 @@ ui.Button("Commit").
 - **Dismissal.** Moving the pointer off the element hides the tip. Pressing
   the element or pressing Escape hides it until the pointer (or focus) leaves
   and returns.
+- **Scrolling.** The tip hides as the wheel or a touchpad scrolls its element,
+  and shows again after the delay once the pointer moves. An element that the
+  scroll brings under the pointer shows its tip once the scrolling stops and
+  the delay passes.
 - **Nesting and disabled elements.** Over nested elements, the innermost
   element's tip shows, and only one tip shows at a time. A disabled element
   still shows its tip under the pointer so it can explain why it is
