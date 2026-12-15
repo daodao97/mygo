@@ -189,6 +189,11 @@ scrolls enclosing scroll containers just enough to reveal the element.
   text (a text field, an editor not read only). Shortcuts already leave
   it the keys that type; it guards an `OnKey` taking letters, as a list's
   type-ahead around a filter field.
+- `c.FocusInOverlay()` reports whether the focus is in an open overlay (a
+  menu, a popover or a dialog), and `c.FocusSelectsText()` whether it is on
+  text the user can select but not edit (a selectable text, a read-only
+  field or editor). An app that moves the focus after a click, as to the
+  control nearest to it, leaves it where either is true.
 
 ```go
 var search ui.Element
