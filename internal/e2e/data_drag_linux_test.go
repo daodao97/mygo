@@ -82,9 +82,7 @@ func TestNativeGTKDataDrag(t *testing.T) {
 	for n, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.want == transfer.Move {
-				before := frames.Load()
-				mygo.RunOnMain(func() { targetOperations.Set(transfer.Move) })
-				eventually(t, "move-only destination frame", func() bool { return frames.Load() > before })
+				afterChange(t, "move-only destination frame", &frames, func() { targetOperations.Set(transfer.Move) })
 			}
 			gtkPressSource(t, source)
 			result := make(chan transfer.Result, 2)

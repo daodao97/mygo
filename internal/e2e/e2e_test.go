@@ -2008,6 +2008,16 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	wait.Until(t, what, cond)
 }
 
+// afterChange runs change on the main thread and waits for a frame drawn
+// after it, frames counting them (countFrames). It reads the count with
+// the change: read before it, a frame still on its way, as the one a drop
+// leaves, would pass for the one showing the change.
+func afterChange(t *testing.T, what string, frames *atomic.Int32, change func()) {
+	t.Helper()
+	before := onMain(func() int32 { change(); return frames.Load() })
+	eventually(t, what, func() bool { return frames.Load() > before })
+}
+
 // windowStateRuns numbers the runs of TestWindowState: the state file is
 // loaded once per process, so each run uses keys of its own.
 var windowStateRuns atomic.Int32
@@ -4407,9 +4417,7 @@ func TestContentWindow(t *testing.T) {
 		}
 	}
 
-	before := frames.Load()
-	mygo.RunOnMain(func() { label.Set("after") })
-	eventually(t, "a frame after the label changed", func() bool { return frames.Load() > before })
+	afterChange(t, "a frame after the label changed", &frames, func() { label.Set("after") })
 
 	if !click(w, 100, 50) {
 		t.Skip("click automation not available on this platform")
