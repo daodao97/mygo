@@ -12,11 +12,15 @@ import (
 	"github.com/egoist/mygo/internal/reactive"
 )
 
-func init() {
-	browserHistory = &tabHistory{}
-	// What Chrome and Firefox keep; Safari keeps 100.
-	maxHistory = 50
-}
+// maxHistory is how many entries a history holds: what Chrome and Firefox
+// keep; Safari keeps 100.
+const maxHistory = 50
+
+// browserHistory is the tab's history, which only a Router reaches
+// (getBrowserHistory): set in an init function, every app would link it.
+var browserHistory = &tabHistory{}
+
+func getBrowserHistory() browserHistoryStore { return browserHistory }
 
 // tabHistory is the history of the browser's tab: the router following
 // it keeps its location in the URL (in the fragment by default, or in the

@@ -17,8 +17,9 @@ import (
 // a snapshot of the page it showed in the screen going out of sight, as
 // Hotwire Native does with its one web view. The router then shows each
 // page at once. On Android, whose apps move their pages themselves, the
-// router slides them as anywhere, under the system's toolbar. Only
-// fingers (touch.go) reach this, which desktops do not link.
+// router slides them as anywhere, under the system's toolbar. Router.View
+// attaches it when engine.touch != nil, so touch apps without a Router do
+// not link it, and desktops link no fingers.
 
 // A delayed back tap must not reach a new router in the same window.
 var nextScreenKey atomic.Uint64
@@ -47,8 +48,8 @@ func (h *windowHost) stackSurface() platform.StackSurface {
 
 // stackSurface returns the window's surface where it can show a stack,
 // nil elsewhere.
-func (f *fingers) stackSurface() platform.StackSurface {
-	if h, ok := f.e.host.(stackSurfaceHost); ok {
+func stackSurface(e *engine) platform.StackSurface {
+	if h, ok := e.host.(stackSurfaceHost); ok {
 		if s := h.stackSurface(); s != nil && s.CanStack() {
 			return s
 		}
@@ -58,17 +59,15 @@ func (f *fingers) stackSurface() platform.StackSurface {
 
 // canStack reports whether a Router's View made now would show its pages
 // as the window's stack: no other does, and the window can show one.
-func (f *fingers) canStack() bool { return f.e.stack == nil && f.stackSurface() != nil }
+func canStack(e *engine) bool { return e.stack == nil && stackSurface(e) != nil }
 
-// router follows a Router's View being made in the window: one with
-// SystemStack shows its pages as the window's stack, if it can.
-func (f *fingers) router(v any) {
-	r := v.(*Router)
-	if !r.SystemStack || !f.canStack() {
+// attachRouterStack follows a Router's View being made in the window: one
+// with SystemStack shows its pages as the window's stack, if it can.
+func attachRouterStack(e *engine, r *Router) {
+	if !r.SystemStack || !canStack(e) {
 		return
 	}
-	e := f.e
-	st := &routerStack{e: e, router: r, surface: f.stackSurface()}
+	st := &routerStack{e: e, router: r, surface: stackSurface(e)}
 	e.stack = st
 	r.stacked, r.stackMoves = true, st.surface.StackMoves()
 	e.on(platform.SurfaceStackPopped, func(ev platform.SurfaceEvent) bool {
@@ -165,8 +164,8 @@ func (st *routerStack) sync(screens []platform.StackScreen) {
 	}
 	st.sent = screens
 	st.surface.SetStack(screens)
-	if f, ok := st.e.touch.(*fingers); ok {
-		f.titleScrollTold = false
+	if st.e.touch != nil {
+		st.e.touch.resetTitleScroll()
 	}
 	st.due = true
 	st.e.mark(st.e.root, dirtyPaint)
@@ -192,8 +191,8 @@ func (st *routerStack) popped(n int) {
 		return
 	}
 	st.due = true
-	if f, ok := st.e.touch.(*fingers); ok {
-		f.titleScrollTold = false
+	if st.e.touch != nil {
+		st.e.touch.resetTitleScroll()
 	}
 	if r := st.router; r.stackMoves {
 		// Its screens are gone, whatever the page wants: the surface hears

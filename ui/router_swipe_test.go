@@ -453,3 +453,28 @@ func TestRouterSwipeElementDirection(t *testing.T) {
 		t.Fatalf("LTR subtree past half from left edge: at %s", r2.Path())
 	}
 }
+
+// A Tester's window follows fingers from the first one, after its view was
+// made: a Router shown before takes the swipe back too.
+func TestRouterSwipeBackFirstFinger(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	r := NewRouter("/a")
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			Text("page " + rt.Path())
+			Box().Style(fillStyle)
+		})
+	}, 400, 400)
+	r.Push("/a/b")
+	tt.Advance(time.Second)
+	swipeFrom(tt, 300)
+	if v := r.views[0]; v.peek == nil {
+		t.Error("the page does not follow the first finger")
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.FingerUp(Point{300, 200})
+	tt.Advance(time.Second)
+	if r.Path() != "/a" {
+		t.Errorf("swiped back: at %s", r.Path())
+	}
+}

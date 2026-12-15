@@ -1173,7 +1173,7 @@ gained one field, `SurfaceNative.Canvas`.
   `MutationObserver`) chooses the appearance over the media's. `ShowMessageBox` uses `alert` and `confirm`.
 - **History** (`ui/router_js.go`): the first `ui.Router` a window (not a
   `Tester`) shows that allows it (`HistoryMode` other than `HistoryMemory`)
-  claims the tab's history through `browserHistory` (nil elsewhere). Its
+  claims the tab's history through `getBrowserHistory` (nil elsewhere). Its
   location goes in the fragment by default, or in the path under `BasePath`
   and the query with `HistoryPath`, and its entry number (`Router.base + at`, `base`
   counting the entries dropped past `maxHistory`) in `history.state`:
