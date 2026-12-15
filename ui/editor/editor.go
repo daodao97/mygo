@@ -45,6 +45,7 @@ type options struct {
 	autoClose           bool
 	noCommentAtEnd      bool
 	folding             bool
+	keepFoldMarkers     bool
 	activeLine          bool
 	cursorShape         CursorShape
 	fitContent          bool

@@ -44,6 +44,31 @@ func TestCodeEditorActiveLineGutter(t *testing.T) {
 	wantGutterPixel(t, img, 2, nextLine+halfRow, blue)
 }
 
+func TestCodeEditorKeepFoldMarkers(t *testing.T) {
+	ct := newEditorTest(t, "go", stickySource)
+	// The same two headers, first in the text and then pinned above it.
+	for _, y := range []float64{0, 2 * float64(ct.st.ed.view.lineHeight)} {
+		ct.st.SetScrollY(y)
+		ct.tt.Move(5, 200) // Over the gutter, below the foldable lines.
+		hover := ct.tt.Image()
+		ct.tt.Move(300, 200)
+		away := ct.tt.Image()
+		if imagesEqual(hover, away) {
+			t.Fatalf("scroll %v: hovering the gutter showed no markers", y)
+		}
+		ct.st.KeepFoldMarkers = true
+		ct.tt.Frame()
+		if !imagesEqual(hover, ct.tt.Image()) {
+			t.Errorf("scroll %v: kept markers differ from those on hover", y)
+		}
+		ct.st.KeepFoldMarkers = false
+		ct.tt.Frame()
+		if !imagesEqual(away, ct.tt.Image()) {
+			t.Errorf("scroll %v: markers stayed after turning KeepFoldMarkers off", y)
+		}
+	}
+}
+
 func TestCodeEditorGutterBorder(t *testing.T) {
 	white, blue, red := style.RGB(255, 255, 255), style.RGB(0, 0, 255), style.RGB(255, 0, 0)
 

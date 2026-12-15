@@ -801,10 +801,10 @@ func (ed *editor) rowKey(line int, g lineGeometry) uint64 {
 			h.color(m.Color)
 		}
 	}
-	if ed.o.folding && ed.o.decor == nil {
-		h.bool(ed.isFolded(line))
-		hovered := ed.pointerIn && ed.pointer.X < ed.gutterW
-		h.bool(hovered && ed.foldable(line))
+	folded, visible := ed.foldMarker(line)
+	h.bool(visible)
+	if visible {
+		h.bool(folded)
 		h.bool(line == ed.hoverLine)
 	}
 	if ed.gitDiff != nil {

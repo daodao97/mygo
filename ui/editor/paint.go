@@ -1089,6 +1089,18 @@ func fillTriangle(p *ui.Painter, a, b, c ui.Point, col style.Color) {
 	p.FillPath(&path, col)
 }
 
+// foldMarker reports whether the line is folded and whether to show its marker.
+func (ed *editor) foldMarker(line int) (folded, visible bool) {
+	if !ed.o.folding || ed.o.decor != nil {
+		return false, false
+	}
+	if ed.isFolded(line) {
+		return true, true
+	}
+	hovered := ed.pointerIn && ed.pointer.X < ed.gutterW
+	return false, (ed.o.keepFoldMarkers || hovered) && ed.foldable(line)
+}
+
 // paintGutterLine paints the gutter of a line: its number, fold marker,
 // the marks of changes and the app's. r is the editor's box as
 // paintLine takes it.
@@ -1181,26 +1193,20 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 		if st.bar.A > 0 {
 			ed.paintBar(p, ui.Rect{X: r.X, Y: y, W: 4, H: rowsH}, g.rows, st)
 		}
-		// Fold markers: always on folded lines, on the others while the
-		// pointer is over the gutter.
-		if ed.o.folding && ed.o.decor == nil {
-			folded := ed.isFolded(line)
-			hovered := ed.pointerIn && ed.pointer.X < ed.gutterW
-			if folded || hovered && ed.foldable(line) {
-				cx, cy := r.X+ed.gutterW-4-lh*0.4, ny+lh/2
-				d := lh * 0.16
-				var pts []ui.Point
-				if folded {
-					pts = []ui.Point{{X: cx - d/2, Y: cy - d}, {X: cx + d/2, Y: cy}, {X: cx - d/2, Y: cy + d}}
-				} else {
-					pts = []ui.Point{{X: cx - d, Y: cy - d/2}, {X: cx, Y: cy + d/2}, {X: cx + d, Y: cy - d/2}}
-				}
-				col := ct.LineNumber
-				if line == ed.hoverLine {
-					col = ct.ActiveLineNumber
-				}
-				polyline(p, pts, 1.5, col)
+		if folded, visible := ed.foldMarker(line); visible {
+			cx, cy := r.X+ed.gutterW-4-lh*0.4, ny+lh/2
+			d := lh * 0.16
+			var pts []ui.Point
+			if folded {
+				pts = []ui.Point{{X: cx - d/2, Y: cy - d}, {X: cx + d/2, Y: cy}, {X: cx - d/2, Y: cy + d}}
+			} else {
+				pts = []ui.Point{{X: cx - d, Y: cy - d/2}, {X: cx, Y: cy + d/2}, {X: cx + d, Y: cy - d/2}}
 			}
+			col := ct.LineNumber
+			if line == ed.hoverLine {
+				col = ct.ActiveLineNumber
+			}
+			polyline(p, pts, 1.5, col)
 		}
 	})
 }

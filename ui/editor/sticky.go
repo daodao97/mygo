@@ -262,6 +262,7 @@ func (ed *editor) hashSticky(h *hasher) {
 	if len(ed.sticky) == 0 {
 		return
 	}
+	h.bool(ed.o.keepFoldMarkers)
 	v := &ed.view
 	cur := v.text.LineOf(ed.primary().head)
 	for _, line := range ed.sticky {
