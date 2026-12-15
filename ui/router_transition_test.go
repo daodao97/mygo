@@ -35,6 +35,50 @@ func transitionTester(r *Router) *Tester {
 // shownX is where the element labeled s shows, after poses.
 func shownX(tt *Tester, s string) float32 { return tt.e.shownBox(tt.find(s)).X }
 
+func TestRouterExitWithoutKeepAlive(t *testing.T) {
+	r := NewRouter("/notes")
+	var page Element
+	dropped := 0
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/notes") {
+				rt.KeepAlive(false)
+				page = rt.Page()
+				OnCleanup(func() { dropped++ })
+				OnCleanup(Current().After(time.Hour, func() { t.Error("timer outlived the page") }))
+			}
+			Text(rt.Path())
+		})
+	}, 400, 300)
+	defer tt.Close()
+	r.Push("/notes/1")
+	tt.Advance(slideTime / 2)
+	if dropped != 0 || !tt.HasExactText("/notes") || !tt.HasExactText("/notes/1") {
+		t.Fatalf("during the slide: %q, %d cleanups", tt.Texts(), dropped)
+	}
+	tt.Advance(slideTime / 2)
+	if dropped != 1 || page.Valid() || tt.Timers() != 0 {
+		t.Fatalf("after the slide: %d cleanups, mounted %v, %d timers", dropped, page.Valid(), tt.Timers())
+	}
+
+	// Going back before the next slide ends makes a fresh page.
+	r.Back()
+	tt.Advance(slideTime)
+	old := page
+	r.Forward()
+	tt.Frame()
+	r.Back()
+	tt.Advance(slideTime)
+	if old.Valid() || !page.Valid() || dropped != 2 || !tt.HasExactText("/notes") {
+		t.Fatalf("back during the slide: %q, %d cleanups", tt.Texts(), dropped)
+	}
+	r.Forward()
+	tt.Advance(slideTime)
+	if dropped != 3 || tt.Timers() != 0 {
+		t.Errorf("after leaving again: %d cleanups, %d timers", dropped, tt.Timers())
+	}
+}
+
 func TestRouteTransition(t *testing.T) {
 	r := NewRouter("/home")
 	r.Transition = PageNone

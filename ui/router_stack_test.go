@@ -153,6 +153,58 @@ func TestRouterSystemStack(t *testing.T) {
 	}
 }
 
+func TestRouterSystemStackWithoutKeepAlive(t *testing.T) {
+	s := &stackHost{can: true, moves: true}
+	r := NewRouter("/")
+	r.SystemStack = true
+	r.MaxKeepAlive = -1
+	tt := stackTester(s, r, nil)
+	defer tt.Close()
+	home := s.last()[0]
+	r.Push("/notes")
+	tt.Frame()
+	if got := s.last(); len(got) != 2 || got[0] != home {
+		t.Fatalf("after leaving home: %+v", got)
+	}
+	tt.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: 1})
+	if got := s.last(); len(got) != 1 || got[0] != home || !tt.HasExactText("/") {
+		t.Errorf("popped to %+v, showing %q", got, tt.Texts())
+	}
+}
+
+func TestRouterSystemStackLayoutTitle(t *testing.T) {
+	s := &stackHost{can: true, moves: true}
+	r := NewRouter("/settings/edit")
+	r.SystemStack = true
+	title := NewSignal("Edit")
+	tt := phoneTester(s, func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/settings/{section...}") {
+				rt.Title("Settings")
+				rt.View(func(in *Route) {
+					in.KeepAlive(false)
+					in.Title(title)
+				})
+			} else {
+				rt.Title("About")
+			}
+		})
+	}, 400, 600)
+	defer tt.Close()
+	edit := s.last()[0]
+	r.Push("/about")
+	tt.Frame()
+	if got := s.last(); len(got) != 2 || edit.Title != "Edit" || got[0] != edit {
+		t.Fatalf("after leaving the editor: %+v", got)
+	}
+	r.Back()
+	title.Set("New title")
+	tt.Frame()
+	if got := s.last(); len(got) != 1 || got[0].Title != "New title" {
+		t.Errorf("after returning to the editor: %+v", got)
+	}
+}
+
 // A title changing changes the screen's title.
 func TestRouterSystemStackTitle(t *testing.T) {
 	s := &stackHost{can: true, moves: true}
