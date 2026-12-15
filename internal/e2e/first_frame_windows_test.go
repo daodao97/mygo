@@ -91,6 +91,7 @@ func TestContentWindowShowsFrameDrawnHidden(t *testing.T) {
 	var off string
 	var ok bool
 	mygo.RunOnMain(func() {
+		defer win.TestWindowAnimations(true)()
 		// What DWM shows of the window once Show returns, before any
 		// WM_PAINT.
 		w.Show()
@@ -125,7 +126,9 @@ func TestContentWindowShowsUncloaked(t *testing.T) {
 			t.Run(fmt.Sprintf("MYGO_GPU=%s,hidden=%v", gpu, hidden), func(t *testing.T) {
 				t.Setenv("MYGO_GPU", gpu)
 				var w *mygo.Window
+				var restore func()
 				mygo.RunOnMain(func() {
+					restore = win.TestWindowAnimations(true)
 					w = newWindow(t, mygo.WindowOptions{Hidden: hidden, Width: 320, Height: 240, Content: ui.View(func() {
 						setBackground(style.RGB(30, 30, 30))
 					})})
@@ -133,6 +136,7 @@ func TestContentWindowShowsUncloaked(t *testing.T) {
 						w.Show()
 					}
 				})
+				defer mygo.RunOnMain(func() { restore() })
 				eventually(t, "the window shown", func() bool { return w.IsVisible() && firstFrameRevealed(w) })
 				var showedCloaked bool
 				mygo.RunOnMain(func() { showedCloaked = win.TestShowedCloaked(w.NativeHandle()) })
@@ -141,6 +145,52 @@ func TestContentWindowShowsUncloaked(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestContentWindowUnanimatedCloakedUntilComposed checks that a window of
+// native UI shows cloaked where the system's window animations are off, and
+// uncloaks once DWM composed its first frame, which it holds by then, on the
+// GPU and with frames drawn in memory: uncloaked as it showed, it showed
+// blank for a refresh or more, with no animation to hide it (#3746).
+func TestContentWindowUnanimatedCloakedUntilComposed(t *testing.T) {
+	for _, gpu := range []string{"", "0"} {
+		t.Run("MYGO_GPU="+gpu, func(t *testing.T) {
+			t.Setenv("MYGO_GPU", gpu)
+			var w *mygo.Window
+			var ready atomic.Bool
+			mygo.RunOnMain(func() {
+				w = newWindow(t, mygo.WindowOptions{Hidden: true, Width: 320, Height: 240, Content: ui.View(func() {
+					setBackground(style.RGB(30, 30, 30))
+				})})
+				w.OnReadyToShow(func() { ready.Store(true) })
+			})
+			eventually(t, "ready to show", ready.Load)
+			var c bool
+			mygo.RunOnMain(func() {
+				defer win.TestWindowAnimations(false)()
+				release := win.TestHoldReveal()
+				w.Show()
+				c, _ = win.TestCloaked(w.NativeHandle())
+				release()
+			})
+			if !c {
+				t.Error("uncloaked as it showed, before DWM composed its frame")
+			}
+			eventually(t, "the window uncloaked once DWM composed its frame", func() bool { return firstFrameRevealed(w) })
+			if gpu == "" {
+				return // GDI reads no pixels of a swap chain
+			}
+			var off string
+			var ok bool
+			mygo.RunOnMain(func() { off, ok = win.TestSurfacePixels(w.NativeHandle()) })
+			switch {
+			case !ok:
+				t.Error("cannot read the window's pixels")
+			case off != "":
+				t.Errorf("shown without its first frame: %s, not the background #1e1e1e", off)
+			}
+		})
 	}
 }
 
