@@ -376,6 +376,7 @@ type ListValue[T any] interface {
 
 // forRow is a row of a For: its group, its owner and the item it shows.
 type forRow[T any] struct {
+	seen  uint64 // last update that kept this row
 	group nodeID
 	gen   uint32
 	owner *reactive.Owner
@@ -569,7 +570,10 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 		r.owner.Dispose()
 		return false
 	}
-	var seen map[K]bool
+	// Reuse the retained rows for duplicate detection. The scratch order
+	// holds only node IDs, so it cannot keep a removed item or owner alive.
+	var revision uint64
+	var order []nodeID
 	update := func(list []T) {
 		if len(list) == 0 && len(rows) > 0 && !e.hasExit && e.matches == nil && len(leaving) == 0 && len(odd) == 0 && len(oddLeaving) == 0 {
 			// Fast bulk clear: detach all row groups from id once and
@@ -598,24 +602,21 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 			e.mark(id, dirtyLayout|dirtyPaint|dirtyAccess)
 			return
 		}
-		if len(list) > 0 {
-			if rows == nil {
-				rows = make(map[K]*forRow[T], len(list))
-			}
-			if seen == nil {
-				seen = make(map[K]bool, len(list))
-			} else {
-				clear(seen)
-			}
-		} else {
-			clear(seen)
+		if len(list) > 0 && rows == nil {
+			rows = make(map[K]*forRow[T], len(list))
 		}
-		// Made or kept, in order.
-		order := make([]*forRow[T], 0, len(list))
+		var indexed *flowIndex
+		if x := e.ext[id]; x != nil && x.flow != nil && x.flow.valid && !x.flow.row && !layoutDirty(e.n(id)) && len(x.flow.spans) == len(list) && len(rows) == len(list) && len(leaving)+len(odd)+len(oddLeaving) == 0 {
+			indexed = x.flow
+		}
+		changed := -1
+		revision++
+		order = slices.Grow(order[:0], len(list))
 		var kept []*forRow[T]
 		for _, item := range list {
 			k := key(item)
 			if k != k {
+				indexed = nil
 				var r *forRow[T]
 				if len(kept) < len(odd) {
 					r = odd[len(kept)]
@@ -629,14 +630,14 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 					r = newRow(k, item)
 				}
 				kept = append(kept, r)
-				order = append(order, r)
+				order = append(order, r.group)
 				continue
 			}
-			if seen[k] {
+			r := rows[k]
+			if r != nil && r.seen == revision {
+				indexed = nil
 				continue // the first of a key wins
 			}
-			seen[k] = true
-			r := rows[k]
 			if r == nil && leaving[k] != nil {
 				r = leaving[k]
 				delete(leaving, k)
@@ -653,7 +654,17 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 					r = nil
 				}
 			}
+			if indexed != nil && (r == nil || indexed.spans[len(order)].id != r.group) {
+				indexed = nil
+			}
 			if r != nil && !same(r.item, item) {
+				if indexed != nil {
+					if changed >= 0 {
+						indexed = nil
+					} else {
+						changed = len(order)
+					}
+				}
 				r.owner.Dispose()
 				e.remove(r.group)
 				r = nil
@@ -662,7 +673,8 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 				r = newRow(k, item)
 				rows[k] = r
 			}
-			order = append(order, r)
+			r.seen = revision
+			order = append(order, r.group)
 		}
 		for k, r := range leaving {
 			if g := e.n(r.group); g.gen != r.gen || g.flags&flagRemoved != 0 {
@@ -679,29 +691,43 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 			}
 		}
 		odd = kept
-		for k, r := range rows {
-			if !seen[k] {
-				// It goes, after its Exit if it has one: what it made
-				// goes with it, unless its key comes back first.
-				if depart(r) {
-					if leaving == nil {
-						leaving = map[K]*forRow[T]{}
+		// If every keyed row was visited, none can have left.
+		if len(order)-len(kept) < len(rows) {
+			for k, r := range rows {
+				if r.seen != revision {
+					// It goes, after its Exit if it has one: what it made
+					// goes with it, unless its key comes back first.
+					if depart(r) {
+						if leaving == nil {
+							leaving = map[K]*forRow[T]{}
+						}
+						leaving[k] = r
 					}
-					leaving[k] = r
+					delete(rows, k)
 				}
-				delete(rows, k)
 			}
 		}
-		// Into place from the end, so that rows already in place stay;
-		// rows leaving stay where they are among them.
-		var before nodeID
-		for i := len(order) - 1; i >= 0; i-- {
-			g := order[i].group
-			if e.nextLive(g) != before || e.n(g).parent != id {
-				e.unlink(g)
-				e.insert(id, g, before)
+		if indexed != nil {
+			// The indexed groups were already in order. Only a replacement,
+			// appended by newRow, can need moving.
+			if changed >= 0 {
+				if changed+1 < len(order) {
+					e.unlink(order[changed])
+					e.insert(id, order[changed], order[changed+1])
+				}
+				e.reuseForSlot(id, indexed, order, changed)
 			}
-			before = g
+		} else {
+			// Work backwards to keep leaving rows in place.
+			var before nodeID
+			for i := len(order) - 1; i >= 0; i-- {
+				g := order[i]
+				if e.nextLive(g) != before || e.n(g).parent != id {
+					e.unlink(g)
+					e.insert(id, g, before)
+				}
+				before = g
+			}
 		}
 		if rowsPlaced != nil {
 			rowsPlaced(e, id)
