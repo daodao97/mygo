@@ -762,3 +762,67 @@ func TestPageViewFlickNeedsTravel(t *testing.T) {
 		t.Errorf("a flick of 30 DIPs stayed on page %d", page.Peek())
 	}
 }
+
+// An action sheet of more actions than it has the room for scrolls to the
+// last, its Cancel staying in the window, and a tap on what is clear
+// around its groups, as one outside it, closes it and chooses nothing.
+func TestActionSheet(t *testing.T) {
+	defer SetLook(Automatic)
+	for _, l := range []Look{Cupertino, Material} {
+		SetLook(l)
+		open, chosen := ui.NewSignal(true), -1
+		sheet := func(n int) *ui.Tester {
+			open, chosen = ui.NewSignal(true), -1
+			var actions []Action
+			for i := range n {
+				actions = append(actions, Action{Label: string(rune('a' + i)), OnTap: func() { chosen = i }})
+			}
+			tt := ui.NewTester(func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
+				ActionSheet(open, ActionSheetOptions{Title: "Title", Cancel: "Back"}, actions...)
+			}, 400, 800)
+			advance(tt, 2*time.Second)
+			return tt
+		}
+		tap := func(tt *ui.Tester, p ui.Point) {
+			tt.FingerDown(p)
+			tt.FingerUp(p)
+			advance(tt, 2*time.Second)
+		}
+
+		tt := sheet(20)
+		for range 4 {
+			flick(tt, ui.Point{X: 200, Y: 700}, ui.Point{X: 200, Y: 500})
+			advance(tt, 2*time.Second)
+		}
+		if !open.Peek() {
+			t.Fatalf("look %d: up its actions, the sheet closed", l)
+		}
+		if err := tt.Click("t"); err != nil || chosen != 19 || open.Peek() {
+			t.Errorf("look %d: the last of 20 actions: %v, chose %d, open %v", l, err, chosen, open.Peek())
+		}
+		if l == Material {
+			continue
+		}
+		tt = sheet(20)
+		if err := tt.Click("Back"); err != nil || open.Peek() || chosen != -1 {
+			t.Errorf("Cancel under 20 actions: %v, chose %d, open %v", err, chosen, open.Peek())
+		}
+
+		tt = sheet(2)
+		for _, a := range tt.AccessAll()[2:] {
+			if a.Name == "" && a.Role == ui.RoleGroup {
+				t.Errorf("assistive technology reads a group without a name at %v", a.Bounds)
+			}
+		}
+		title, _ := tt.Find("a")
+		tap(tt, ui.Point{X: 200, Y: title.Y - 10})
+		if !open.Peek() {
+			t.Error("a tap on its title closed it")
+		}
+		tap(tt, ui.Point{X: 200, Y: title.Y - 150})
+		if open.Peek() || chosen != -1 {
+			t.Errorf("a tap over its groups: chose %d, open %v", chosen, open.Peek())
+		}
+	}
+}
