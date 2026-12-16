@@ -26,6 +26,7 @@ type fakeSession struct {
 	view      frontend.View
 	changed   chan struct{}
 	responses []fakeResponse
+	automatic []bool
 	fits      chan [2]int
 	// onSet tells the window of a view set.
 	onSet func(frontend.View)
@@ -75,6 +76,18 @@ func (s *fakeSession) Respond(prompt int, a frontend.Action, automatic bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.responses = append(s.responses, fakeResponse{prompt, a, automatic})
+}
+
+func (s *fakeSession) SetAutomaticDownloads(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.automatic = append(s.automatic, on)
+}
+
+func (s *fakeSession) automaticChanges() []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.automatic)
 }
 
 func (s *fakeSession) answers() []fakeResponse {
@@ -179,6 +192,41 @@ func TestAvailable(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if got := s.answers(); !slices.Equal(got[1:], []fakeResponse{{2, frontend.Later, false}}) {
 		t.Fatalf("responses %v", got)
+	}
+	if got := s.automaticChanges(); !slices.Equal(got, []bool{true}) {
+		t.Fatalf("automatic changes %v, want [true]", got)
+	}
+}
+
+func TestCheckboxSavesOnToggle(t *testing.T) {
+	s := newFakeSession(available(1, "Notes"))
+	_, tt := show(s, frontend.ReleaseWidth, frontend.ReleaseHeight)
+	if err := tt.Click(s.texts.AutomaticDownloads); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(s.texts.AutomaticDownloads); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.automaticChanges(); !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("automatic changes %v, want [true false]", got)
+	}
+	// Programmatic view changes reset the checkbox without calling SetAutomaticDownloads.
+	v := available(2, "Notes")
+	v.Checked = true
+	s.set(v)
+	tt.Frame()
+	if got := s.automaticChanges(); !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("programmatic update called SetAutomaticDownloads: %v", got)
+	}
+	// After answering a prompt, clicking the checkbox does not save again.
+	if err := tt.Click("Remind Me Later"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(s.texts.AutomaticDownloads); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.automaticChanges(); !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("toggle after answer called SetAutomaticDownloads: %v", got)
 	}
 }
 

@@ -171,7 +171,7 @@ func AutomaticDownloads() bool {
 // SetAutomaticDownloads turns installing updates found in the background
 // without asking on or off.
 func SetAutomaticDownloads(on bool) {
-	used().update(func(s *state) { s.AutomaticDownloads = on })
+	used().setAutomaticDownloads(on)
 }
 
 // LastCheck returns when the app last checked for updates successfully, or
@@ -235,6 +235,7 @@ var (
 	appVersion     = mygo.App.Version
 	locale         = mygo.App.Locale
 	now            = time.Now
+	afterFunc      = time.AfterFunc
 	stateDir       = func() (string, error) { return mygo.App.Path(mygo.PathUserData) }
 	resourcesDir   = func() (string, error) { return mygo.App.Path(mygo.PathResources) }
 	runOnMain      = mygo.RunOnMain
@@ -300,9 +301,11 @@ type updater struct {
 	// then are checks scheduled.
 	running bool
 	timer   *time.Timer
-	// failed is when the last automatic check failed, which retries sooner
-	// than the interval.
-	failed time.Time
+	// failed is when the last check failed, and installFailed when the
+	// last silent background install failed; both retry sooner than the
+	// interval.
+	failed        time.Time
+	installFailed time.Time
 	// launchChecked is set once a check began since launch: until then the
 	// next one is soon, however recent the last check of an earlier launch.
 	launchChecked bool
@@ -448,6 +451,20 @@ func (u *updater) automaticChecks() bool {
 	return !u.opts.DisableAutomaticChecks
 }
 
+func (u *updater) setAutomaticDownloads(on bool) {
+	reschedule := false
+	u.update(func(s *state) {
+		s.AutomaticDownloads = on
+		if !on && !u.installFailed.IsZero() {
+			u.installFailed = time.Time{}
+			reschedule = true
+		}
+	})
+	if reschedule {
+		u.schedule()
+	}
+}
+
 // schedule arms the timer of the next automatic check.
 func (u *updater) schedule() {
 	u.mu.Lock()
@@ -461,21 +478,41 @@ func (u *updater) schedule() {
 	}
 	wait := firstCheckWait
 	if u.launchChecked {
-		wait = max(nextCheck(u.state.LastCheck, u.failed, u.opts.Interval, now()).Sub(now()), firstCheckWait)
+		t := now()
+		installFailed := u.installFailed
+		if !u.state.AutomaticDownloads {
+			installFailed = time.Time{}
+		}
+		wait = max(nextCheck(u.state.LastCheck, u.failed, installFailed, u.opts.Interval, t).Sub(t), firstCheckWait)
 	}
-	u.timer = time.AfterFunc(wait, func() { u.begin(false) })
+	u.timer = afterFunc(wait, func() { u.begin(false) })
 }
 
 // nextCheck returns when the next automatic check is due: an interval
-// after the last successful one, and when a check failed since, an hour
-// after that at most.
-func nextCheck(last, failed time.Time, interval time.Duration, now time.Time) time.Time {
+// after the last successful one, pulled in to an hour at most after a
+// failed background install, and pushed out to an hour at most after a
+// failed check.
+func nextCheck(last, failed, installFailed time.Time, interval time.Duration, now time.Time) time.Time {
 	if last.After(now) { // the clock was set back
 		last = now
 	}
+	backoff := min(interval, time.Hour)
 	due := last.Add(interval)
-	if retry := failed.Add(min(interval, time.Hour)); !failed.IsZero() && retry.After(due) {
-		due = retry
+	if !installFailed.IsZero() {
+		if installFailed.After(now) {
+			installFailed = now
+		}
+		if retry := installFailed.Add(backoff); retry.Before(due) {
+			due = retry
+		}
+	}
+	if !failed.IsZero() {
+		if failed.After(now) {
+			failed = now
+		}
+		if retry := failed.Add(backoff); retry.After(due) {
+			due = retry
+		}
 	}
 	return due
 }
@@ -490,6 +527,7 @@ func (u *updater) checked(err error, version string, user bool) {
 		return
 	}
 	u.failed = time.Time{}
+	u.installFailed = time.Time{}
 	u.mu.Unlock()
 	t := now()
 	u.update(func(s *state) {
@@ -642,6 +680,9 @@ func (u *updater) offer(s *session, r *release, automatic bool) (*release, respo
 		case <-s.rechecks:
 			if newer := u.recheck(s, r); newer != r {
 				r = newer
+				u.mu.Lock()
+				automatic = u.state.AutomaticDownloads
+				u.mu.Unlock()
 				s.set(t.availableView(r, automatic))
 			}
 			s.promote()
@@ -687,11 +728,16 @@ func (u *updater) install(s *session, r *release) {
 			s.set(t.errorView(t.InstallError, u.detail(err)))
 			s.show()
 			s.wait()
+		} else {
+			u.mu.Lock()
+			u.installFailed = now()
+			u.mu.Unlock()
 		}
 		return
 	}
 	u.mu.Lock()
 	u.installed = r
+	u.installFailed = time.Time{}
 	installs := slices.Clone(u.installs)
 	u.mu.Unlock()
 	call(installs)

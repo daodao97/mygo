@@ -279,6 +279,17 @@ func (s *session) Respond(prompt int, a action, automaticDownloads bool) {
 	}
 }
 
+// SetAutomaticDownloads saves the user's choice of the checkbox while the
+// window offers an update.
+func (s *session) SetAutomaticDownloads(on bool) {
+	s.mu.Lock()
+	ok := s.offering && !s.ended
+	s.mu.Unlock()
+	if ok {
+		s.u.setAutomaticDownloads(on)
+	}
+}
+
 // close ends the session and closes its window.
 func (s *session) close() {
 	s.cancel()
