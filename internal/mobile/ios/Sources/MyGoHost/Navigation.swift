@@ -388,7 +388,14 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
     /// hideTabs tells, per screen, that the bar of tabs hides while it shows.
     func setStack(_ w: HostWindow, titles: [String], keys: [String], hideTabs: [Bool], preventPop: [Bool]) {
         let wc = controller(w)
-        guard let nav = wc.navigationController, let at = nav.viewControllers.firstIndex(of: wc) else { return }
+        // The first frame can set the root title before show gives the
+        // window a navigation controller. viewWillAppear needs both.
+        guard let nav = wc.navigationController else {
+            wc.routed = !titles.isEmpty
+            wc.navigationItem.title = titles.first ?? wc.title
+            return
+        }
+        guard let at = nav.viewControllers.firstIndex(of: wc) else { return }
         defer { updatePopGestures(nav) }
         let old = routes[w.id] ?? []
         let base = Array(nav.viewControllers[...at])
