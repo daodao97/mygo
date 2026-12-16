@@ -89,7 +89,14 @@ class ScreenController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewDidChangeAdjustedContentInset(_ s: UIScrollView) {
-        if window.superview === view { window.reportSize() }
+        guard window.superview === view else { return }
+        // When a turn shrinks a large title, UIKit can adjust the scroll
+        // view after layout and leave the window with the old safe area.
+        // Lay out the siblings again so reportSize sees the new bar.
+        if window.safeAreaInsets.top > s.adjustedContentInset.top {
+            view.setNeedsLayout()
+        }
+        window.reportSize()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
