@@ -263,8 +263,13 @@ func (d *dragger) move(p Point) bool {
 	}
 	// The press drags: the element pressed has no click.
 	e.cancelPress(p)
-	r := e.absRect(id)
-	a := &valueDrag{src: id, gen: d.gen, value: value, shower: shower, off: Point{d.from.X - r.X, d.from.Y - r.Y}, scope: e.scopedTheme(id)}
+	// paint applies id's own pose to the copy, not its ancestors': undo only
+	// those so the point pressed stays under the pointer.
+	r, from := e.absRect(id), d.from
+	if !e.n(id).lifted {
+		from = e.unpose(e.n(id).parent, d.from)
+	}
+	a := &valueDrag{src: id, gen: d.gen, value: value, shower: shower, off: Point{from.X - r.X, from.Y - r.Y}, scope: e.scopedTheme(id)}
 	d.active = a
 	if s.dragging != nil {
 		e.handle(func() { s.dragging(true) })
@@ -648,17 +653,17 @@ func (e *engine) edgeStep(id nodeID, dx, dy float32) bool {
 	return moved
 }
 
-// edgeScroll returns the innermost scroll container under p that p is
+// edgeScroll returns the innermost scroll container under at that at is
 // near an edge of, which it can scroll toward, and how far a frame
 // scrolls it.
-func (e *engine) edgeScroll(p Point) (nodeID, float32, float32) {
-	for id := e.deepHit(p); id != 0; id = e.n(id).parent {
+func (e *engine) edgeScroll(at Point) (nodeID, float32, float32) {
+	for id := e.deepHit(at); id != 0; id = e.n(id).parent {
 		x := e.ext[id]
 		if x == nil {
 			continue
 		}
 		n := e.n(id)
-		box := e.absRect(id)
+		box, p := e.absRect(id), e.unpose(id, at)
 		var dx, dy float32
 		if x.virt != nil {
 			if x.onScroll == nil {
