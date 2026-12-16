@@ -476,3 +476,61 @@ func TestSlugify(t *testing.T) {
 		t.Errorf("%d romanizations of kana, for %d", len(kanaRomaji), 0x3096-0x3041+1)
 	}
 }
+
+func TestLinuxPackagesLoong64(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module note-pad\n\ngo "+goVersion()+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, jsonConfig), []byte(`{"name": "Note Pad", "version": "1.2.0", "license": "MIT", "linux": {"webview": false}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stage, "note-pad"), []byte("app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeLinuxDesktop(c, stage, "note-pad"); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := entryNames(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := writeLinuxPackages(c, stage, "linux-loong64", "loong64", installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, w := range written {
+		names = append(names, filepath.Base(w))
+	}
+	want := []string{
+		"note-pad_1.2.0_loong64.deb",
+		"note-pad-1.2.0-1.loongarch64.rpm",
+		"note-pad-1.2.0-linux-loong64.tar.gz",
+		pkgbuildName,
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("wrote %q, want %q", names, want)
+	}
+	if control := debMember(t, filepath.Join(stage, "note-pad_1.2.0_loong64.deb"), "control.tar.gz")["control"]; !strings.Contains(control, "\nArchitecture: loong64\n") {
+		t.Errorf("deb control missing Architecture: loong64:\n%s", control)
+	}
+	pkgbuild, err := os.ReadFile(filepath.Join(stage, pkgbuildName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pkgbuild), "\narch=('loong64')\n") {
+		t.Errorf("PKGBUILD missing arch=('loong64'):\n%s", pkgbuild)
+	}
+	if script := installScript(c); !strings.Contains(script, "loongarch64 | loong64) target=linux-loong64 ;;") {
+		t.Errorf("install.sh missing loong64 target:\n%s", script)
+	}
+}

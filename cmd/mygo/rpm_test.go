@@ -163,6 +163,7 @@ func TestRpmDepends(t *testing.T) {
 		}{
 			{"amd64", nil, nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4()(64bit)"}},
 			{"arm64", new(true), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4()(64bit)"}},
+			{"loong64", new(false), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"}},
 			{"riscv64", new(false), nil, []string{"libgtk-4.so.1()(64bit)", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"}},
 			{"386", nil, nil, []string{"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)", "libwebkitgtk-6.0.so.4"}},
 			{"arm", new(false), nil, []string{"libgtk-4.so.1", "(gtk4 >= 4.14 or libgtk-4-1 >= 4.14)"}},
@@ -186,6 +187,7 @@ func TestRPMMetadata(t *testing.T) {
 		{"arm64", "aarch64"},
 		{"386", "i386"},
 		{"arm", "armv7hl"},
+		{"loong64", "loongarch64"},
 		{"riscv64", "riscv64"},
 	} {
 		c := &Config{Name: "My App", Version: "1.0.0", License: "MIT"}

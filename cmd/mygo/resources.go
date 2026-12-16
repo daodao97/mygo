@@ -62,7 +62,7 @@ func platformDir(name string) (goos, goarch string, ok bool) {
 // directories named like theirs, which would ship to every platform.
 var (
 	osAliases   = map[string]string{"darwin": "darwin", "macos": "darwin", "mac": "darwin", "osx": "darwin", "linux": "linux", "windows": "windows", "win": "windows", "win32": "windows", "win64": "windows"}
-	archAliases = map[string]string{"x64": "amd64", "x86_64": "amd64", "aarch64": "arm64", "x86": "386", "ia32": "386", "i386": "386", "i686": "386"}
+	archAliases = map[string]string{"x64": "amd64", "x86_64": "amd64", "aarch64": "arm64", "loongarch64": "loong64", "x86": "386", "ia32": "386", "i386": "386", "i686": "386"}
 )
 
 // platformDirTypo returns the platform directory that name, an entry of the

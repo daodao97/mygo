@@ -1,4 +1,4 @@
-//go:build linux && !android && (amd64 || arm64)
+//go:build linux && !android && (amd64 || arm64 || loong64)
 
 // Package linux implements the Linux backend (GTK 4 + WebKitGTK 6.0) in pure Go:
 // the libraries are loaded at run time with purego, no cgo.

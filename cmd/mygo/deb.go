@@ -151,7 +151,7 @@ var debRecommends = []string{"libsecret-1-0"}
 var commandRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
 // debArch maps GOARCH to Debian architectures.
-var debArch = map[string]string{"amd64": "amd64", "arm64": "arm64", "386": "i386", "arm": "armhf", "riscv64": "riscv64"}
+var debArch = map[string]string{"amd64": "amd64", "arm64": "arm64", "386": "i386", "arm": "armhf", "loong64": "loong64", "riscv64": "riscv64"}
 
 // debVersion turns a semantic version into a Debian one: a pre-release
 // sorts before its release with "~".
