@@ -142,6 +142,7 @@ func NewLexer(r LexerRules) (Tokenizer, error) {
 			interpOpen: s.InterpolationOpen, interpClose: s.InterpolationClose, dollar: s.Variables, kind: kind,
 		})
 	}
+	lx.compile()
 	return lx, nil
 }
 

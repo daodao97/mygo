@@ -652,4 +652,20 @@ func makeLanguages() {
 	}
 	languageList = []*Language{goLang, javascript, typescript, json, python, rust, c, cpp, java, kotlin, scala, swift, dart, csharp,
 		shell, yaml, toml, sql, rLang, ruby, lua, php, css, html, erb, svelte, xml, markdown, diffLang, dockerfile, makefile, protobuf, graphql, zig, nix, jinja, hcl}
+	for _, l := range languageList {
+		switch t := l.Tokenizer.(type) {
+		case *lexer:
+			t.compile()
+		case *jsonLexer:
+			t.compile()
+		case *tomlLexer:
+			t.compile()
+		case *hclLexer:
+			t.compile()
+		case *templateLexer:
+			if lx, ok := t.code.(*lexer); ok {
+				lx.compile()
+			}
+		}
+	}
 }
