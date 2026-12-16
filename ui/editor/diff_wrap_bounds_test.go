@@ -21,7 +21,7 @@ func TestDiffWrapHints(t *testing.T) {
 		v.setWrapIndent(mode)
 		for _, s := range []string{"", "    a b  (foo) == x", strings.Repeat("a", 63) + " " + strings.Repeat("b", 63) + "!", strings.Repeat("a b ", 32), strings.Repeat("x", 128)} {
 			var h wrapHint
-			h.init(s)
+			h.init(s, true)
 			for i := 1; i <= 129; i++ {
 				v.setWrap(true, float32(i)*v.widths.mono)
 				if v.wrapWidth <= 0 {
@@ -35,7 +35,7 @@ func TestDiffWrapHints(t *testing.T) {
 	}
 	for _, s := range []string{"中文", strings.Repeat("x", 129), "a\r"} {
 		var h wrapHint
-		h.init(s)
+		h.init(s, true)
 		if h.size != 0 {
 			t.Fatal("unsafe hint")
 		}
@@ -134,5 +134,49 @@ func TestDiffSparseWrapSlots(t *testing.T) {
 	v.wrapLineNow(20000, &a)
 	if v.heights.wraps.rows(400) != 1 || v.heights.wraps.rows(20000) != 3 {
 		t.Fatal("wrong row counts after resize")
+	}
+}
+
+// A line that fills the width exactly takes the rows wrapBreaks gives it,
+// though adding up a cell like 8.4 one at a time overshoots the width.
+func TestDiffWrapHintExactFit(t *testing.T) {
+	var v view
+	v.setStyle(Font{}, 0, 1, 4)
+	v.widths.mono = 8.4
+	for i := 32; i < 127; i++ {
+		v.widths.ascii[i] = v.widths.mono
+	}
+	v.text = rope.New(strings.Repeat("abcdefghij\n", 200))
+	var c diffWrapBounds
+	for _, width := range []float32{84, 85, 84} {
+		v.setWrap(true, width)
+		a := c.scratch(&v, 200, 1)
+		v.wrapLineNow(0, &a)
+		if got := v.heights.wraps.rows(0); got != 1 {
+			t.Fatalf("width %v: %d rows", width, got)
+		}
+	}
+	s := "abcdefghij"
+	faces := []faceRun{{end: len(s)}}
+	var h wrapHint
+	h.init(s, false)
+	if got, want := h.rows(&v, v.diffColumns(0)), len(v.wrapBreaks(s, faces, false))+1; got != want {
+		t.Fatalf("with faces: %d rows, wrapBreaks %d", got, want)
+	}
+	// Changing theme faces or highlighter invalidates cached plain flags.
+	v.faces[TokenKeyword] = 1
+	v.faceTable = []tokenFace{{}, {bold: true}}
+	v.faceWidths = make([]charWidths, 2)
+	v.faceWidths[1] = v.widths
+	v.faceWidths[1].style = v.faceStyle(1)
+	v.faceWidths[1].other = map[rune]float32{}
+	if c.scratch(&v, 200, 1).hints[0].size != 0 {
+		t.Fatal("stale faces")
+	}
+	a := c.scratch(&v, 200, 1)
+	a.hints[0].init(s, true)
+	v.hlGen++
+	if c.scratch(&v, 200, 1).hints[0].size != 0 {
+		t.Fatal("stale highlighter")
 	}
 }

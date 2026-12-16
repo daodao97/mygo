@@ -387,6 +387,8 @@ type diffWrapBounds struct {
 	version uint64
 	text    rope.Text
 	tab     int
+	faces   [tokenKinds]uint8
+	hlGen   int
 	lines   []wrapHint
 }
 
@@ -395,6 +397,9 @@ type diffWrapBounds struct {
 type wrapHint struct {
 	breaks        [2]uint64
 	size, leading uint8
+	// plain is set for a line without faces, which wrapBreaks keeps
+	// whole when its cells multiplied out fit the width.
+	plain bool
 }
 
 func (c *diffWrapBounds) scratch(v *view, n int, version uint64) wrapScratch {
@@ -412,9 +417,10 @@ func (c *diffWrapBounds) scratch(v *view, n int, version uint64) wrapScratch {
 			}
 		}
 	}
-	if c.version != version || len(c.lines) != n || c.tab != v.tabSize || !c.text.Same(v.text) {
+	if c.version != version || len(c.lines) != n || c.tab != v.tabSize || c.faces != v.faces || c.hlGen != v.hlGen || !c.text.Same(v.text) {
 		c.version = version
 		c.tab, c.text = v.tabSize, v.text
+		c.faces, c.hlGen = v.faces, v.hlGen
 		if cap(c.lines) < n || cap(c.lines) > 2*n {
 			c.lines = make([]wrapHint, n)
 		} else {
@@ -426,7 +432,7 @@ func (c *diffWrapBounds) scratch(v *view, n int, version uint64) wrapScratch {
 }
 
 // Compute candidate breaks once from displayed text, after tab expansion.
-func (h *wrapHint) init(s string) {
+func (h *wrapHint) init(s string, plain bool) {
 	if len(s) > 128 {
 		return
 	}
@@ -440,6 +446,7 @@ func (h *wrapHint) init(s string) {
 	}
 	h.size = uint8(len(s) + 1)
 	h.leading = uint8(len(s) - len(strings.TrimLeft(s, " ")))
+	h.plain = plain
 }
 
 // Match rowEnd rounding, including when a single glyph exceeds the width.
@@ -455,7 +462,7 @@ func (v *view) diffColumns(x float32) int {
 func (h *wrapHint) rows(v *view, first int) int {
 	n := int(h.size) - 1
 	cell := v.widths.mono
-	if n <= first {
+	if n <= first || h.plain && float32(n)*cell <= v.wrapWidth {
 		return 1
 	}
 	indent := float32(0)
@@ -524,15 +531,15 @@ func (v *view) wrapLineNow(i int, scratch *wrapScratch) {
 	scratch.toks = l.toks[:0]
 	l.segs = scratch.segs
 	v.display(l)
-	if l.exact && slot < len(scratch.hints) {
-		scratch.hints[slot].init(l.disp)
-	}
 	if l.segs != nil {
 		scratch.segs = l.segs[:0]
 	}
 	if v.styled || len(l.reps) > 0 {
 		l.faces = v.facesOf(l, scratch.faces)
 		scratch.faces = l.faces[:0]
+	}
+	if l.exact && slot < len(scratch.hints) {
+		scratch.hints[slot].init(l.disp, len(l.faces) == 0)
 	}
 	w.set(i, len(v.wrapBreaks(l.disp, l.faces, false))+1)
 }
