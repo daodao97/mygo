@@ -391,12 +391,14 @@ func (d *diffModel) compareLines(a, b []string) []diff.Hunk {
 	return diff.Lines(a, b)
 }
 
+// lineWhitespace is the ASCII whitespace within a line.
+const lineWhitespace = " \t\r\v\f"
+
 // withoutLineWhitespace removes ASCII whitespace within a line. The
 // line feed remains part of its key in a read-only comparison.
 func withoutLineWhitespace(line string) string {
-	const whitespace = " \t\r\v\f"
-	line = strings.Trim(line, whitespace)
-	i := strings.IndexAny(line, whitespace)
+	line = strings.Trim(line, lineWhitespace)
+	i := strings.IndexAny(line, lineWhitespace)
 	if i < 0 {
 		return line
 	}
@@ -825,7 +827,7 @@ func (d *diffModel) wordsOf(i int, mode DiffInline) *hunkWords {
 		if len(a[i]) > 1000 || len(b[j]) > 1000 {
 			continue
 		}
-		ra, rb := inlineDiff(a[i], b[j], mode)
+		ra, rb := inlineDiff(a[i], b[j], mode, d.ignoreWhitespace)
 		if len(ra) > 0 {
 			w.oldWords[h.A0+i] = ra
 		}
@@ -912,8 +914,9 @@ func similarity(a, b string) float64 {
 	return float64(p+s) / float64(n)
 }
 
-// inlineDiff returns the ranges of a and b that changed, as mode says.
-func inlineDiff(a, b string, mode DiffInline) (ra, rb []diffRange) {
+// inlineDiff returns the ranges of a and b that changed, as mode says,
+// without the whitespace at their ends when ignoring it.
+func inlineDiff(a, b string, mode DiffInline, ignoreWhitespace bool) (ra, rb []diffRange) {
 	var xa, xb []diff.Range
 	switch mode {
 	case DiffInlineChar:
@@ -924,6 +927,14 @@ func inlineDiff(a, b string, mode DiffInline) (ra, rb []diffRange) {
 	conv := func(rs []diff.Range, s string) []diffRange {
 		var out []diffRange
 		for _, r := range rs {
+			if ignoreWhitespace {
+				t := strings.TrimLeft(s[r.Start:r.End], lineWhitespace)
+				r.Start = r.End - len(t)
+				r.End = r.Start + len(strings.TrimRight(t, lineWhitespace))
+				if r.Start == r.End {
+					continue
+				}
+			}
 			out = append(out, diffRange{r.Start, r.End})
 		}
 		if mode == DiffInlineWordAlt {

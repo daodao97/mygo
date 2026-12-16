@@ -53,8 +53,10 @@ Set `IgnoreWhitespace: true` to review a re-indented block with only its
 other changes marked. It ignores ASCII whitespace within each line when
 matching lines, so whitespace-only edits are treated as unchanged in the
 view, `Hunks()`, and `Stats()`. The view still displays the original text
-of each side wherever those lines are visible. Added or removed lines and
-the read-only viewer's missing-final-newline marker are still compared.
+of each side wherever those lines are visible, and the highlights within
+changed lines leave out whitespace around the words changed. Added or
+removed lines and the read-only viewer's missing-final-newline marker are
+still compared.
 
 Whitespace can change program behavior in indentation-sensitive languages or
 inside strings. Keep the default exact comparison available to reviewers.

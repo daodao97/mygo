@@ -193,3 +193,40 @@ func TestDiffIgnoreWhitespaceWrapAlignment(t *testing.T) {
 		t.Fatalf("line 1 misaligned across split sides: old=%v new=%v (line 0 wrapped %d vs %d rows)", topOld, topNew, rOld, rNew)
 	}
 }
+
+// Within a changed line, whitespace is no change to highlight either.
+func TestDiffIgnoreWhitespaceInline(t *testing.T) {
+	const old = "const a = oldValue\nleft( x )\na b\n"
+	const new = "\t\tconst  a = newValue\n  right(x)\n\ta\tc\n"
+	texts := func(b *Buffer, words map[int][]diffRange) (out []string) {
+		text, _ := b.snapshot()
+		for i := range text.LineCount() {
+			for _, r := range words[i] {
+				out = append(out, text.Line(i)[r.start:r.end])
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		mode     DiffInline
+		ignore   bool
+		old, new []string
+	}{
+		{DiffInlineWordAlt, true, []string{"oldValue", "left", "b"}, []string{"newValue", "right", "c"}},
+		{DiffInlineWord, true, []string{"oldValue", "left", "b"}, []string{"newValue", "right", "c"}},
+		{DiffInlineWordLine, true, []string{"oldValue", "left", "b"}, []string{"newValue", "right", "c"}},
+		{DiffInlineWord, false, []string{" ", "oldValue", "left", " ", " ", " b"}, []string{"\t\t", "  ", "newValue", "  right", "\t", "\tc"}},
+	} {
+		d := &DiffState{Old: NewBuffer(old), New: NewBuffer(new), IgnoreWhitespace: c.ignore}
+		if got, want := d.Hunks(), []DiffHunk{{0, 3, 0, 3}}; !slices.Equal(got, want) {
+			t.Fatalf("hunks = %v, want %v", got, want)
+		}
+		w := d.model.wordsOf(0, c.mode)
+		if got := texts(d.Old, w.oldWords); !slices.Equal(got, c.old) {
+			t.Errorf("mode %v, ignoring %v: old highlights %q, want %q", c.mode, c.ignore, got, c.old)
+		}
+		if got := texts(d.New, w.newWords); !slices.Equal(got, c.new) {
+			t.Errorf("mode %v, ignoring %v: new highlights %q, want %q", c.mode, c.ignore, got, c.new)
+		}
+	}
+}
