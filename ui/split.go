@@ -478,9 +478,11 @@ func (s *splitState) key(k KeyEvent) bool {
 // double click.
 func (s *splitState) pointer(ev PointerEvent) {
 	e := s.e
-	along := ev.Window.X
+	// Where the panes are laid out, under the poses around them.
+	at := e.unpose(s.box, ev.Window)
+	along := at.X
 	if s.vertical {
-		along = ev.Window.Y
+		along = at.Y
 	}
 	if ev.Button != 0 && (ev.Kind == PointerPress || ev.Kind == PointerMove) {
 		return

@@ -197,7 +197,7 @@ func (l *ListElement[T, K]) pressEdit(r *vrow[T, K], ev PointerEvent, chosen boo
 	}
 	var ed *rowEditor
 	for _, x := range l.editors[r.node] {
-		if e.absRect(x.text).Contains(ev.Window) {
+		if e.absRect(x.text).Contains(e.unpose(x.text, ev.Window)) {
 			ed = x
 		}
 	}
