@@ -140,9 +140,9 @@ func (z *Rasterizer) LineTo(bx, by float32) {
 	wLimit := float32(w - 2)
 	acc := z.acc
 	span := z.span
-	rowOff := y0 * w
+	y := y0
 	if x >= 1 && bx >= 1 && x < wLimit && bx < wLimit {
-		for y := y0; y < y1; y++ {
+		for ; y < y1; y++ {
 			var dy float32
 			if y > y0 && y < y1-1 {
 				dy = 1
@@ -152,8 +152,6 @@ func (z *Rasterizer) LineTo(bx, by float32) {
 			}
 			xNext := x + dy*dxdy
 			d := dy * dir
-			row := acc[rowOff : rowOff+w]
-			rowOff += w
 			x0, x1 := x, xNext
 			if dxdy < 0 {
 				x0, x1 = xNext, x
@@ -165,6 +163,13 @@ func (z *Rasterizer) LineTo(bx, by float32) {
 				x1i++
 			}
 			hi := max(x1i, x0i+1)
+			if x0 < 0 || hi >= w {
+				// An edge from far away strays past bx, by the rounding
+				// of its x, and out of the row: the loop below takes the
+				// rest of it.
+				break
+			}
+			row := acc[y*w : y*w+w]
 			sp := &span[y]
 			if int32(x0i) < sp[0] {
 				sp[0] = int32(x0i)
@@ -203,15 +208,13 @@ func (z *Rasterizer) LineTo(bx, by float32) {
 			}
 			x = xNext
 		}
-		return
 	}
-	for y := y0; y < y1; y++ {
+	for ; y < y1; y++ {
 		fy := float32(y)
 		dy := min(fy+1, by) - max(fy, ay)
 		xNext := x + dy*dxdy
 		d := dy * dir
-		row := acc[rowOff : rowOff+w]
-		rowOff += w
+		row := acc[y*w : y*w+w]
 		x0, x1 := x, xNext
 		if x0 > x1 {
 			x0, x1 = x1, x0
@@ -239,8 +242,15 @@ func (z *Rasterizer) LineTo(bx, by float32) {
 				a1 := s * (1.5 - x0fr)
 				add(row, x0i+1, d*(a1-a0))
 				ds := d * s
-				for xi := x0i + 2; xi < x1i-1; xi++ {
-					add(row, xi, ds)
+				// The cells between, as add counts them, without a step
+				// for each of the millions there may be past the sides.
+				from, to := x0i+2, x1i-1
+				if from < 0 {
+					row[0] += ds * float32(min(to, 0)-from)
+					from = 0
+				}
+				for xi := from; xi < min(to, w); xi++ {
+					row[xi] += ds
 				}
 				a2 := a1 + s*float32(x1i-x0i-3)
 				add(row, x1i-1, d*(1-a2-am))

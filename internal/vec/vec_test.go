@@ -240,6 +240,23 @@ func TestRasterizerWideEdge(t *testing.T) {
 	}
 }
 
+// An edge millions of pixels wide covers half of the row it crosses: what
+// is left of the mask counts at once, as adding up its cells, each too
+// little for float32, would not come to half.
+func TestRasterizerEdgeFarWider(t *testing.T) {
+	const far = 11.25e6
+	got := maskOf(4, 1, func(z *Rasterizer) {
+		z.MoveTo(-far, 0)
+		z.LineTo(far, 1)
+		z.LineTo(-far, 1)
+	})
+	for x, v := range got {
+		if v < 127 || v > 128 {
+			t.Errorf("pixel %d covers %d of 255, want half", x, v)
+		}
+	}
+}
+
 // TestRasterizerEvenOddPartial checks the even-odd rule where a contour
 // covers a pixel in part: what is covered twice is outside, and what is
 // covered once and a half is half covered.
@@ -607,6 +624,19 @@ func TestLineToInteriorMatchesGeneral(t *testing.T) {
 			}
 		}
 		draw(fmt.Sprintf("random %d", n), pts)
+	}
+
+	// Edges to the mask's sides from millions of pixels away, whose x
+	// float32 rounds by pixels: they may stray out of the mask, though it
+	// holds where they enter it and where they end.
+	for n := range 4000 {
+		x, y := float32(1), h*(0.5+r.Float32()/2)
+		if n%2 == 0 {
+			x = w - 2.25
+		}
+		k := (0.5 + r.Float32()/2) * (1 << 24) / w
+		from := [2]float32{x + (1+r.Float32()*(w-4)-x)*k, y - y*k}
+		draw(fmt.Sprintf("far %d", n), [][2]float32{from, {x, y}, {x, from[1]}})
 	}
 
 	// NaN coordinates must be ignored without panicking.
