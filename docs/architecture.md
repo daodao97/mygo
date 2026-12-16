@@ -6526,9 +6526,10 @@ a longer timeout only makes that rarer. So:
   comes later: the backup's state rather than its file, an identity the
   watch saw rather than a stat after it, the input queue drained rather
   than bytes counted.
-- Native UI tests move the `ui.Tester`'s clock with `Advance`; it stands
-  still otherwise, so animations, delays and double clicks don't depend
-  on the machine.
+- Native UI tests move the `ui.Tester`'s clock with `Advance`; besides,
+  only its frames move it, 16 ms each (`Frame`, which every input step
+  ends with), never the wall clock, so animations, delays and double
+  clicks don't depend on the machine.
 - Performance is measured by counts (steps, allocations) in tests, by
   time only in benchmarks, which `bench.yml` tracks.
 - Checks that nothing happens (`select` on `time.After` with nothing to
