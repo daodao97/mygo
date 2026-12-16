@@ -67,7 +67,7 @@ func TestLongText(t *testing.T) {
 // TestKeys checks that a key, as lines write it, is a selector that
 // names it.
 func TestKeys(t *testing.T) {
-	for _, k := range []string{`"add"`, `"a b"`, `"true"`, `"5"`, `5`, `true`, `"row/1"`, `"null"`, `""`} {
+	for _, k := range []string{`"add"`, `"a b"`, `"true"`, `"5"`, `5`, `true`, `"row/1"`, `"null"`, `""`, `"R&D"`, `"a<b>"`, `"é"`} {
 		text := keyText(json.RawMessage(k))
 		if got := string(keyJSON(text)); got != k {
 			t.Errorf("key %s writes %s, which selects %s", k, text, got)

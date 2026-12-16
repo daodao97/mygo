@@ -552,8 +552,7 @@ func (c *cmd) resolve(sel string) (target, error) {
 	}
 	var found []string
 	for _, n := range t.Nodes {
-		var got bytes.Buffer
-		if len(n.Key) > 0 && json.Compact(&got, n.Key) == nil && bytes.Equal(got.Bytes(), want) {
+		if len(n.Key) > 0 && bytes.Equal(plainKey(n.Key), want) {
 			found = append(found, n.ID)
 		}
 	}
@@ -918,10 +917,7 @@ func (c *cmd) wait() error {
 			match = func(n *node) bool { return n.ID == id }
 		} else if k, ok := strings.CutPrefix(sel, "key="); ok {
 			want := keyJSON(k)
-			match = func(n *node) bool {
-				var got bytes.Buffer
-				return len(n.Key) > 0 && json.Compact(&got, n.Key) == nil && bytes.Equal(got.Bytes(), want)
-			}
+			match = func(n *node) bool { return len(n.Key) > 0 && bytes.Equal(plainKey(n.Key), want) }
 		} else {
 			return usagef("selector %q: write a ref (@e7), key=<key> or id=<digits>", sel)
 		}
