@@ -132,10 +132,50 @@ func newProject(path, name, module string) (string, templateData, error) {
 	}
 	data.Slug = slugify(data.Name)
 	if data.Module == "" {
-		data.Module = data.Slug
+		data.Module = moduleName(data.Slug)
 	}
-	data.Identifier = "com.example." + strings.ReplaceAll(data.Slug, "-", "")
+	id := strings.ReplaceAll(data.Slug, "-", "")
+	if id[0] <= '9' {
+		id = "app" + id // the names of an Android package start with a letter
+	}
+	data.Identifier = "com.example." + id
 	return dir, data, nil
+}
+
+// moduleName returns the module path of an app: its slug, with -app after
+// it where Go has the name taken, by the standard library (time, image), a
+// pattern of packages (all, tool), a line of go.mod (go, toolchain) or main,
+// which tests cannot import, or refuses it, as the devices of Windows.
+func moduleName(slug string) string {
+	switch slug {
+	case "all", "cmd", "go", "main", "std", "tool", "toolchain", "work":
+		return slug + "-app"
+	}
+	root := projectGOROOT()
+	if reservedFileName.MatchString(slug) || root != "" && isDir(filepath.Join(root, "src", slug)) {
+		return slug + "-app"
+	}
+	return slug
+}
+
+// projectGOROOT returns the GOROOT of new projects, or "": their go.mod may
+// have Go switch to a newer toolchain, whose standard library has more.
+func projectGOROOT() string {
+	dir, err := os.MkdirTemp("", "mygo-init-")
+	if err != nil {
+		return ""
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), fmt.Appendf(nil, "module app\n\ngo %s\n", goVersion()), 0o644); err != nil {
+		return ""
+	}
+	var out bytes.Buffer
+	cmd := goCommand(dir, nil, "env", "GOROOT")
+	cmd.Stdout = &out
+	if cmd.Run() != nil {
+		return ""
+	}
+	return strings.TrimSpace(out.String())
 }
 
 // initNative creates a project of native UI in dir: a Go module, without

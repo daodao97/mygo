@@ -333,6 +333,44 @@ func TestNativeTemplate(t *testing.T) {
 	}
 }
 
+// TestNewProjectNames checks that Go takes the module path made of an app's
+// name, and Android its identifier.
+func TestNewProjectNames(t *testing.T) {
+	for name, want := range map[string][2]string{
+		"My App":    {"my-app", "com.example.myapp"},
+		"time":      {"time-app", "com.example.time"},
+		"Image":     {"image-app", "com.example.image"},
+		"simd":      {"simd-app", "com.example.simd"}, // newer than some installed Go
+		"builtin":   {"builtin-app", "com.example.builtin"},
+		"main":      {"main-app", "com.example.main"},
+		"all":       {"all-app", "com.example.all"},
+		"std":       {"std-app", "com.example.std"},
+		"tool":      {"tool-app", "com.example.tool"},
+		"work":      {"work-app", "com.example.work"},
+		"go":        {"go-app", "com.example.go"},
+		"toolchain": {"toolchain-app", "com.example.toolchain"},
+		"aux":       {"aux-app", "com.example.aux"},
+		"timer":     {"timer", "com.example.timer"},
+		"2048":      {"2048", "com.example.app2048"},
+		"3D View":   {"3d-view", "com.example.app3dview"},
+	} {
+		_, data, err := newProject(filepath.Join(t.TempDir(), "project"), name, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [2]string{data.Module, data.Identifier}; got != want {
+			t.Errorf("%q: module and identifier %q, want %q", name, got, want)
+		}
+		if !packageRe.MatchString(data.Identifier) {
+			t.Errorf("%q: %s is not an Android package", name, data.Identifier)
+		}
+	}
+	// A module path that is asked for is the project's.
+	if _, data, err := newProject(filepath.Join(t.TempDir(), "time"), "", "example.com/time"); err != nil || data.Module != "example.com/time" {
+		t.Errorf("module %q, %v", data.Module, err)
+	}
+}
+
 func TestModuleSpecifier(t *testing.T) {
 	root := filepath.FromSlash("/work")
 	for target, want := range map[string]string{
