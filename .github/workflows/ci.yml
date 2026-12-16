@@ -602,10 +602,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
+      # The NDK is the runner image's, in ANDROID_NDK_HOME, which mygo build
+      # takes first.
       - uses: android-actions/setup-android@v4
         if: startsWith(matrix.platform, 'android')
         with:
-          packages: platform-tools platforms;android-36 ndk;27.1.12297006 cmake;3.22.1
+          packages: platform-tools platforms;android-36 cmake;3.22.1
       # Maven Central often refuses the Linux runners (429 Too Many
       # Requests), which fails the build: Gradle takes the modules it has
       # from here, without asking it.
@@ -679,7 +681,7 @@ jobs:
       - uses: android-actions/setup-android@v4
         if: runner.os == 'Linux'
         with:
-          packages: platform-tools platforms;android-36 ndk;27.1.12297006 cmake;3.22.1
+          packages: platform-tools platforms;android-36 cmake;3.22.1
       - name: Run on the iOS simulator
         if: runner.os == 'macOS'
         run: |
@@ -729,6 +731,17 @@ jobs:
       - name: Build for Android
         if: runner.os == 'Linux'
         run: go run ./cmd/mygo build -platform android/amd64 native/internal/roundtrip/app
+      # The action below downloads these once, and a download that breaks off
+      # fails the job: it finds them here.
+      - name: Download Android's emulator
+        if: runner.os == 'Linux'
+        run: |
+          for _ in 1 2 3; do
+            sdkmanager --install emulator 'system-images;android-34;google_apis;x86_64' > /dev/null && exit
+          done
+          exit 1
+      # When the app did not pass, what the system's log says of it: started,
+      # crashed, killed, or never started.
       - name: Run on Android's emulator
         if: runner.os == 'Linux'
         uses: reactivecircus/android-emulator-runner@v2
@@ -741,4 +754,5 @@ jobs:
             adb install -r native/internal/roundtrip/app/dist/android/roundtrip-0.1.0.apk
             adb logcat -c
             adb shell monkey -p dev.mygo.roundtrip -c android.intent.category.LAUNCHER 1
-            for i in $(seq 120); do adb logcat -d -s mygo:* > log.txt; if grep -qE 'roundtrip: (PASS|FAIL)' log.txt; then break; fi; sleep 2; done; grep 'roundtrip:' log.txt || true; grep -q 'roundtrip: PASS' log.txt
+            for i in $(seq 120); do adb logcat -d -s mygo:* > log.txt; if grep -qE 'roundtrip: (PASS|FAIL)' log.txt; then break; fi; sleep 2; done; grep 'roundtrip:' log.txt || true
+            grep -q 'roundtrip: PASS' log.txt || { echo "process: $(adb shell pidof dev.mygo.roundtrip)"; adb logcat -d -b all | grep -E 'mygo| F | E AndroidRuntime| E Go '; exit 1; }
