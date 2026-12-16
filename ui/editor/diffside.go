@@ -358,7 +358,8 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 				}
 				if d.Inline != DiffInlineNone {
 					for _, w := range words.oldWords[pl.line] {
-						rects = mergeRects(ov.rangeRects(l, row, l.toDisp(w.start, false), l.toDisp(w.end, false), rects[:0]))
+						da, db := l.dispSpan(w.start, w.end)
+						rects = mergeRects(ov.rangeRects(l, row, da, db, rects[:0]))
 						for _, rc := range rects {
 							p.Fill(ui.Rect{X: ox + rc.X, Y: ry, W: rc.W, H: lh}, dc.deletedWord, 3)
 						}
