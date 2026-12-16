@@ -6,10 +6,10 @@ on:
     paths-ignore:
       - "**/*.md"
       - LICENSE
+  # No paths-ignore: the ruleset of main requires checks of this workflow, and
+  # a pull request it does not run for waits for them forever. Those that
+  # change documentation alone get them from the documentation job below.
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - LICENSE
   merge_group:
 
 permissions:
@@ -34,13 +34,15 @@ jobs:
   # What a pull request changes reaches of the phone and native jobs below,
   # which take the scarce macOS runners and emulators: those it does not
   # reach skip (.github/actions/changes.sh, which finds what each builds
-  # with go list). Pushes and merge queues run them all, and so do the jobs
-  # when this one fails.
+  # with go list). It also tells whether the change is documentation alone,
+  # which no job has anything to test of. Pushes and merge queues run them
+  # all, and so do the jobs when this one fails.
   changes:
     name: Changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
       mobile: ${{ steps.filter.outputs.mobile }}
       phone_modules: ${{ steps.filter.outputs.phone_modules }}
       native: ${{ steps.filter.outputs.native }}
@@ -56,12 +58,37 @@ jobs:
         if: github.event_name == 'pull_request'
         run: .github/actions/changes.sh HEAD^1 HEAD >> "$GITHUB_OUTPUT"
 
+  # The required checks of a pull request that changes documentation alone.
+  # The jobs that test and build skip then, and a skipped matrix reports one
+  # check under its unexpanded name, not those the ruleset of main waits
+  # for: this job reports them instead. It has the name of each job of a
+  # matrix that the ruleset requires; Windows ARM64, a job of its own, keeps
+  # its name when it skips, which the ruleset takes as passing.
+  documentation:
+    name: ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        name:
+          - macOS
+          - Linux
+          - Windows
+          - Build for macOS
+          - Build for Linux
+          - Build for Windows
+          - Build for browsers
+    steps:
+      - run: echo "Only documentation changed, so there is nothing to build or test."
+
   test:
     name: ${{ matrix.name }}
     # Required checks: never skipped with the job they need, which only
-    # tells them what to leave out.
+    # tells them what to leave out, unless it found documentation alone.
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -336,6 +363,8 @@ jobs:
   # tests: in jobs of their own, one per target, it runs beside them.
   build:
     name: Build for ${{ matrix.name }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -471,6 +500,8 @@ jobs:
   # the module and now and then never exits. Here it takes one.
   windows-arm64-sqlitecore:
     name: SQLite for Windows ARM64
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -518,9 +549,9 @@ jobs:
   windows-arm64:
     name: Windows ARM64
     # A required check, as the test job: without the module it fails,
-    # rather than being skipped.
-    needs: windows-arm64-sqlitecore
-    if: ${{ !cancelled() }}
+    # rather than being skipped, unless only documentation changed.
+    needs: [changes, windows-arm64-sqlitecore]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:

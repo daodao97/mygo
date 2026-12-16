@@ -2,6 +2,8 @@
 # changes.sh tells which of CI's phone and native jobs the files changed
 # between two commits reach, as key=true or key=false lines:
 #
+#   docs_only      whether they are all documentation, which no job builds
+#                  or tests: true only when every file is known to be
 #   mobile         the iOS and Android apps (examples/counter-native)
 #   phone_modules  the native module round trip on the simulator and the
 #                  emulator, and ui/video's tests on the simulator
@@ -26,12 +28,22 @@ all() {
 	exit 0
 }
 
-files=$(git diff --name-only "$1" "$2") || all true
+# Without renames, which would name only the new path of a file moved.
+files=$(git diff --name-only --no-renames "$1" "$2") || all true
 echo "Changed files:" >&2
 echo "$files" >&2
 if [ -z "$files" ] || grep -qE '^(\.github/|go\.(mod|sum|work)$)' <<<"$files"; then
 	all true
 fi
+
+# The guides, the Markdown at the root, the READMEs and the license. Not
+# every .md file: the CLI embeds its guides for agents and the template's
+# files, and tests read some.
+if ! grep -qvE '^(docs|docs-zh)/.*\.md$|^[^/]+\.md$|^(benchmarks|examples|packages|plugins|website)/(.*/)?README\.md$|^LICENSE$' <<<"$files"; then
+	echo "docs_only=true"
+	all false
+fi
+echo "docs_only=false"
 
 module=$(go list -m) || all true
 root=$(pwd -P)
