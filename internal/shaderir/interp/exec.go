@@ -447,6 +447,24 @@ func (c *compiler) call(fn *function, e *shaderir.Expr) operand {
 		panic("call of a function not compiled")
 	}
 	in := len(callee.f.InParams)
+	// With one argument, its evaluation is complete before the parameter
+	// is written. No scratch copy is needed even for f(f(x)).
+	if in == 1 && len(e.Exprs) == 2 && callee.ret.n > 0 {
+		arg := c.expr(fn, &e.Exprs[1])
+		param := callee.params[0]
+		ret := callee.ret
+		out := c.alloc(ret.t)
+		evaluate := arg.run
+		src, n := arg.off, arg.n()
+		return operand{off: out.off, t: out.t, run: func(s *state) {
+			if evaluate != nil {
+				evaluate(s)
+			}
+			copy(s.r[param.off:param.off+param.n], s.r[src:src+n])
+			callee.run(s)
+			copy(s.r[out.off:out.off+out.n], s.r[ret.off:ret.off+ret.n])
+		}}
+	}
 	var args []operand
 	for i := 1; i <= in; i++ {
 		args = append(args, c.expr(fn, &e.Exprs[i]))
