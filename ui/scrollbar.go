@@ -658,8 +658,8 @@ func (e *engine) barAt(id nodeID, p Point) (nodeID, uint8, scrollGeometry) {
 		if own && e.touch != nil && e.lastTouch || !own && (!e.overflowing(a) || !e.barsShown(a, xe)) {
 			continue
 		}
-		box := e.absRect(a)
-		if !box.Contains(p) {
+		box, at := e.absRect(a), e.unpose(a, p)
+		if !box.Contains(at) {
 			continue
 		}
 		var g scrollGeometry
@@ -669,9 +669,9 @@ func (e *engine) barAt(id nodeID, p Point) (nodeID, uint8, scrollGeometry) {
 			g = e.barGeometry(a, box)
 		}
 		switch {
-		case g.vertical && g.vTrack.Contains(p):
+		case g.vertical && g.vTrack.Contains(at):
 			return a, 1, g
-		case g.horizontal && g.hTrack.Contains(p):
+		case g.horizontal && g.hTrack.Contains(at):
 			return a, 2, g
 		}
 	}
@@ -709,6 +709,7 @@ func (e *engine) barPress(p Point) bool {
 		return false
 	}
 	e.stopWheel(id)
+	p = e.unpose(id, p)
 	xe := e.ext[id]
 	vertical := axis == 1
 	thumb, along, view, content, off := g.h, p.X, g.viewW, g.contentW, g.offX
@@ -802,6 +803,7 @@ func (e *engine) dragBar(p Point) {
 		e.barDrag = barDrag{}
 		return
 	}
+	p = e.unpose(d.id, p)
 	xe := e.ext[d.id]
 	along := p.Y
 	if d.horizontal {
