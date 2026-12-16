@@ -19,7 +19,10 @@ type diffSide struct {
 	blks    []block
 	// hideV counts how often the side's hidden lines changed (setSide):
 	// what the diff's find keys its matches on, for the shown lines only.
-	hideV int
+	hideV        int
+	palette      diffColors
+	background   style.Color
+	paletteReady bool
 }
 
 func (s *diffSide) hidden() []lineSpan { return s.hide }
@@ -53,7 +56,16 @@ func (s *diffSide) empty() bool {
 	return s.d.noLines(s.d.eds[1].view.text, false)
 }
 
-func (s *diffSide) colors(ed *editor) diffColors { return ed.theme.diff(isDark(ed.theme.Background)) }
+func (s *diffSide) colors(ed *editor) diffColors {
+	t := ed.theme
+	p := &s.palette
+	if !s.paletteReady || s.background != t.Background || p.added != t.Added || p.deleted != t.Deleted || p.modified != t.Modified {
+		s.background = t.Background
+		*p = t.diff(isDark(t.Background))
+		s.paletteReady = true
+	}
+	return *p
+}
 
 func (s *diffSide) lineStyle(line int) lineLook {
 	d := s.d

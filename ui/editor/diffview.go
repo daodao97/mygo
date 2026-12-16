@@ -204,8 +204,9 @@ type DiffState struct {
 	selAnchor int
 	// oldActive is set while the old side of a split view has the
 	// keyboard, and stays after it goes, until the new side has it.
-	oldActive bool
-	prepared  diffPrepared
+	oldActive  bool
+	prepared   diffPrepared
+	wrapBounds [2]diffWrapBounds
 	// blocksV counts the blocks prepare made, and built is the geometry
 	// the separators and buttons were built for, which a frame changing
 	// it builds again (diffGeom).
