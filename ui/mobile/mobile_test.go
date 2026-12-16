@@ -211,6 +211,63 @@ func TestWheel(t *testing.T) {
 	}
 }
 
+// The pointer spins a wheel as a finger does, and a click on an item
+// chooses it.
+func TestWheelPointer(t *testing.T) {
+	v := ui.NewSignal(0)
+	changes := 0
+	tt := ui.NewTester(func() {
+		Wheel(v, []string{"a", "b", "c", "d", "e", "f"})
+		ui.Effect(func() { v.Get(); changes++ })
+	}, 200, 180)
+	// drag moves the pointer, pressed, in steps, and lets go at rest.
+	drag := func(from, to float32) {
+		changes = 0
+		tt.PressButton(ui.Point{X: 100, Y: from}, 0, 1)
+		for i := 1; i <= 8; i++ {
+			tt.MoveTo(ui.Point{X: 100, Y: from + (to-from)*float32(i)/8})
+			tt.Advance(16 * time.Millisecond)
+		}
+		advance(tt, 200*time.Millisecond)
+		tt.ReleaseButton(ui.Point{X: 100, Y: to}, 0)
+		advance(tt, 2*time.Second)
+	}
+	drag(90, 18)
+	if v.Peek() != 2 || changes != 1 {
+		t.Errorf("dragged up 72: item %d, %d changes", v.Peek(), changes)
+	}
+	drag(90, 126)
+	if v.Peek() != 1 || changes != 1 {
+		t.Errorf("dragged down 36: item %d, %d changes", v.Peek(), changes)
+	}
+	// Clicked, the item two below, though the hand shook.
+	changes = 0
+	at := ui.Point{X: 100, Y: 162}
+	tt.PressButton(at, 0, 1)
+	tt.MoveTo(ui.Point{X: 100, Y: 157})
+	tt.Advance(16 * time.Millisecond)
+	tt.ReleaseButton(ui.Point{X: 100, Y: 157}, 0)
+	advance(tt, 2*time.Second)
+	if v.Peek() != 3 || changes != 1 {
+		t.Errorf("a click two below the choice: item %d, %d changes", v.Peek(), changes)
+	}
+	// The secondary button chooses nothing.
+	tt.PressButton(ui.Point{X: 100, Y: 54}, 1, 1)
+	tt.ReleaseButton(ui.Point{X: 100, Y: 54}, 1)
+	if v.Peek() != 3 {
+		t.Errorf("a secondary click: item %d", v.Peek())
+	}
+	// Letting go off the wheel cancels the click.
+	tt.PressButton(ui.Point{X: 100, Y: 54}, 0, 1)
+	tt.MoveTo(ui.Point{X: 250, Y: 54})
+	tt.Advance(16 * time.Millisecond)
+	tt.ReleaseButton(ui.Point{X: 250, Y: 54}, 0)
+	advance(tt, 2*time.Second)
+	if v.Peek() != 3 {
+		t.Errorf("released off the wheel: item %d", v.Peek())
+	}
+}
+
 // Swiped, a row shows its actions, whose tap runs and closes it; a finger
 // going down the list scrolls the list.
 func TestSwipeRow(t *testing.T) {
