@@ -190,8 +190,9 @@ func initNative(dir string, data templateData, local string) error {
 }
 
 // writeProject writes a template into dir with the app's icon and its Go
-// module, which depends on MyGo, from local when it is a checkout, and,
-// with tool, has the CLI as a tool.
+// module, which depends on MyGo, from local when it is a checkout. With
+// tool, or local, whose CLI the scripts of package.json run with go run, the
+// module has the CLI as a tool, which keeps what it needs in go.sum.
 func writeProject(dir, tmpl string, data templateData, local string, tool bool) error {
 	if err := writeTemplate(dir, tmpl, data); err != nil {
 		return err
@@ -208,10 +209,7 @@ func writeProject(dir, tmpl string, data templateData, local string, tool bool) 
 		if err != nil {
 			return err
 		}
-		if tool {
-			gomod += "\ntool " + cliTool + "\n"
-		}
-		gomod += fmt.Sprintf("\nrequire github.com/egoist/mygo v0.0.0\n\nreplace github.com/egoist/mygo => %s\n", abs)
+		gomod += fmt.Sprintf("\ntool %s\n\nrequire github.com/egoist/mygo v0.0.0\n\nreplace github.com/egoist/mygo => %s\n", cliTool, abs)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0o644); err != nil {
 		return err

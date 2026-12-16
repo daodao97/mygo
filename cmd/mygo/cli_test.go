@@ -371,6 +371,22 @@ func TestNewProjectNames(t *testing.T) {
 	}
 }
 
+// TestLocalCheckoutModule makes a web project of a checkout of MyGo, whose
+// scripts run the CLI from the module: go mod tidy keeps what the CLI needs
+// in go.sum only for a tool of it.
+func TestLocalCheckoutModule(t *testing.T) {
+	t.Setenv("GOPROXY", "off") // go mod tidy may fail, without downloading
+	checkout, _ := filepath.Abs(filepath.Join("..", ".."))
+	dir := t.TempDir()
+	data := templateData{Name: "Demo", Slug: "demo", Module: "demo", Mygo: "go run " + cliTool}
+	if err := writeProject(dir, webTemplate, data, checkout, false); err != nil {
+		t.Fatal(err)
+	}
+	if mod, _ := os.ReadFile(filepath.Join(dir, "go.mod")); !strings.Contains(string(mod), "\ntool "+cliTool+"\n") {
+		t.Errorf("the CLI is not a tool of the module:\n%s", mod)
+	}
+}
+
 func TestModuleSpecifier(t *testing.T) {
 	root := filepath.FromSlash("/work")
 	for target, want := range map[string]string{
