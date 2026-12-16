@@ -15,6 +15,7 @@
 package markdown
 
 import (
+	"hash/maphash"
 	"reflect"
 	"slices"
 	"strings"
@@ -562,8 +563,19 @@ type blockRow struct {
 	// ver changes as the block does, for Options.Block to be asked
 	// again, and seen is what the block was as ver last changed.
 	ver  *ui.Signal[int]
-	seen [3]int
+	seen blockSeen
 }
+
+// blockSeen is what tells that a block changed: the hash of its source
+// too, as text may change for as much other text, and only a paragraph, a
+// heading and a cell have a revision.
+type blockSeen struct {
+	end, next int
+	rev       uint32
+	src       uint64
+}
+
+var seenSeed = maphash.MakeSeed()
 
 func newRow(k blockKey) *blockRow {
 	return &blockRow{key: k, top: ui.NewSignal(float32(0)), alpha: ui.NewSignal(float32(1)),
@@ -712,7 +724,8 @@ func (st *viewState) syncRow(r *blockRow, j int, tight bool, base spanStyle) {
 	b := d.Block(j)
 	if st.o.Block != nil {
 		// Asked again as the block changes.
-		now := [3]int{b.End, int(b.Revision()), b.Next}
+		d.Inlines(j) // their revision
+		now := blockSeen{b.End, b.Next, b.Revision(), maphash.String(seenSeed, d.Source()[b.Start:b.End])}
 		if r.ver == nil {
 			r.ver, r.seen = ui.NewSignal(0), now
 		} else if now != r.seen {
