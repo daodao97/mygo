@@ -221,3 +221,33 @@ func TestHoverFilesFromPasteboard(t *testing.T) {
 		}
 	})
 }
+
+func TestDraggingSourceOperationMaskForContext(t *testing.T) {
+	load()
+	withPool(func() {
+		registerDataDragClasses()
+		obj := autorelease(send(send(class("MyGoDragSource"), "alloc"), "init"))
+		src := &macDataSource{
+			r:   platform.DragRequest{Operations: transfer.Copy, LocalOperations: transfer.Copy | transfer.Move},
+			obj: obj,
+		}
+		macDragSources[obj] = src
+		defer delete(macDragSources, obj)
+
+		outside := uint(send(obj, "draggingSession:sourceOperationMaskForDraggingContext:", 0, 0))
+		within := uint(send(obj, "draggingSession:sourceOperationMaskForDraggingContext:", 0, 1))
+		if goOperations(outside) != transfer.Copy {
+			t.Fatalf("OutsideApplication mask = %v; want Copy", goOperations(outside))
+		}
+		if goOperations(within) != transfer.Copy|transfer.Move {
+			t.Fatalf("WithinApplication mask = %v; want Copy|Move", goOperations(within))
+		}
+
+		// Zero LocalOperations falls back to Operations.
+		src.r.LocalOperations = 0
+		withinFallback := uint(send(obj, "draggingSession:sourceOperationMaskForDraggingContext:", 0, 1))
+		if goOperations(withinFallback) != transfer.Copy {
+			t.Fatalf("WithinApplication fallback mask = %v; want Copy", goOperations(withinFallback))
+		}
+	})
+}

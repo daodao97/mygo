@@ -346,8 +346,11 @@ func (d *dragger) over(p Point) {
 // record: the innermost under p, or else the one its shower keeps.
 func (d *dragger) target(dr *drops, p Point) (nodeID, *dropRecord) {
 	a := d.active
-	takes := func(r *dropRecord) bool { return r.takesValue(a.value) }
-	id, r := dr.at(p, takes)
+	offer := transfer.Offer{Operations: transfer.Copy | transfer.Move, Suggested: suggestedOperation(d.e.mods)}
+	id, r, refused := dr.valueTarget(p, a.value, offer)
+	if refused {
+		return 0, nil
+	}
 	if k, ok := a.shower.(targetKeeper); ok && id == 0 {
 		// Past the window's edge, a source that hears of a miss gets it
 		// (OnDragMissed), as a row torn out into a window of its own.
@@ -357,8 +360,10 @@ func (d *dragger) target(dr *drops, p Point) (nodeID, *dropRecord) {
 			}
 		}
 		if t := k.keeps(p); t != 0 {
-			if r = dr.record(t); r != nil && takes(r) {
-				return t, r
+			if r = dr.record(t); r != nil && r.takesValue(a.value) {
+				if op, _ := dr.valueOperation(r, a.value, offer); op != transfer.None {
+					return t, r
+				}
 			}
 		}
 	}

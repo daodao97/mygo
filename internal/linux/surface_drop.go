@@ -33,6 +33,7 @@ var (
 	gdkDragGetSelectedAction    func(drag ptr) int32
 	gdkDragDropDone             func(drag ptr, success bool)
 	gtkDragIconSetFromPaintable func(drag, paintable ptr, x, y int32)
+	gdkDeviceGetModifierState   func(dev ptr) uint32
 
 	cbDropAccept, cbDropEnter, cbDropMotion, cbDropLeave, cbDropDrop ptr
 	cbDragCancel, cbDragFinished                                     ptr
@@ -52,6 +53,7 @@ type gtkDataDrop struct {
 	drop    ptr
 	event   *platform.DataDragEvent
 	x, y    float64
+	mods    platform.Modifiers
 	pending int
 	reps    []transfer.Representation
 	files   []string
@@ -70,6 +72,7 @@ func loadDrops() {
 		mustBind(t, &gdkDragGetSelectedAction, "gdk_drag_get_selected_action")
 		mustBind(t, &gdkDragDropDone, "gdk_drag_drop_done")
 		mustBind(t, &gtkDragIconSetFromPaintable, "gtk_drag_icon_set_from_paintable")
+		bind(t, &gdkDeviceGetModifierState, "gdk_device_get_modifier_state")
 		initDropCallbacks()
 	})
 }
@@ -85,11 +88,12 @@ func initDropCallbacks() {
 		if s == nil {
 			return 0
 		}
-		d, _, rawActions, _ := gtkOffer(drop)
-		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Drag: d}) {
+		mods := s.dropMods()
+		d, _, rawActions, _ := gtkOffer(drop, mods)
+		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Mods: mods, Drag: d}) {
 			return 0
 		}
-		return gtkTargetAction(rawActions, d.Operation)
+		return gtkTargetAction(rawActions, d.Operation, d.Resolved)
 	}
 	cbDropEnter = purego.NewCallback(func(target, drop ptr, x, y float64, data ptr) int32 { return over(drop, x, y, data) })
 	cbDropMotion = purego.NewCallback(func(target, drop ptr, x, y float64, data ptr) int32 { return over(drop, x, y, data) })
@@ -106,18 +110,19 @@ func initDropCallbacks() {
 		if s == nil {
 			return false
 		}
-		d, from, _, canFileList := gtkOffer(drop)
-		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Drag: d}) {
+		mods := s.dropMods()
+		d, from, _, canFileList := gtkOffer(drop, mods)
+		if !s.send(platform.SurfaceEvent{Kind: platform.DataDragOver, X: x, Y: y, Mods: mods, Drag: d}) {
 			return false
 		}
 		if d.Local != nil || len(d.Data.Formats()) > 0 {
 			// A recognized local source preserves item boundaries and typed values.
-			taken := s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: x, Y: y, Drag: d})
-			gdkDropFinish(drop, dropAction(drop, taken, d.Operation))
+			taken := s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: x, Y: y, Mods: mods, Drag: d})
+			gdkDropFinish(drop, dropAction(drop, taken, d.Operation, d.Resolved))
 			return true
 		}
 		s.cancelPendingDrop()
-		drop2 := &gtkDataDrop{drop: gObjectRef(drop), event: d, x: x, y: y}
+		drop2 := &gtkDataDrop{drop: gObjectRef(drop), event: d, x: x, y: y, mods: mods}
 		var fileFormats []transfer.Format
 		reads := map[string][]transfer.Format{}
 		var order []string
@@ -276,25 +281,40 @@ func (s *surface) finishDropRead(drop *gtkDataDrop) {
 	taken := false
 	if !drop.failed && !s.w.closed {
 		drop.event.Data = transfer.New(transfer.NewItem(drop.reps...))
-		taken = s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: drop.x, Y: drop.y, Drag: drop.event, Files: drop.files})
+		taken = s.send(platform.SurfaceEvent{Kind: platform.DataDrop, X: drop.x, Y: drop.y, Mods: drop.mods, Drag: drop.event, Files: drop.files})
 	} else if !s.w.closed {
 		s.send(platform.SurfaceEvent{Kind: platform.DataDragLeave, Drag: &platform.DataDragEvent{}})
 	}
-	gdkDropFinish(drop.drop, dropAction(drop.drop, taken, drop.event.Operation))
+	gdkDropFinish(drop.drop, dropAction(drop.drop, taken, drop.event.Operation, drop.event.Resolved))
 	gObjectUnref(drop.drop)
 }
 
 // gtkTargetAction maps a negotiated transfer.Operation onto a single
 // GdkDragAction supported by the drop source.
-func gtkTargetAction(rawActions int32, op transfer.Operation) int32 {
+func gtkTargetAction(rawActions int32, op transfer.Operation, resolved bool) int32 {
 	switch op {
 	case transfer.None:
 		return 0
 	case transfer.Move:
-		return gdkActionMove
+		if rawActions == 0 || rawActions&gdkActionMove != 0 {
+			return gdkActionMove
+		}
+		if !resolved {
+			return 0
+		}
+		if rawActions&gdkActionCopy != 0 {
+			return gdkActionCopy
+		}
+		if rawActions&gdkActionLink != 0 {
+			return gdkActionLink
+		}
+		return 0
 	default:
 		if rawActions == 0 || rawActions&gdkActionCopy != 0 {
 			return gdkActionCopy
+		}
+		if resolved && rawActions&gdkActionMove != 0 {
+			return gdkActionMove
 		}
 		if rawActions&gdkActionLink != 0 {
 			return gdkActionLink
@@ -308,16 +328,24 @@ func gtkTargetAction(rawActions int32, op transfer.Operation) int32 {
 // finishes with none too: finishing with an action GDK hasn't is an error,
 // and with Move a compositor that tells the source what was chosen, as
 // Hyprland does after 0.57.2, has it delete the files the app only copied.
-func dropAction(drop ptr, taken bool, op transfer.Operation) int32 {
+func dropAction(drop ptr, taken bool, op transfer.Operation, resolved bool) int32 {
 	if !taken || op == transfer.None {
 		return 0
 	}
-	if op == transfer.Move {
-		return gdkActionMove
-	}
 	raw := gdkDropGetActions(drop)
+	if op == transfer.Move {
+		if raw&gdkActionMove != 0 {
+			return gdkActionMove
+		}
+		if !resolved {
+			return 0
+		}
+	}
 	if raw&gdkActionCopy != 0 {
 		return gdkActionCopy
+	}
+	if resolved && raw&gdkActionMove != 0 {
+		return gdkActionMove
 	}
 	if raw&gdkActionLink != 0 {
 		return gdkActionLink
@@ -364,10 +392,35 @@ func goGTKOperations(n int32) transfer.Operation {
 	return o
 }
 
+// dropMods reads the seat keyboard's live modifier state because GdkDNDEvent
+// does not implement get_state in GTK 4.
+func (s *surface) dropMods() platform.Modifiers {
+	if gdkDeviceGetModifierState == nil {
+		return 0
+	}
+	surf := widgetSurface(s.area)
+	if surf == 0 {
+		return 0
+	}
+	display := gdkSurfaceGetDisplay(surf)
+	if display == 0 {
+		return 0
+	}
+	seat := gdkDisplayGetDefaultSeat(display)
+	if seat == 0 {
+		return 0
+	}
+	kb := gdkSeatGetKeyboard(seat)
+	if kb == 0 {
+		return 0
+	}
+	return gdkMods(gdkDeviceGetModifierState(kb))
+}
+
 // gtkOffer returns what a drop offers, the MIME type to read each format
 // from, the raw GDK actions bitmask, and whether GTK can deserialize a
 // GdkFileList from the drop.
-func gtkOffer(drop ptr) (*platform.DataDragEvent, map[transfer.Format]string, int32, bool) {
+func gtkOffer(drop ptr, mods platform.Modifiers) (*platform.DataDragEvent, map[transfer.Format]string, int32, bool) {
 	rawActions := gdkDropGetActions(drop)
 	actions := goGTKOperations(rawActions)
 	if actions == transfer.None {
@@ -375,9 +428,11 @@ func gtkOffer(drop ptr) (*platform.DataDragEvent, map[transfer.Format]string, in
 		// status reply, or offer only LINK/ASK.
 		actions = transfer.Copy
 	}
-	suggested := transfer.Copy
-	if actions&transfer.Copy == 0 {
-		suggested = actions
+	var suggested transfer.Operation
+	if mods&platform.ModCtrl != 0 {
+		suggested = transfer.Copy
+	} else if mods&platform.ModShift != 0 || actions == transfer.Move {
+		suggested = transfer.Move
 	}
 	d := &platform.DataDragEvent{Offer: transfer.Offer{Operations: actions, Suggested: suggested}}
 	fmts := gdkDropGetFormats(drop)

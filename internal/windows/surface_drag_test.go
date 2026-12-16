@@ -168,7 +168,7 @@ func TestOleOfferHoverFiles(t *testing.T) {
 	if h.over == nil || !h.over.HasFiles || h.over.Offer.Files != nil || effect != dropEffectCopy {
 		t.Fatalf("in-process DragOver: HasFiles=%v Files=%#v effect=%d; want true, nil, %d", h.over != nil && h.over.HasFiles, h.over.Offer.Files, effect, dropEffectCopy)
 	}
-	dt.drop(lazyObj, 0, uintptr(unsafe.Pointer(&effect)))
+	dt.drop(lazyObj, 0, 0, uintptr(unsafe.Pointer(&effect)))
 	if lazyCalls != 1 {
 		t.Fatalf("in-process Drop invoked lazy FileList provider %d times; want 1", lazyCalls)
 	}
@@ -211,5 +211,23 @@ func TestOleOfferHoverFiles(t *testing.T) {
 	runtime.KeepAlive(failObj)
 	if !failDrag.HasFiles || failDrag.Offer.Files != nil {
 		t.Fatalf("failing CF_HDROP oleOffer: HasFiles=%v Files=%#v; want true, nil", failDrag.HasFiles, failDrag.Offer.Files)
+	}
+}
+
+func TestOleEffectAndMods(t *testing.T) {
+	if got := oleEffect(dropEffectCopy, transfer.Move, true); got != dropEffectCopy {
+		t.Fatalf("resolved Move with Copy-only source = %d; want Copy", got)
+	}
+	if got := oleEffect(dropEffectMove, transfer.Copy, true); got != dropEffectMove {
+		t.Fatalf("resolved Copy with Move-only source = %d; want Move", got)
+	}
+	if got := oleEffect(dropEffectCopy, transfer.Move, false); got != dropEffectNone {
+		t.Fatalf("external Move with Copy-only source = %d; want None", got)
+	}
+	if got := oleEffect(dropEffectCopy|dropEffectMove, transfer.Move, false); got != dropEffectMove {
+		t.Fatalf("Move with Copy|Move source = %d; want Move", got)
+	}
+	if got := oleMods(4 | 8 | 32); got != platform.ModShift|platform.ModCtrl|platform.ModAlt {
+		t.Fatalf("oleMods = %v; want Shift|Ctrl|Alt", got)
 	}
 }

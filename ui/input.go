@@ -549,6 +549,9 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 		if e.pointerIn && e.pressed == 0 {
 			e.track(e.pointer)
 		}
+		if d, ok := e.gesture.(*dragger); ok {
+			d.reover()
+		}
 	case platform.TextInput:
 		e.textEvent(ev)
 	case platform.TextComposition:

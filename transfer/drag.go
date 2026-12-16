@@ -40,6 +40,9 @@ func Negotiate(source, destination, suggested Operation) Operation {
 // DragOptions configures a native source. The default operation is copy.
 type DragOptions struct {
 	Operations Operation
+	// LocalOperations is the bitmask of operations allowed when the drag
+	// stays within this application. Zero uses Operations.
+	LocalOperations Operation
 	// Preview is copied at drag start. Hotspot is in image pixels; the
 	// preview is displayed in DIPs (one pixel per DIP).
 	Preview image.Image

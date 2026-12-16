@@ -122,11 +122,15 @@ row.Drag(task).DragDataFrom(func() transfer.Data {
 
 用 `DragDataFrom(func() transfer.Data, options...)` 在手势开始时对变化中的状态做快照。用 `transfer.URLData(url)` 和 `transfer.FileData(absolutePaths...)` 表示 URL 和文件列表。文件路径会转义为文件 URL；`Data.Files()` 返回本地路径，`Data.URLs()` 返回 URI 列表的条目。`FileData` 传输已存在的路径；它不会创建承诺的文件，也不会流式传输文件内容。
 
-`Drag(value)` 单独使用时留在它的窗口内。把 `Drag(value)` 与 `DragData` 或 `DragDataFrom` 结合时，还会把 Go 值提供给同一进程其他窗口中的 `OnDrop[T]` 和 `OnDragOver[T]` 目标（按复制语义）。一个临时的随机会话令牌标识该值；原生表示中不含 Go 指针，源结束后令牌便不再解析。其他进程使用序列化的表示。
+`Drag(value)` 单独使用时留在它的窗口内。把 `Drag(value)` 与 `DragData` 或 `DragDataFrom` 结合时，还会把 Go 值提供给同一进程其他窗口中的 `OnDrop[T]` 和 `OnDragOver[T]` 目标（默认按复制语义）。一个临时的随机会话令牌标识该值；原生表示中不含 Go 指针，源结束后令牌便不再解析。其他进程使用序列化的表示。
 
 ### 复制、移动、完成和取消
 
-源和目标默认使用复制。要允许移动，两端都传入 `Operations: transfer.Copy | transfer.Move`。两端都允许时，修饰键指定的操作优先；否则优先复制，其次移动。不兼容的提供会被拒绝。在 macOS 上 Option 请求复制，其他平台上是 Ctrl；在 macOS 上 Cmd 请求移动，其他平台上是 Shift。
+源和目标默认使用复制。要允许移动，两端都传入 `Operations: transfer.Copy | transfer.Move`。如果需要在应用内和应用外允许不同的操作（例如把文件拖到 Finder 或浏览器时只复制，而在文件树内部允许移动和复制），可以设置 `DragOptions.LocalOperations`（零值时沿用 `Operations`）。在 macOS 上，AppKit 会在应用内协商 `LocalOperations`、在应用外协商 `Operations`；在 Windows 和 Linux 上，系统拖动源只对外暴露 `Operations` 以避免外部应用移走源文件，而同进程目标仍按 `LocalOperations` 协商并在 `Done` 中返回实际选中的本地操作（Windows 和 Linux 上的系统光标遵循 `Operations`）。
+
+如果要为带类型的 `OnDrop[T]` 目标自定义接受的操作，或在悬停时动态拒收无效目标（拒收后不会穿透到祖先目标、`OnDataDrop` 或 `OnFileDrop`），可以使用 `Element.OnDropOperation[T]`。原生拖动在窗口上悬停和放下期间，`Context.Modifiers()` 会保持同步更新。
+
+两端都允许时，修饰键指定的操作优先；否则优先复制，其次移动。不兼容的提供会被拒绝。在 macOS 上 Option 请求复制，其他平台上是 Ctrl；在 macOS 上 Cmd 请求移动，其他平台上是 Shift。
 
 ```go
 row.DragData(data, transfer.DragOptions{

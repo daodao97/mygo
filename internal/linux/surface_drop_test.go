@@ -61,12 +61,12 @@ func TestFilesHyprlandOffersToMove(t *testing.T) {
 			t.Setenv("HYPRLAND_INSTANCE_SIGNATURE", signature)
 			theBackend = &Backend{onX11: tc.onX11}
 			actions, drag, mimes[0] = tc.actions, tc.drag, cs(tc.mime)
-			d, _, _, _ := gtkOffer(1)
+			d, _, _, _ := gtkOffer(1, 0)
 			got := transfer.Negotiate(d.Offer.Operations, transfer.Copy, d.Offer.Suggested)
 			if got != tc.want {
 				t.Errorf("offered %v, copying it is %v, want %v", d.Offer.Operations, got, tc.want)
 			}
-			if finish := dropAction(1, got != transfer.None, got); finish != tc.finish {
+			if finish := dropAction(1, got != transfer.None, got, false); finish != tc.finish {
 				t.Errorf("finishes with %d, want %d", finish, tc.finish)
 			}
 		})
@@ -131,20 +131,73 @@ func TestGTKURIFileListTrimsNULAndGnomeHeader(t *testing.T) {
 }
 
 func TestGTKTargetAction(t *testing.T) {
-	if got := gtkTargetAction(0, transfer.Copy); got != gdkActionCopy {
+	if got := gtkTargetAction(0, transfer.Copy, false); got != gdkActionCopy {
 		t.Fatalf("rawActions=0 Copy => %d, want %d", got, gdkActionCopy)
 	}
-	if got := gtkTargetAction(gdkActionLink, transfer.Copy); got != gdkActionLink {
+	if got := gtkTargetAction(gdkActionLink, transfer.Copy, false); got != gdkActionLink {
 		t.Fatalf("rawActions=LINK Copy => %d, want %d", got, gdkActionLink)
 	}
-	if got := gtkTargetAction(gdkActionCopy|gdkActionMove, transfer.Copy); got != gdkActionCopy {
+	if got := gtkTargetAction(gdkActionCopy|gdkActionMove, transfer.Copy, false); got != gdkActionCopy {
 		t.Fatalf("rawActions=COPY|MOVE Copy => %d, want %d", got, gdkActionCopy)
 	}
-	if got := gtkTargetAction(gdkActionCopy|gdkActionMove, transfer.Move); got != gdkActionMove {
+	if got := gtkTargetAction(gdkActionCopy|gdkActionMove, transfer.Move, false); got != gdkActionMove {
 		t.Fatalf("rawActions=COPY|MOVE Move => %d, want %d", got, gdkActionMove)
 	}
-	if got := gtkTargetAction(gdkActionCopy, transfer.None); got != 0 {
+	if got := gtkTargetAction(gdkActionCopy, transfer.Move, true); got != gdkActionCopy {
+		t.Fatalf("rawActions=COPY resolved Move => %d, want %d", got, gdkActionCopy)
+	}
+	if got := gtkTargetAction(gdkActionMove, transfer.Copy, true); got != gdkActionMove {
+		t.Fatalf("rawActions=MOVE resolved Copy => %d, want %d", got, gdkActionMove)
+	}
+	if got := gtkTargetAction(gdkActionCopy, transfer.Move, false); got != 0 {
+		t.Fatalf("rawActions=COPY external Move => %d, want 0", got)
+	}
+	if got := gtkTargetAction(gdkActionCopy, transfer.None, false); got != 0 {
 		t.Fatalf("None => %d, want 0", got)
+	}
+}
+
+func TestGTKOfferSuggestedAndResolvedDropAction(t *testing.T) {
+	savedActions, savedFormats, savedDrag := gdkDropGetActions, gdkDropGetFormats, gdkDropGetDrag
+	savedTypes, savedHasFileList := gdkContentFormatsGetMimeTypes, hasFileList
+	t.Cleanup(func() {
+		gdkDropGetActions, gdkDropGetFormats, gdkDropGetDrag = savedActions, savedFormats, savedDrag
+		gdkContentFormatsGetMimeTypes, hasFileList = savedTypes, savedHasFileList
+	})
+	var mimes [1]*byte
+	mimes[0] = cs("text/plain")
+	actions := int32(gdkActionCopy)
+	gdkDropGetActions = func(ptr) int32 { return actions }
+	gdkDropGetFormats = func(ptr) ptr { return 1 }
+	gdkDropGetDrag = func(ptr) ptr { return 0 }
+	gdkContentFormatsGetMimeTypes = func(_ ptr, n *uintptr) ptr {
+		*n = 1
+		return ptr(unsafe.Pointer(&mimes[0]))
+	}
+	hasFileList = func(ptr) bool { return false }
+
+	if d, _, _, _ := gtkOffer(1, 0); d.Offer.Suggested != transfer.None {
+		t.Fatalf("no mods Suggested = %v; want None", d.Offer.Suggested)
+	}
+	if d, _, _, _ := gtkOffer(1, platform.ModCtrl); d.Offer.Suggested != transfer.Copy {
+		t.Fatalf("Ctrl Suggested = %v; want Copy", d.Offer.Suggested)
+	}
+	if d, _, _, _ := gtkOffer(1, platform.ModShift); d.Offer.Suggested != transfer.Move {
+		t.Fatalf("Shift Suggested = %v; want Move", d.Offer.Suggested)
+	}
+	if got := dropAction(1, true, transfer.Move, true); got != gdkActionCopy {
+		t.Fatalf("resolved Move with Copy-only drop => %d; want Copy", got)
+	}
+	if got := dropAction(1, true, transfer.Move, false); got != 0 {
+		t.Fatalf("external Move with Copy-only drop => %d; want 0", got)
+	}
+	// When GDK narrows the drag to Move alone, preserve Move as Suggested even if mods == 0.
+	actions = gdkActionMove
+	if d, _, _, _ := gtkOffer(1, 0); d.Offer.Suggested != transfer.Move {
+		t.Fatalf("Move-only actions Suggested = %v; want Move", d.Offer.Suggested)
+	}
+	if got := dropAction(1, true, transfer.Copy, true); got != gdkActionMove {
+		t.Fatalf("resolved Copy with Move-only drop => %d; want Move", got)
 	}
 }
 
