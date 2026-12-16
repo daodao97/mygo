@@ -234,6 +234,27 @@ func TestWindowIgnoreMouseEvents(t *testing.T) {
 	}
 }
 
+func TestWindowContentProtection(t *testing.T) {
+	w, fw := testWindow(t, WindowOptions{})
+	if fw.ContentProtected() {
+		t.Error("content protection is on by default")
+	}
+	w.SetContentProtection(true)
+	if !fw.ContentProtected() {
+		t.Error("content protection is false after SetContentProtection(true)")
+	}
+	w.SetContentProtection(false)
+	if fw.ContentProtected() {
+		t.Error("content protection is true after SetContentProtection(false)")
+	}
+
+	protected, pfw := testWindow(t, WindowOptions{ContentProtection: true})
+	if !pfw.ContentProtected() {
+		t.Error("the backend's window made with ContentProtection is not protected")
+	}
+	protected.Destroy()
+}
+
 func TestWindowDefaults(t *testing.T) {
 	w, fw := testWindow(t, WindowOptions{})
 	o := fw.Opts
