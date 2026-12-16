@@ -171,8 +171,13 @@ func (t Text) Markdown() string {
 // codeInfo returns a block of code's info string as its opening fence
 // takes it, on its line, its backslashes and entities escaped, which
 // Markdown reads in it.
+var codeInfoReplacer = strings.NewReplacer("\r", " ", "\n", " ")
+
 func codeInfo(s string) string {
-	s = strings.Trim(strings.NewReplacer("\r", " ", "\n", " ").Replace(s), " \t")
+	if strings.ContainsAny(s, "\r\n") {
+		s = codeInfoReplacer.Replace(s)
+	}
+	s = strings.Trim(s, " \t")
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
@@ -830,9 +835,11 @@ func escapeBlockStart(s string) string {
 }
 
 // markdownURL returns a URL as the destination of a link.
+var markdownURLReplacer = strings.NewReplacer("<", "%3C", ">", "%3E")
+
 func markdownURL(u string) string {
 	if strings.ContainsAny(u, " ()<>") {
-		return "<" + strings.NewReplacer("<", "%3C", ">", "%3E").Replace(u) + ">"
+		return "<" + markdownURLReplacer.Replace(u) + ">"
 	}
 	return u
 }
