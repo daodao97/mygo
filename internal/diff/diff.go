@@ -25,6 +25,17 @@ func Ints(a, b []int32) []Hunk {
 // turning a into b, slid to read as blocks of code.
 func Lines(a, b []string) []Hunk {
 	ia, ib := Intern(a, b)
+	return lineHunks(a, b, ia, ib)
+}
+
+// LinesBy compares lines by key and uses the original lines to score
+// where to start and end each block.
+func LinesBy(a, b []string, key func(string) string) []Hunk {
+	ia, ib := intern(a, b, key)
+	return lineHunks(a, b, ia, ib)
+}
+
+func lineHunks(a, b []string, ia, ib []int32) []Hunk {
 	d := differ{a: ia, b: ib}
 	d.histogram(0, len(ia), 0, len(ib), 0)
 	if d.da == nil {
@@ -38,10 +49,17 @@ func Lines(a, b []string) []Hunk {
 // Intern numbers the distinct strings of a and b, equal strings sharing a
 // number.
 func Intern(a, b []string) ([]int32, []int32) {
+	return intern(a, b, nil)
+}
+
+func intern(a, b []string, key func(string) string) ([]int32, []int32) {
 	ids := make(map[string]int32, len(a)+len(b))
 	conv := func(s []string) []int32 {
 		out := make([]int32, len(s))
 		for i, v := range s {
+			if key != nil {
+				v = key(v)
+			}
 			id, ok := ids[v]
 			if !ok {
 				id = int32(len(ids))

@@ -193,12 +193,13 @@ func (d *DiffState) prepare() {
 			*s.blks = append(*s.blks, block{kind: blockSpacer, line: line, below: true, height: extra})
 		}
 	}
-	// Sides as wide as each other wrap an unchanged line alike; sides
-	// the line between them made unlike (SplitPercent) wrap it in as many
-	// rows as their widths take, and the side with fewer leaves the room
-	// of the others under it, as under an annotation. Collapsed lines
-	// take no room on either side.
-	alignRows := d.Wrap && viewA.wrapWidth != viewB.wrapWidth
+	// Sides as wide as each other wrap an identical unchanged line alike;
+	// sides the line between them made unlike (SplitPercent), or unchanged
+	// lines differing in whitespace (IgnoreWhitespace), can wrap to
+	// different numbers of rows, and the side with fewer leaves the room
+	// of the others under it, as under an annotation. Collapsed lines take
+	// no room on either side.
+	alignRows := d.Wrap && (viewA.wrapWidth != viewB.wrapWidth || d.model.ignoreWhitespace)
 	hidden := func(line int) bool {
 		i := sort.Search(len(hideA), func(i int) bool { return hideA[i].to >= line })
 		return i < len(hideA) && hideA[i].from <= line

@@ -59,7 +59,7 @@ func TestCodeDiffIncremental(t *testing.T) {
 		old := NewBuffer(sb.String())
 		nw := NewBuffer(sb.String())
 		var d diffModel
-		d.set(old, nw, false)
+		d.set(old, nw, false, false)
 		d.update()
 		for range 20 {
 			text := nw.String()
@@ -96,7 +96,7 @@ func TestCodeDiffRevertAccept(t *testing.T) {
 	} {
 		old, nw := NewBuffer(c.old), NewBuffer(c.new)
 		var d diffModel
-		d.set(old, nw, false)
+		d.set(old, nw, false, false)
 		d.update()
 		for i := 0; len(d.hunks) > 0 && i < 10; i++ {
 			d.revert(0)
@@ -107,7 +107,7 @@ func TestCodeDiffRevertAccept(t *testing.T) {
 		}
 		old, nw = NewBuffer(c.old), NewBuffer(c.new)
 		d = diffModel{}
-		d.set(old, nw, false)
+		d.set(old, nw, false, false)
 		d.update()
 		for i := 0; len(d.hunks) > 0 && i < 10; i++ {
 			d.accept(0)

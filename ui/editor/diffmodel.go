@@ -30,6 +30,8 @@ type diffModel struct {
 	// final newline is no line. An edited diff compares lines without
 	// them, as typing after the final newline adds that line.
 	eol bool
+	// ignoreWhitespace pairs lines by their non-whitespace bytes.
+	ignoreWhitespace bool
 	// job compares the whole texts off the main thread, nil when none
 	// does: until it is done the texts are the buffers' as they are now,
 	// and the hunks the last ones, moved through the edits since (carry),
@@ -67,9 +69,9 @@ const (
 	diffSyncBytes = 1 << 20
 )
 
-func (d *diffModel) set(old, new *Buffer, eol bool) {
-	if d.old != old || d.new != new || d.eol != eol {
-		d.old, d.new, d.eol = old, new, eol
+func (d *diffModel) set(old, new *Buffer, eol, ignoreWhitespace bool) {
+	if d.old != old || d.new != new || d.eol != eol || d.ignoreWhitespace != ignoreWhitespace {
+		d.old, d.new, d.eol, d.ignoreWhitespace = old, new, eol, ignoreWhitespace
 		d.oldVer, d.newVer = ^uint64(0), ^uint64(0)
 		// The comparison of other texts, which goes on, is dropped.
 		d.job = nil
@@ -236,7 +238,7 @@ func (d *diffModel) full(oldText, newText rope.Text, oldVer, newVer uint64) {
 	d.hunks = kept
 	j := &diffJob{oldText: oldText, newText: newText, oldVer: oldVer, newVer: newVer}
 	d.job = j
-	cmp := diffModel{eol: d.eol}
+	cmp := diffModel{eol: d.eol, ignoreWhitespace: d.ignoreWhitespace}
 	old, new := d.old, d.new
 	startDiff(func() {
 		j.hunks = cmp.compare(j.oldText, j.newText)
@@ -377,9 +379,38 @@ func pairsLines(hs []diff.Hunk, nOld, nNew int) bool {
 var startDiff = func(job func()) { go job() }
 
 // compare returns the hunks between the whole texts, from any goroutine:
-// it reads only eol of d.
+// it reads only the comparison options of d.
 func (d *diffModel) compare(oldText, newText rope.Text) []diff.Hunk {
-	return pairLastLines(oldText, newText, diff.Lines(d.lines(oldText, 0, oldText.LineCount()), d.lines(newText, 0, newText.LineCount())))
+	return pairLastLines(oldText, newText, d.compareLines(d.lines(oldText, 0, oldText.LineCount()), d.lines(newText, 0, newText.LineCount())))
+}
+
+func (d *diffModel) compareLines(a, b []string) []diff.Hunk {
+	if d.ignoreWhitespace {
+		return diff.LinesBy(a, b, withoutLineWhitespace)
+	}
+	return diff.Lines(a, b)
+}
+
+// withoutLineWhitespace removes ASCII whitespace within a line. The
+// line feed remains part of its key in a read-only comparison.
+func withoutLineWhitespace(line string) string {
+	const whitespace = " \t\r\v\f"
+	line = strings.Trim(line, whitespace)
+	i := strings.IndexAny(line, whitespace)
+	if i < 0 {
+		return line
+	}
+	var b strings.Builder
+	b.Grow(len(line) - 1)
+	b.WriteString(line[:i])
+	for ; i < len(line); i++ {
+		switch line[i] {
+		case ' ', '\t', '\r', '\v', '\f':
+		default:
+			b.WriteByte(line[i])
+		}
+	}
+	return b.String()
 }
 
 // ropeLines returns lines from to to of r: none of an empty text, which
@@ -425,7 +456,11 @@ func (d *diffModel) count(r rope.Text) int {
 // sameLine reports whether lines a and b of r compare as the same.
 func (d *diffModel) sameLine(r rope.Text, a, b int) bool {
 	last := r.LineCount() - 1
-	return r.Line(a) == r.Line(b) && (!d.eol || (a < last) == (b < last))
+	if d.eol && (a < last) != (b < last) {
+		return false
+	}
+	x, y := r.Line(a), r.Line(b)
+	return x == y || d.ignoreWhitespace && withoutLineWhitespace(x) == withoutLineWhitespace(y)
 }
 
 // redo compares again the new lines from to to, inclusive, with a few
@@ -484,7 +519,7 @@ func (d *diffModel) redo(from, to int, touched []bool) bool {
 	}
 	a := d.lines(d.oldText, oldFrom, oldTo)
 	b := d.lines(d.newText, newFrom, newTo)
-	mid := diff.Lines(a, b)
+	mid := d.compareLines(a, b)
 	for i := range mid {
 		h := &mid[i]
 		h.A0, h.A1, h.B0, h.B1 = h.A0+oldFrom, h.A1+oldFrom, h.B0+newFrom, h.B1+newFrom

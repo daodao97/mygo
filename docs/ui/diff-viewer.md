@@ -47,6 +47,23 @@ lines are compared with their final newlines, marking a missing final newline
 with `"No newline at end of file"`. An `Editable` diff keeps the trailing
 empty line after the final newline so typing can append lines.
 
+## Comparing whitespace
+
+Set `IgnoreWhitespace: true` to review a re-indented block with only its
+other changes marked. It ignores ASCII whitespace within each line when
+matching lines, so whitespace-only edits are treated as unchanged in the
+view, `Hunks()`, and `Stats()`. The view still displays the original text
+of each side wherever those lines are visible. Added or removed lines and
+the read-only viewer's missing-final-newline marker are still compared.
+
+Whitespace can change program behavior in indentation-sensitive languages or
+inside strings. Keep the default exact comparison available to reviewers.
+To switch a mounted view, set `diff.IgnoreWhitespace` and call `diff.Refresh()`.
+Revert and Keep copy the original lines of the displayed hunk, including
+their whitespace. A partial `SetPatch` view follows its supplied changes.
+With complete files from `SetPatchFiles`, switching the option compares the
+buffers again.
+
 ## Layout
 
 - `Layout`: `editor.DiffSplit` (old left, new right, scrolling together) or

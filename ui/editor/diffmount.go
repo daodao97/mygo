@@ -258,7 +258,7 @@ func (d *DiffState) placing(ed *editor, w, h float32) {
 			e.layout(ew, eh, scale)
 		}
 	}
-	if d.Wrap && d.eds[0].view.wrapWidth != d.eds[1].view.wrapWidth {
+	if d.Wrap && (d.eds[0].view.wrapWidth != d.eds[1].view.wrapWidth || d.model.ignoreWhitespace) {
 		for i := range d.eds {
 			d.eds[i].view.measureWraps(d.eds[i].anchorLine, 0)
 		}

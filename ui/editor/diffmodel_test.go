@@ -39,7 +39,7 @@ func TestDiffCarryPairsOnlyLinesAlike(t *testing.T) {
 	for round := range 400 {
 		eol := round%2 == 0
 		m := &diffModel{}
-		m.set(NewBuffer(randomLines(5+r.IntN(40))), NewBuffer(randomLines(5+r.IntN(40))), eol)
+		m.set(NewBuffer(randomLines(5+r.IntN(40))), NewBuffer(randomLines(5+r.IntN(40))), eol, false)
 		m.update()
 		for range 1 + r.IntN(6) {
 			if r.IntN(2) == 0 {

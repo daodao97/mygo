@@ -26,7 +26,7 @@ func (ed *editor) syncGitDiff() {
 	if ed.gitDiff == nil {
 		ed.gitDiff = &gitDiff{}
 	}
-	ed.gitDiff.d.set(base, ed.buf(), false)
+	ed.gitDiff.d.set(base, ed.buf(), false, false)
 	ed.gitDiff.d.update()
 }
 

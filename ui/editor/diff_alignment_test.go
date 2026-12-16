@@ -90,7 +90,7 @@ func BenchmarkAlignBySimilarity(b *testing.B) {
 func BenchmarkDiffHunkInlineCold(b *testing.B) {
 	short, long := alignmentBenchmarkLines(32, 159, false)
 	var d diffModel
-	d.set(NewBuffer(strings.Join(short, "\n")), NewBuffer(strings.Join(long, "\n")), false)
+	d.set(NewBuffer(strings.Join(short, "\n")), NewBuffer(strings.Join(long, "\n")), false, false)
 	d.update()
 	if len(d.hunks) != 1 {
 		b.Fatalf("benchmark needs one changed hunk, got %v", d.hunks)

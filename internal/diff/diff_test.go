@@ -192,3 +192,17 @@ func TestHistogramRarity(t *testing.T) {
 		t.Errorf("hunks %v, want git's %v", got, want)
 	}
 }
+
+func TestLinesBy(t *testing.T) {
+	trim := strings.TrimSpace
+	a := lines("func a() {\n\tx()\n}\n\nfunc c() {\n\tx()\n}")
+	b := lines("  func a() {\n    x()\n  }\n\n  func b() {\n    x()\n  }\n\n  func c() {\n    x()\n  }")
+	got := LinesBy(a, b, trim)
+	want := []Hunk{{4, 4, 4, 8}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("LinesBy = %v, want %v", got, want)
+	}
+	if gotNil := LinesBy(a, b, nil); !slices.Equal(gotNil, Lines(a, b)) {
+		t.Fatalf("LinesBy(nil) = %v, want %v", gotNil, Lines(a, b))
+	}
+}
