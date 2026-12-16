@@ -606,6 +606,49 @@ func TestSheetCancelsTimers(t *testing.T) {
 	}
 }
 
+// A sheet and a drawer that the app closes while a finger drags them go
+// away, and opened again come back to where they rest.
+func TestClosedWhileDragged(t *testing.T) {
+	for _, drawer := range []bool{false, true} {
+		open := ui.NewSignal(true)
+		content := func() { ui.Box().Style(style.Width(style.Fill), style.Grow(1)).Label("content") }
+		tt := ui.NewTester(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
+			if drawer {
+				Drawer(open, DrawerOptions{}, content)
+			} else {
+				Sheet(open, SheetOptions{}, content)
+			}
+		}, 400, 800)
+		advance(tt, 2*time.Second)
+		rest, _ := tt.Find("content")
+		from, to := ui.Point{X: 200, Y: 600}, ui.Point{X: 200, Y: 680}
+		if drawer {
+			to = ui.Point{X: 120, Y: 600}
+		}
+		tt.FingerDown(from)
+		for i := 1; i <= 8; i++ {
+			f := float32(i) / 8
+			tt.FingerMove(ui.Point{X: from.X + (to.X-from.X)*f, Y: from.Y + (to.Y-from.Y)*f})
+			tt.Advance(16 * time.Millisecond)
+		}
+		if r, _ := tt.Find("content"); r == rest {
+			t.Fatalf("drawer %v: the finger does not drag it", drawer)
+		}
+		open.Set(false)
+		advance(tt, 2*time.Second)
+		if _, ok := tt.Find("content"); ok {
+			t.Errorf("drawer %v: closed, it stays", drawer)
+		}
+		tt.FingerUp(to)
+		open.Set(true)
+		advance(tt, 2*time.Second)
+		if r, _ := tt.Find("content"); r != rest {
+			t.Errorf("drawer %v: opened again, it rests at %v, not %v", drawer, r, rest)
+		}
+	}
+}
+
 // A sheet pulled up past its last detent, and a drawer pulled on past
 // open, show their color at the window's edge they leave, not what is
 // under them, and go back as the finger lifts.

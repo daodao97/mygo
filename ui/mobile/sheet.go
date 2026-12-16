@@ -74,6 +74,7 @@ func Sheet(open *ui.Signal[bool], o SheetOptions, content func()) {
 	const closed = -1
 	detent := ui.NewSignal(closed)
 	shown := ui.NewSignal(false)
+	d := newDrag(c, style.Vertical)
 	stop := func() {} // cancels the timer set, as the sheet goes
 	ui.OnCleanup(func() { stop() })
 	ui.Watch(open.Get, func(o, _ bool) {
@@ -88,6 +89,7 @@ func Sheet(open *ui.Signal[bool], o SheetOptions, content func()) {
 			})
 		} else if shown.Peek() {
 			detent.Set(closed)
+			d.stop()
 			stop()
 			stop = c.After(closing, func() {
 				if !open.Peek() {
@@ -110,7 +112,6 @@ func Sheet(open *ui.Signal[bool], o SheetOptions, content func()) {
 			open.Set(false)
 		}
 	}
-	d := newDrag(c, style.Vertical)
 	safe := c.SafeArea()
 	ui.Show(shown, func() {
 		ui.Overlay(func() {
