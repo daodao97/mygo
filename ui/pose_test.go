@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"math"
 	"testing"
 	"time"
@@ -284,5 +285,40 @@ func TestOnPointerMoveUnposesTransforms(t *testing.T) {
 	}
 	if math.Abs(float64(moved.X-pressed.X)) > 0.01 || math.Abs(float64(moved.Y-pressed.Y)) > 0.01 {
 		t.Fatalf("OnPointerMove reported %+v, OnPointer reported %+v", moved, pressed)
+	}
+}
+
+// TestPosedMoves moves a posed element up as what it holds moves down as
+// far: the text inside it is where it was but for the pose, which turns
+// around a middle that moved.
+func TestPosedMoves(t *testing.T) {
+	for _, pose := range []struct {
+		name string
+		st   style.Attr
+	}{
+		{"rotated", style.Rotate(10)},
+		{"scaled", style.Scale(0.5)},
+	} {
+		t.Run(pose.name, func(t *testing.T) {
+			show := func(inside *Signal[bool]) *Tester {
+				return NewTester(func() {
+					Column().Style(style.Padding(40)).Children(func() {
+						Box().Style(style.Height(20)).Hidden(inside)
+						Column().Style(style.Size(200, style.Px(80)), pose.st).Children(func() {
+							Box().Style(style.Height(20)).Hidden(func() bool { return !inside.Get() })
+							Row().Children(func() { Text("Some text") })
+						})
+					})
+				}, 320, 200)
+			}
+			inside := NewSignal(false)
+			tt, want := show(inside), show(NewSignal(true))
+			tt.Image()
+			inside.Set(true)
+			tt.Frame()
+			if !bytes.Equal(tt.Image().Pix, want.Image().Pix) {
+				t.Error("the text paints where the element's pose had it before it moved")
+			}
+		})
 	}
 }

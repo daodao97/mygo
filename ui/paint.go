@@ -421,7 +421,9 @@ func (p *Painter) node(id nodeID, ox, oy float32, prevBase, curBase [3]int32, pr
 	fleeting, spilled := e.text.TransientUses(), e.spilled()
 	// Where id's children painted in the last scene start.
 	childPrev := [3]int32{prevBase[0] + n.opA, prevBase[1] + n.glA, prevBase[2] + n.stA}
-	childPrevOK := prevOK && n.painted
+	// Moved, a posed element poses them around elsewhere: they paint anew,
+	// those still where they were too.
+	childPrevOK := prevOK && n.painted && (n.flags&flagPosed == 0 || n.px == x && n.py == y)
 	e.stats.Painted++
 	if n.kind == kindGroup {
 		if xe := e.ext[id]; xe != nil && xe.flow != nil && xe.flow.valid && !p.copying && !noInkCull && finiteRect(p.clip) {
