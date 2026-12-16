@@ -1130,6 +1130,7 @@ func (v *routeView) make(id uint64, cur *routeEntry, active bool) *routePage {
 		c.in(v.stage.id, 0, func() {
 			pg.frame = Column().baseStyle(pageStyle())
 			e.x(pg.frame.id).widget = pg
+			e.n(pg.frame.id).grp |= groupBoundary
 			pg.frame.Children(func() {
 				// The page takes the focus, from a press on it as from
 				// going to it, without a ring; Tab goes into it, past it.

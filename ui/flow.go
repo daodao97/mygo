@@ -93,6 +93,7 @@ func Show[V BoolValue](cond V, then func(), otherwise ...func()) {
 		build(read())
 		return
 	}
+	e.n(id).grp |= groupBoundary
 	// apply runs as cond changes, and again after a branch panicked (an
 	// Errored's reset), with the same value: either way what the group
 	// holds goes, the other branch or what the one that panicked made.
@@ -196,6 +197,7 @@ type dynamic struct {
 func newDynamic(tracked bool) *dynamic {
 	c := here()
 	g := c.group()
+	c.e.n(g.id).grp |= groupBoundary
 	d := &dynamic{c: c, id: g.id, group: g, tracked: tracked}
 	if inspectorBuilt {
 		if l := c.e.remakeLog(); l != nil {
@@ -262,6 +264,8 @@ func (d *dynamic) run(fn func()) {
 	g := id
 	if d.shown != nil {
 		g = e.alloc(kindGroup)
+		// Keep this run separate from the previous one until it succeeds.
+		e.n(g).grp |= groupBoundary
 		e.stats.Made-- // scaffolding, not an element
 		e.insert(id, g, 0)
 	}
@@ -553,6 +557,7 @@ func For[T any, K comparable, V ListValue[T]](items V, key func(T) K, row func(i
 	newRow := func(k K, item T) *forRow[T] {
 		r := &forRow[T]{owner: reactive.NewRoot(), item: item}
 		r.group = e.alloc(kindGroup)
+		e.n(r.group).grp |= groupBoundary
 		r.gen = e.n(r.group).gen
 		e.insert(id, r.group, 0)
 		e.setNodeKey(r.group, k)

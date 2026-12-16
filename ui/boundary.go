@@ -62,6 +62,8 @@ func sameError(a, b error) (same bool) {
 func (c *Context) contentGroups() (content, fallback Element) {
 	c.in(c.group().id, 0, func() {
 		content, fallback = c.group(), c.group()
+		c.e.n(content.id).grp |= groupBoundary
+		c.e.n(fallback.id).grp |= groupBoundary
 	})
 	return content, fallback
 }

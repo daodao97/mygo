@@ -394,6 +394,10 @@ const (
 	groupPressed
 	// groupStates are the bits above.
 	groupStates = groupFocusWithin | groupHover | groupPressed
+	// groupBoundary marks a subtree with its own lifetime. A move cannot cross it.
+	groupBoundary uint8 = 1 << 4
+	// groupManaged marks a container that controls its own child list.
+	groupManaged uint8 = 1 << 5
 	// groupDep says the node is in its group's list of dependents: its
 	// style has group styles, and a group is around it.
 	groupDep uint8 = 1 << 6

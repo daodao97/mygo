@@ -276,6 +276,7 @@ func newVirtual[T any, K comparable](c *Context, keyOf func(T) K, style style.At
 	x := e.x(el.id)
 	x.virt = v
 	x.onScroll = v.scroll
+	e.n(el.id).grp |= groupManaged
 	reactive.OnCleanup(func() {
 		for _, r := range v.rows {
 			r.owner.Dispose()
@@ -679,6 +680,7 @@ func (v *virtual[T, K]) rowsEnter() bool { return v.entering }
 func (v *virtual[T, K]) make(i int, k K, it T) *vrow[T, K] {
 	e := v.e
 	id := e.alloc(kindBox)
+	e.n(id).grp |= groupBoundary
 	// In the list before its style, which tells by its parent whether
 	// it comes in (s.Enter).
 	e.link(v.id, id, 0)
