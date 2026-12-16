@@ -159,6 +159,19 @@ opts.AnchorBlock = func(d *parser.Document, name string) int {
 
 表格的行或单元格会把整个表格滚动到可见处。文档属于视图：只读取它，不要修改它。
 
+### 目录
+
+`md.Headings()` 按文档顺序返回当前展示的顶层 Markdown 标题，每项包含 `Text`、`Level` 和 `Anchor`。重名锚点沿用视图的内置编号规则，引用块或列表中的标题也会占用名称。侧栏可以把锚点交给 `md.ScrollToAnchor` 来跳转。
+
+```go
+ui.For(md.Headings, func(h markdown.Heading) string { return h.Anchor }, func(h markdown.Heading) {
+	ui.Button(h.Text).Style(s.Margin(0, 0, 0, float32(h.Level-1)*12)).
+		OnClick(func() { md.ScrollToAnchor(h.Anchor) })
+})
+```
+
+目录会跟随源文档的编辑，以及流式视图逐步展示的标题。视图从已有的解析结果中读取标题，标题变化时才更新目录。
+
 ### 链接图标
 
 `LinkIcon` 根据链接的目标和周围文本的字号，在链接文本开头放一个图标：一个 `InlineObject`，即宽 `Width`、基线以上高 `Height`、基线以下深 `Depth` 的盒子，由 `Draw` 绘制。单击图标等同于单击链接，图标与链接的第一个词保持在同一行，复制时不产生任何内容。它返回 false 时链接没有图标，仍在流式传入的链接暂时也没有：

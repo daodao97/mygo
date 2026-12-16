@@ -277,6 +277,25 @@ opts.AnchorBlock = func(d *parser.Document, name string) int {
 A table's row or cell scrolls the table into view. The document is the
 view's: read it, never change it.
 
+### Table of contents
+
+`md.Headings()` returns the displayed document's top-level Markdown
+headings in order, with each heading's `Text`, `Level`, and `Anchor`.
+The anchors use the view's built-in numbering for duplicate names,
+including names taken by headings within a quote or list. Pass an anchor
+to `md.ScrollToAnchor` to navigate from a sidebar.
+
+```go
+ui.For(md.Headings, func(h markdown.Heading) string { return h.Anchor }, func(h markdown.Heading) {
+	ui.Button(h.Text).Style(s.Margin(0, 0, 0, float32(h.Level-1)*12)).
+		OnClick(func() { md.ScrollToAnchor(h.Anchor) })
+})
+```
+
+The list follows edits to the source and headings as a stream reveals
+them. The view reads its existing parsed document and updates the list
+only when the headings change.
+
 ### Link icons
 
 `LinkIcon` puts an icon at the start of a link's text, from its
