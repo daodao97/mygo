@@ -346,6 +346,29 @@ func TestZoomable(t *testing.T) {
 	}
 }
 
+// Pinched smaller than its box, a Zoomable's content stays in the middle,
+// wherever the fingers are, and a drag leaves it there.
+func TestZoomableSmaller(t *testing.T) {
+	z := ui.NewSignal(Zoom{})
+	tt := ui.NewTester(func() {
+		Zoomable(z, ZoomOptions{Min: 0.5}, func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Label("photo")
+		}).Style(style.Width(style.Fill), style.Height(style.Fill))
+	}, 200, 200)
+	for _, p := range []ui.Point{{X: 100, Y: 100}, {X: 30, Y: 170}} {
+		z.Set(Zoom{})
+		tt.Pinch(p, 0.5)
+		tt.Frame()
+		if r, _ := tt.Find("photo"); r != (ui.Rect{X: 50, Y: 50, W: 100, H: 100}) {
+			t.Errorf("pinched to half at %v, it shows at %v", p, r)
+		}
+		swipe(tt, ui.Point{X: 100, Y: 100}, ui.Point{X: 150, Y: 100})
+		if r, _ := tt.Find("photo"); r != (ui.Rect{X: 50, Y: 50, W: 100, H: 100}) {
+			t.Errorf("dragged at half, it shows at %v", r)
+		}
+	}
+}
+
 // The months a DatePicker shows are named in the window's language.
 func TestDatePickerMonthNames(t *testing.T) {
 	v := ui.NewSignal(time.Date(2024, time.March, 15, 9, 30, 0, 0, time.UTC))
