@@ -503,9 +503,12 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
 		// No text has come into view yet: -1, not the text's start.
 		ed.revealAt, ed.revealed = -1, -1
 	}
-	if ed.view.lineHeight == 0 {
-		ed.view.setStyle(o.font, o.lineHeight, 1, ed.tabSize())
+	// Snap line heights to the window's pixels before the first paint.
+	scale := ed.scaleOr1()
+	if ed.c != nil {
+		scale = ed.c.Scale().Peek() * ui.Untrack(ed.c.Zoom)
 	}
+	ed.view.setStyle(o.font, o.lineHeight, scale, ed.tabSize())
 }
 
 func (ed *editor) buf() *Buffer { return ed.view.buf }
