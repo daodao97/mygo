@@ -104,6 +104,9 @@ jobs:
             ip=$(curl -fsS --retry 3 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=$h&type=A" | jq -r '[.Answer[]? | select(.type == 1) | .data][0] // empty' || true)
             if [ -n "$ip" ]; then echo "$ip $h" | sudo tee -a /etc/hosts; fi
           done
+          # The image's source of Microsoft's packages, which has none of
+          # these, answers 403 now and then, which fails apt-get update.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           debs=$(apt-get install --print-uris -qq -y --no-install-recommends $LINUX_PACKAGES | awk '{print $2}' | sort | sha256sum | cut -c1-16)
           echo "prefix=apt-$ImageOS-${{ runner.arch }}-" >> "$GITHUB_OUTPUT"
