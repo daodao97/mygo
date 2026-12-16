@@ -1765,9 +1765,6 @@ func shortcutText(mods Modifiers, key Key) string {
 	if name == "" {
 		return ""
 	}
-	if len(name) == 1 {
-		name = strings.ToUpper(name)
-	}
 	var b strings.Builder
 	if platform.MacKeys || platform.MacBrowser {
 		if platform.MacBrowser {
@@ -1824,7 +1821,7 @@ var macKeySymbols = map[Key]string{
 func keyName(k Key) string {
 	switch {
 	case k >= KeyA && k <= KeyZ:
-		return string(rune('a' + k - KeyA))
+		return string(rune('A' + k - KeyA))
 	case k >= Key0 && k <= Key9:
 		return string(rune('0' + k - Key0))
 	case k >= KeyF1 && k <= KeyF12:
