@@ -1712,7 +1712,7 @@ func (e *dwrite) decorate(r decoRange) []Stroke {
 		x0, x1 := r.span(i, j)
 		var top, thick float32
 		if r.d == Underline {
-			top = float32(math.Round(float64(base))) + float32(math.Round(float64(-f.underlineTop*s)))
+			top = e.baseline(base) + float32(math.Round(float64(-f.underlineTop*s)))
 			thick = f.underlineThick * s
 		} else {
 			top = base - f.strikeTop*s
@@ -1728,7 +1728,7 @@ func (e *dwrite) decorate(r decoRange) []Stroke {
 func eighths(v float32) float32 { return float32(math.Ceil(float64(v)*8-0.5)) / 8 }
 
 // baseline is the nearest whole pixel, where DirectWrite snaps baselines.
-func (e *dwrite) baseline(y float32) float32 { return float32(math.Round(float64(y))) }
+func (e *dwrite) baseline(y float32) float32 { return nearest(y) }
 
 func (e *dwrite) glyph(f *Font, id uint32, scale, dx float32, _ Shade, subpixel bool) bitmap {
 	return e.hinted(f, id, scale, dx, subpixel, true)

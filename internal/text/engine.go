@@ -8,6 +8,7 @@
 package text
 
 import (
+	"math"
 	"runtime"
 	"slices"
 	"strconv"
@@ -471,3 +472,9 @@ func utf8Text(runes []rune) (text []byte, index []int) {
 	index = append(index, len(runes))
 	return text, index
 }
+
+// nearest returns the whole pixel nearest to a baseline y, halves and what
+// is a thousandth short of them down the screen, so that text moved by
+// whole pixels, which are not exact in DIPs at a scale as 1.5, stays on the
+// same pixel of what moves.
+func nearest(y float32) float32 { return float32(math.Floor(float64(y) + 0.5 + 1e-3)) }

@@ -612,7 +612,7 @@ func reorder(cs []cluster, rtl bool) []cluster {
 // Skia, which draws the text of Chrome's canvases, places glyphs.
 func (e *clusterEngine) positions(*Font, float32, bool) (int, bool) { return 4, true }
 
-func (e *clusterEngine) baseline(y float32) float32 { return float32(math.Round(float64(y))) }
+func (e *clusterEngine) baseline(y float32) float32 { return nearest(y) }
 
 // join: browsers' canvases blend each glyph of a run in turn (Skia).
 func (e *clusterEngine) join() bool { return false }

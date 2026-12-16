@@ -1102,8 +1102,11 @@ func (p *Painter) snap(r Rect) scene.Rect {
 // round rounds v to the nearest whole number, halves up, so that what
 // moves by whole pixels rounds as it did where it was (Painter.copyMoved):
 // math.Round's halves away from zero put an edge at -10.5 at -11, and at
-// 112, not 111, 122 pixels lower.
-func round(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
+// 112, not 111, 122 pixels lower. A thousandth of a pixel short of a half
+// is a half: an offset of whole pixels in DIPs, as a layer's corner or a
+// scroll offset, is not exact at a scale as 1.5, and what it moves would
+// round down where it rounded up.
+func round(v float32) float32 { return float32(math.Floor(float64(v) + 0.5 + 1e-3)) }
 
 func (p *Painter) radii(r float32) [4]float32 {
 	r *= p.scale
