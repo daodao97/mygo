@@ -659,7 +659,7 @@ func (e *engine) pressOutside(p Point) bool {
 		}
 		if e.inPanel(l, p) || e.hitIn(l.root, p, 0, 0) != 0 ||
 			l.anchor != 0 && e.alive(l.anchor, l.anchorGen) && (e.shownBox(l.anchor).Contains(p) || e.within(slop, l.anchor)) ||
-			e.within(slop, l.root) {
+			e.within(slop, l.root) || e.onBarIn(l, p) {
 			break
 		}
 		if l.flags&layerOutside != 0 && l.dismiss != nil {
@@ -678,6 +678,15 @@ func (e *engine) pressOutside(p Point) bool {
 		e.layout()
 	}
 	return false
+}
+
+// onBarIn reports whether p is on a scroll bar in l. A bar takes its
+// presses though nothing there takes a click, as the bare parts of a
+// modal layer's panel do not.
+func (e *engine) onBarIn(l *layer, p Point) bool {
+	_, under := e.hitUnder(p)
+	id, _, _ := e.barAt(under, p)
+	return id != 0 && e.within(id, l.root)
 }
 
 func (e *engine) needsLayout() bool {
