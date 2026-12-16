@@ -4044,7 +4044,10 @@ closed window is retained.
   `childMoved` hears of moves of anything below it (a toolbar takes its look off
   what leaves and puts it on what comes, and drops what leaves its overflow
   menu). A focused control keeps focus while the ancestors that gained or
-  lost it update their FocusWithin styles and readers. The next frame lays it out
+  lost it update their FocusWithin styles and readers, unless it is now
+  in a disabled, hidden, invisible or inert element, which takes the focus off
+  it; a disabled one ends a press on it too. If the pointer was on it, the next
+  frame hovers the ancestors it has now (`hoverLost`). That frame lays it out
   and paints it where it now is.
 - **Style attributes** (`style`, `internal/styleattr`, `ui/styleattrs.go`).
   An app styles an element with attributes of package `style` (imported

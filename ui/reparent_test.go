@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -488,6 +490,127 @@ func TestReparentFocusedSubtree(t *testing.T) {
 	prev = runs
 	if !button.ReparentTo(right) || runs != prev || panel.FocusWithin() {
 		t.Fatal("moving up a level woke a shared ancestor or left focus in the panel")
+	}
+}
+
+// TestReparentHovered moves what the pointer is over, which stays where
+// it is: what held it is left, and what holds it now is entered.
+func TestReparentHovered(t *testing.T) {
+	var left, right, card Element
+	var in []string
+	tt := NewTester(func() {
+		over := func(name string) func(bool) {
+			return func(on bool) { in = append(in, fmt.Sprint(name, " ", on)) }
+		}
+		Column().Children(func() {
+			left = Column().OnHover(over("left")).Children(func() {
+				card = Button("Card").Style(style.Height(30))
+			})
+			right = Column().OnHover(over("right"))
+		})
+	}, 200, 200)
+	tt.MoveTo(Point{50, 15})
+	tt.Frame()
+	in = nil
+	if !card.ReparentTo(right) {
+		t.Fatal("move failed")
+	}
+	tt.Frame()
+	if got := strings.Join(in, ", "); got != "left false, right true" {
+		t.Errorf("moved under the pointer: %q", got)
+	}
+	if tt.e.n(left.id).state&stateHover != 0 || tt.e.n(right.id).state&stateHover == 0 || tt.e.n(card.id).state&stateHover == 0 {
+		t.Error("the Hover styles stayed on the old parent")
+	}
+}
+
+// TestReparentFocusedIntoOff moves an input with the focus where nothing
+// takes it: the focus goes, as when its new parent turns so around it.
+func TestReparentFocusedIntoOff(t *testing.T) {
+	for name, off := range map[string]func(el Element){
+		"disabled":  func(el Element) { el.Disabled(true) },
+		"hidden":    func(el Element) { el.Hidden(true) },
+		"inert":     func(el Element) { el.IgnoreInput(true) },
+		"invisible": func(el Element) { el.Style(style.Invisible(true)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := NewSignal("a")
+			var left, right Element
+			var input Element
+			within := false
+			rightSaw := false
+			tt := NewTester(func() {
+				left = Column().Children(func() { input = TextInput(text).Element })
+				right = Column()
+				off(right)
+				Effect(func() { within = left.FocusWithin() || right.FocusWithin() })
+				Effect(func() {
+					if right.FocusWithin() {
+						rightSaw = true
+					}
+				})
+			}, 200, 200)
+			input.Focus()
+			tt.Frame()
+			if !input.Focused() || !within {
+				t.Fatal("the input did not start focused")
+			}
+			if !input.ReparentTo(right) {
+				t.Fatal("move failed")
+			}
+			tt.Frame()
+			tt.Type("b")
+			if input.Focused() || within || rightSaw || text.Peek() != "a" {
+				t.Errorf("focused %v, within %v, rightSaw %v, text %q", input.Focused(), within, rightSaw, text.Peek())
+			}
+		})
+	}
+}
+
+// TestReparentUnderPointer moves an unhovered element into a fixed-size
+// parent under the pointer at the same local coordinates: the next frame
+// rehovers before painting so the Hover style applies on that first frame.
+func TestReparentUnderPointer(t *testing.T) {
+	var right, card Element
+	tt := NewTester(func() {
+		Column().Children(func() {
+			right = Column().Style(style.Width(200), style.Height(100))
+			Column().Style(style.Width(200), style.Height(100)).Children(func() {
+				card = Button("Card").Style(style.Width(200), style.Height(30))
+			})
+		})
+	}, 200, 200)
+	tt.MoveTo(Point{50, 15})
+	tt.Frame()
+	if !card.ReparentTo(right) {
+		t.Fatal("move failed")
+	}
+	if tt.e.moved == tt.e.hoverMoved {
+		t.Error("reparent did not mark geometry moved for pre-paint rehover")
+	}
+	tt.Frame()
+	if tt.e.n(card.id).state&stateHover == 0 {
+		t.Error("card moved under the pointer did not hover")
+	}
+}
+
+// TestReparentPressedIntoDisabled moves a button pressed into a disabled
+// element: the press ends without a click.
+func TestReparentPressedIntoDisabled(t *testing.T) {
+	var button, right Element
+	var got []PointerEventKind
+	tt := NewTester(func() {
+		Column().Children(func() {
+			button = Button("Go").OnPointer(func(ev PointerEvent) { got = append(got, ev.Kind) })
+		})
+		right = Column().Disabled(true)
+	}, 200, 200)
+	tt.Press(Point{50, 10}, 0)
+	if !button.ReparentTo(right) {
+		t.Fatal("move failed")
+	}
+	if len(got) != 2 || got[1] != PointerCancel || tt.e.pressed != 0 {
+		t.Errorf("the press went on: %v", got)
 	}
 }
 

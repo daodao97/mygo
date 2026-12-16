@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/egoist/mygo/internal/reactive"
+import (
+	"slices"
+
+	"github.com/egoist/mygo/internal/reactive"
+)
 
 // ReparentTo moves the element to the end of parent's children, keeping
 // its node, state and bindings. It reports whether the element is there
@@ -90,6 +94,7 @@ func (el Element) reparent(parent Element, before nodeID) bool {
 
 	e.unlink(id)
 	e.insert(pid, id, before)
+	e.moved++
 	e.restyleMoved(id)
 	if e.rtlAt(id) != oldRTL || e.textStyleOf(id) != oldText {
 		// It inherits another font, size, color or direction: its texts
@@ -117,30 +122,75 @@ func (el Element) reparent(parent Element, before nodeID) bool {
 	}
 	notify(old)
 	notify(pid)
-	// The focused control stays focused. Only its ancestors changed.
-	if old != pid && e.within(e.focused, id) {
-		was := e.withinChain
-		e.moveWithin(e.focused)
-		if e.wakeFocus != nil {
-			// Both parents may already have held the focus (moving a
-			// button up one level). Wake only ancestors that gained or
-			// lost it, after the styles and container state are current.
-			now := e.withinChain
+	if old != pid {
+		e.syncLayers()
+		e.movedInput(id)
+	}
+	return true
+}
+
+// movedInput follows the pointer and the keyboard once id, in another
+// parent now, moved with what they are on.
+func (e *engine) movedInput(id nodeID) {
+	if e.within(e.hovered, id) {
+		// The pointer may stay on it: the frame leaves what held it and
+		// enters what holds it now (rehover).
+		e.hoverLost = true
+	}
+	if e.within(e.pressed, id) && e.disabledIn(e.pressed, 0) {
+		e.cancelPress(e.pointer)
+	}
+	if f := e.focused; e.within(f, id) {
+		if e.disabledIn(f, 0) || !e.shown(f) || e.inert(f) || e.invisible(f) {
+			// Where it is now, nothing takes the focus (setFocus).
+			// Snapshot the old chain before setFocus so its ancestors
+			// wake too (f already has its new parent) without giving
+			// the destination FocusWithin along the way.
+			var was []movingRef
+			if e.wakeFocus != nil {
+				was = slices.Clone(e.withinChain)
+			}
 			reactive.Batch(func() {
+				e.setFocus(e.focusOutside(id), false)
 				for _, r := range was {
-					if !hoverHas(now, r) && e.alive(r.id, r.gen) {
-						e.wakeFocus(r.id, r.id)
-					}
-				}
-				for _, r := range now {
-					if !hoverHas(was, r) {
+					if e.alive(r.id, r.gen) && !e.within(e.focused, r.id) {
 						e.wakeFocus(r.id, r.id)
 					}
 				}
 			})
+		} else {
+			// The focused control stays focused. Only its ancestors changed.
+			was := e.withinChain
+			e.moveWithin(f)
+			if e.wakeFocus != nil {
+				// Both parents may already have held the focus (moving a
+				// button up one level). Wake only ancestors that gained or
+				// lost it, after the styles and container state are current.
+				now := e.withinChain
+				reactive.Batch(func() {
+					for _, r := range was {
+						if !hoverHas(now, r) && e.alive(r.id, r.gen) {
+							e.wakeFocus(r.id, r.id)
+						}
+					}
+					for _, r := range now {
+						if !hoverHas(was, r) {
+							e.wakeFocus(r.id, r.id)
+						}
+					}
+				})
+			}
 		}
 	}
-	return true
+}
+
+func (e *engine) invisible(id nodeID) bool {
+	for ; id != 0; id = e.n(id).parent {
+		if e.style(id).Invisible {
+			return true
+		}
+	}
+	return false
 }
 
 // childReleaser is a container that may refuse to let a child go. It

@@ -402,7 +402,8 @@ reported as one that prints the same.
 `ReparentTo` moves an element, with what is inside it, to the end of
 another parent, and `ReparentBefore` before one of that parent's
 children. Nothing is made again: a text input keeps what was typed and
-its selection, a scroll view its offset, a focused control the focus.
+its selection, a scroll view its offset, a focused control the focus,
+unless it moves into what is disabled or hidden.
 The next frame lays it out and paints it where it now is:
 
 ```go
