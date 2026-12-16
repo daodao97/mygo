@@ -1,5 +1,7 @@
 package reactive
 
+import "slices"
+
 // Owner is what memos, effects and other owners belong to: a component, a
 // branch of a Show, a row of a For. Disposing it disposes what it owns,
 // innermost and last made first, and runs its cleanups.
@@ -313,6 +315,9 @@ func fail(n *node, err any) bool {
 			continue
 		}
 		n.status &^= held
+		if n.kind == kindMemo && n.status&failed == 0 {
+			failedMemos = append(failedMemos, n)
+		}
 		n.status |= failed
 		if load != nil && load != o {
 			block(n)
@@ -336,10 +341,40 @@ func settled(n *node) {
 // recovered says that n failed no more.
 func recovered(n *node) {
 	n.status &^= failed
+	if n.kind == kindMemo {
+		failedMemos = slices.DeleteFunc(failedMemos, func(m *node) bool { return m == n })
+	}
 	if o := boundaryOf(n.owner, false); o != nil && o.bound.Recover != nil {
 		fn := o.bound.Recover
 		Untrack(func() struct{} { fn(Node{n}); return struct{}{} })
 	}
+}
+
+// failedMemos are the memos that failed in their turn of a flush.
+var failedMemos []*node
+
+// settleUnread settles the failed memos that no effect reads any more,
+// itself or through other memos: nothing would compute them again, nor
+// end their failure.
+func settleUnread() {
+	for {
+		i := slices.IndexFunc(failedMemos, func(m *node) bool { return !watched(m) })
+		if i < 0 {
+			return
+		}
+		settled(failedMemos[i])
+	}
+}
+
+// watched reports whether an effect reads memo m, itself or through other
+// memos.
+func watched(m *node) bool {
+	for l := m.subs; l != nil; l = l.nextSub {
+		if l.obs.kind != kindMemo || watched(l.obs) {
+			return true
+		}
+	}
+	return false
 }
 
 // block tells n's loading boundary that it waits for n.

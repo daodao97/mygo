@@ -3903,7 +3903,8 @@ closed window is retained.
     showed) and its nearest `Boundary.Wait` is told; an error marks it
     `failed` and goes to the nearest `Boundary.Fail`, as a panic does.
     When it next runs through, `settled` tells `Ready` or `Recover`, which
-    is how `ui.Loading` reveals and `ui.Errored` heals by itself;
+    is how `ui.Loading` reveals and `ui.Errored` heals by itself; a failed
+    memo settles too once no effect reads it (`settleUnread`);
     `Node.Retry` (an Errored's reset) asks failed asyncs again
     (`OnRetry`) and reruns. The read path pays one byte test when nothing
     is pending. `IsPending(fn)` runs fn under a probe node and follows the
