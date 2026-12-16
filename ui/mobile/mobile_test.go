@@ -849,3 +849,115 @@ func TestActionSheet(t *testing.T) {
 		}
 	}
 }
+
+// Right to left, as the window turns and in an element given the
+// direction, a PageView shows its page, the next on its left, and a
+// finger going right turns to it.
+func TestPageViewRightToLeft(t *testing.T) {
+	for _, whole := range []bool{true, false} {
+		page := ui.NewSignal(0)
+		tt := ui.NewTester(func() {
+			el := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+			if !whole {
+				el.Direction(ui.RightToLeft)
+			}
+			el.Children(func() {
+				PageView(page, 4, func(i int) {
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Label(string(rune('a' + i)))
+				})
+			})
+		}, 400, 300)
+		if whole {
+			tt.SetDirection(ui.RightToLeft)
+		}
+		at := func(i int) float32 {
+			r, ok := tt.Find(string(rune('a' + i)))
+			if !ok {
+				t.Fatalf("whole %v: page %d is not made", whole, i)
+			}
+			return r.X
+		}
+		for p := range 4 {
+			page.Set(p)
+			advance(tt, time.Second)
+			if x := at(p); abs(x) > 0.5 {
+				t.Errorf("whole %v: page %d shows at %v", whole, p, x)
+			}
+			if p < 3 {
+				if x := at(p + 1); abs(x+400) > 0.5 {
+					t.Errorf("whole %v: page %d, after the one shown, is at %v", whole, p+1, x)
+				}
+			}
+		}
+		left, right := ui.Point{X: 100, Y: 150}, ui.Point{X: 300, Y: 150}
+		page.Set(1)
+		advance(tt, time.Second)
+		flick(tt, left, right)
+		if p := page.Peek(); p != 2 {
+			t.Errorf("whole %v: thrown to the right from page 1: page %d", whole, p)
+		}
+		flick(tt, right, left)
+		if p := page.Peek(); p != 1 {
+			t.Errorf("whole %v: thrown to the left from page 2: page %d", whole, p)
+		}
+		// Past the first page it follows less far, and comes back.
+		page.Set(0)
+		advance(tt, time.Second)
+		tt.FingerDown(right)
+		for x := right.X; x >= left.X; x -= 20 {
+			tt.FingerMove(ui.Point{X: x, Y: 150})
+			tt.Advance(16 * time.Millisecond)
+		}
+		if x := at(0); x < -80 || x > -20 {
+			t.Errorf("whole %v: pulled 200 past the first page, it is at %v", whole, x)
+		}
+		tt.FingerUp(left)
+		advance(tt, time.Second)
+		if x := at(0); page.Peek() != 0 || abs(x) > 0.5 {
+			t.Errorf("whole %v: let go past the first page: page %d at %v", whole, page.Peek(), x)
+		}
+	}
+}
+
+// Right to left, a Switch that is on has its knob on the left, as
+// UISwitch's.
+func TestSwitchRightToLeft(t *testing.T) {
+	on := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() { Switch(on, "Wi-Fi") })
+		ui.Row().Direction(ui.RightToLeft).Style(style.Width(style.Fill)).Children(func() { Switch(on, "Bluetooth") })
+	}, 200, 120)
+	// knob says which end of the switch the knob's white is at.
+	knob := func(label string) string {
+		advance(tt, time.Second)
+		r, _ := tt.Find(label)
+		img := tt.Image()
+		scale := float32(img.Bounds().Dx()) / 200
+		white := func(x float32) bool {
+			r, g, b, _ := img.At(int(x*scale), int((r.Y+r.H/2)*scale)).RGBA()
+			return r>>8 == 255 && g>>8 == 255 && b>>8 == 255
+		}
+		switch l, e := white(r.X+r.H/2), white(r.X+r.W-r.H/2); {
+		case l && !e:
+			return "left"
+		case e && !l:
+			return "right"
+		}
+		return "?"
+	}
+	for _, want := range []struct {
+		d       ui.Direction
+		off, on string
+	}{{ui.LeftToRight, "left", "right"}, {ui.RightToLeft, "right", "left"}} {
+		tt.SetDirection(want.d)
+		on.Set(false)
+		off, given := knob("Wi-Fi"), knob("Bluetooth")
+		on.Set(true)
+		if turned := knob("Wi-Fi"); off != want.off || turned != want.on {
+			t.Errorf("%v: the knob is on the %s off and the %s on", want.d, off, turned)
+		}
+		if turned := knob("Bluetooth"); given != "right" || turned != "left" {
+			t.Errorf("%v around one given right to left: its knob is on the %s off and the %s on", want.d, given, turned)
+		}
+	}
+}
