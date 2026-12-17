@@ -1020,6 +1020,10 @@ func (ed *editor) PointerCursor(x, y float32) style.CursorShape {
 	case ed.link[1] > ed.link[0], y < ed.stickyHeight():
 		return style.CursorPointer
 	case ed.region == regionText:
+		// A fold's placeholder unfolds when clicked (pointerDown).
+		if _, ok := ed.foldPlaceholderAt(ed.toContent(x, y)); ok {
+			return style.CursorPointer
+		}
 		return style.CursorText
 	}
 	return style.CursorDefault

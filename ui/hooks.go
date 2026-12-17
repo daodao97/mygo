@@ -124,7 +124,8 @@ func (c textClient) inputState() platform.TextInputState {
 // it has it (OnKey hears the keys). A tc with a method PointerCursor(x, y
 // float32) Cursor tells the cursor where the pointer is over the element
 // or what is in it, at (x, y) in the element's box, 0 for the element's
-// own: a hand over a link. One with a method Command(name string, run
+// own: a hand over a link. Over an element inside it that sets a cursor,
+// that one shows. One with a method Command(name string, run
 // bool) bool takes the commands of the Edit and Format menus while it has
 // the focus ("copy", "paste", "bold", "alignCenter"…, as
 // platform.SurfaceCommand names them), which on macOS take their keys
