@@ -13,7 +13,7 @@ const (
 	fullReach48    = 48
 	fullCutoff48   = 22000.0 / 48000.0
 	fullReach44    = 72
-	fullCutoff44   = 21200.0 / 44100.0
+	fullCutoff44   = 21100.0 / 44100.0
 	maxFullPhases  = 640
 	fullCacheLimit = 16
 

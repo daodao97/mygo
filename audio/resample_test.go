@@ -288,6 +288,14 @@ func TestFullPassband(t *testing.T) {
 }
 
 func TestFullStopband(t *testing.T) {
+	for _, src := range []int{48000, 88200, 96000} {
+		out := fullTones(t, src, 44100, 1000, 22100)
+		db := hannDB(out, 44100, 1, 22000)
+		t.Logf("%d->44100: 22100 Hz alias at 22000 Hz: %.3f dB", src, db)
+		if !(db <= -65) {
+			t.Errorf("%d->44100: 22100 Hz alias exceeds -65 dB", src)
+		}
+	}
 	for _, r := range fullRates {
 		tones := []int{24500, 25000, 30000, 33625, 40000, 60000, 90000}
 		if r.out == 44100 {
