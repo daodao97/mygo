@@ -77,29 +77,56 @@ func Show[V BoolValue](cond V, then func(), otherwise ...func()) {
 	id := g.id
 	e := c.e
 	read, changes := boolReader(cond)
-	build := func(on bool) {
-		fn := then
-		if !on {
-			fn = nil
-			if len(otherwise) > 0 {
-				fn = otherwise[0]
-			}
+	branch := func(on bool) func() {
+		if on {
+			return then
 		}
-		if fn != nil {
-			c.in(id, 0, fn)
+		if len(otherwise) > 0 {
+			return otherwise[0]
 		}
+		return nil
 	}
 	if !changes {
-		build(read())
+		if fn := branch(read()); fn != nil {
+			c.in(id, 0, fn)
+		}
 		return
 	}
 	e.n(id).grp |= groupBoundary
+	var shown *reactive.Owner
+	dispose := func() {
+		if shown != nil {
+			shown.Dispose()
+			shown = nil
+		}
+	}
+	reactive.OnCleanup(dispose)
+	alive := func() bool {
+		if g.Valid() {
+			return true
+		}
+		dispose()
+		return false
+	}
 	// apply runs as cond changes, and again after a branch panicked (an
 	// Errored's reset), with the same value: either way what the group
 	// holds goes, the other branch or what the one that panicked made.
-	watchWhile(g.Valid, read, func(on, _ bool) {
-		e.clearGroup(id)
-		build(on)
+	// The old elements leave before their owner's cleanups run, so blur
+	// and hover handlers run while what they are made of still works.
+	watchWhile(alive, read, func(on, _ bool) {
+		old := shown
+		shown = nil
+		func() {
+			if old != nil {
+				defer old.Dispose()
+			}
+			e.clearGroup(id)
+		}()
+		if fn := branch(on); fn != nil {
+			o := reactive.NewRoot()
+			shown = o
+			o.Run(func() { c.in(id, 0, fn) })
+		}
 	}, func(a, b bool) bool { return a == b })
 }
 
@@ -298,25 +325,33 @@ func (d *dynamic) run(fn func()) {
 	}
 	done = true
 	untracked(func() {
-		if d.shown != nil {
-			d.shown.Dispose()
-		}
+		old := d.shown
 		d.shown = o
 		if g == id {
+			if old != nil {
+				old.Dispose()
+			}
 			return
 		}
 		// What showed goes, after its Exit if it has one, and what
-		// fn made takes its place.
-		for k := e.n(id).first; k != 0; {
-			next := e.n(k).next
-			if k != g && e.n(k).flags&flagExiting == 0 {
-				if inspectorBuilt && d.rk != nil {
-					d.rk.log.leaving(d, k)
-				}
-				e.depart(k)
+		// fn made takes its place. It leaves before its owner's cleanups
+		// run: the focus, the press and the hover move out of it while
+		// what it is made of still works, as an editor's blur needs.
+		func() {
+			if old != nil {
+				defer old.Dispose()
 			}
-			k = next
-		}
+			for k := e.n(id).first; k != 0; {
+				next := e.n(k).next
+				if k != g && e.n(k).flags&flagExiting == 0 {
+					if inspectorBuilt && d.rk != nil {
+						d.rk.log.leaving(d, k)
+					}
+					e.depart(k)
+				}
+				k = next
+			}
+		}()
 		for k := e.n(g).first; k != 0; {
 			next := e.n(k).next
 			e.unlink(k)

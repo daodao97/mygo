@@ -229,24 +229,37 @@ func (e *engine) popLayer(l *layer) {
 	}
 	had := e.focused != 0 && e.within(e.focused, l.root)
 	visible := e.focusVisible
+	owner, root := l.owner, l.root
+	// Its elements leave before the layer's cleanups run, so blur and
+	// hover handlers run while what they are made of still works.
+	var leaving bool
+	func() {
+		defer owner.Dispose()
+		if slices.Index(e.layers, l) >= 0 && e.motion != nil {
+			leaving = e.motion.leaveLayer(e, l)
+		}
+	}()
 	i := slices.Index(e.layers, l)
-	l.owner.Dispose()
-	if i >= 0 && e.motion != nil && e.motion.leaveLayer(e, l) {
+	if leaving {
 		// Its elements go to their Exit in a layer of their own, in its
 		// place, which takes no input; l can open again meanwhile.
 		// It keeps the side it was on, which its pose grows from, and
 		// the theme it showed in.
 		if e.themed {
-			if t := e.scopedTheme(l.root); t != nil {
-				e.x(l.root).theme = t
+			if t := e.scopedTheme(root); t != nil {
+				e.x(root).theme = t
 			}
 		}
-		e.layers[i] = &layer{root: l.root, flags: layerNoInput, ghost: true, at: l.at, side: l.side}
+		if !l.open && i >= 0 {
+			e.layers[i] = &layer{root: root, flags: layerNoInput, ghost: true, at: l.at, side: l.side}
+		} else {
+			e.retire(root)
+		}
 	} else {
-		if i >= 0 {
+		if !l.open && i >= 0 {
 			e.layers = slices.Delete(e.layers, i, i+1)
 		}
-		e.retire(l.root)
+		e.retire(root)
 	}
 	e.restack = true
 	e.wake()
@@ -257,7 +270,9 @@ func (e *engine) popLayer(l *layer) {
 			e.setFocus(0, false)
 		}
 	}
-	l.root, l.panel = 0, 0
+	if !l.open {
+		l.root, l.panel = 0, 0
+	}
 }
 
 // showLayer opens l while show is true, for as long as the component

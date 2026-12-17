@@ -1064,12 +1064,16 @@ func (ed *editor) onFocus(on bool) {
 		ed.caretsOn = false
 		// A press on a completion takes the focus as it chooses it: the
 		// list closes after, if the editor has not the keyboard again.
-		ed.c.Post(func() {
-			if !ed.focused && ed.complete.open() {
-				ed.complete.close()
-				ed.update()
-			}
-		})
+		if ed.c != nil {
+			ed.c.Post(func() {
+				if !ed.focused && ed.complete.open() {
+					ed.complete.close()
+					ed.update()
+				}
+			})
+		} else if ed.complete.open() {
+			ed.complete.close()
+		}
 		ed.gesture.active = false
 		if ed.markedActive {
 			ed.UnmarkText()
