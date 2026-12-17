@@ -17,10 +17,13 @@ func fakeCanvas(t *testing.T) {
 	}
 	measure := js.FuncOf(func(this js.Value, args []js.Value) any {
 		return map[string]any{
-			"width":                   10 * utf8.RuneCountInString(args[0].String()),
-			"fontBoundingBoxAscent":   8,
-			"fontBoundingBoxDescent":  2,
-			"actualBoundingBoxAscent": 5,
+			"width":                    10 * utf8.RuneCountInString(args[0].String()),
+			"fontBoundingBoxAscent":    8,
+			"fontBoundingBoxDescent":   2,
+			"actualBoundingBoxAscent":  5,
+			"actualBoundingBoxDescent": 2,
+			"actualBoundingBoxLeft":    0,
+			"actualBoundingBoxRight":   10,
 		}
 	})
 	getContext := js.FuncOf(func(this js.Value, args []js.Value) any {
@@ -144,4 +147,50 @@ func TestCanvasBreakAll(t *testing.T) {
 		t.Errorf("Arabic with BreakAll: %q, want [\"مرح\" \"با\"]", got)
 	}
 	checkLines(t, l)
+}
+
+// An enlarged glyph grows the scratch canvas. Resizing resets the canvas
+// state, including fontKerning. The next measurement must still honor
+// the requested kerning even if it matches the previous setting.
+func TestCanvasKerningAfterResize(t *testing.T) {
+	g := js.Global()
+	mock := g.Get("document").IsUndefined() && g.Get("OffscreenCanvas").IsUndefined()
+	fakeCanvas(t)
+	e := newCanvas()
+	if mock {
+		// Node has no canvas. A resize resets the drawing state even
+		// when the new dimensions are the same.
+		reset := js.FuncOf(func(js.Value, []js.Value) any {
+			e.ctx.Set("fontKerning", "auto")
+			return nil
+		})
+		defer reset.Release()
+		for _, key := range []string{"width", "height"} {
+			g.Get("Object").Call("defineProperty", e.canvas, key, map[string]any{"set": reset})
+		}
+		e.ctx.Set("fontKerning", "auto")
+		noop := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+		defer noop.Release()
+		for _, name := range []string{"clearRect", "setTransform", "fillText"} {
+			e.ctx.Set(name, noop)
+		}
+		pixels := js.FuncOf(func(_ js.Value, args []js.Value) any {
+			return map[string]any{"data": g.Get("Uint8ClampedArray").New(4 * args[2].Int() * args[3].Int())}
+		})
+		defer pixels.Release()
+		e.ctx.Set("getImageData", pixels)
+	}
+	if e.ctx.Get("fontKerning").IsUndefined() {
+		t.Skip("browser has no fontKerning")
+	}
+	f := e.font(Style{Size: 24})
+	e.measure(f, "VA", true)
+	e.glyph(f, e.glyphID("W", textRun{}), 8, 0, 0, false)
+	if e.w <= 64 && e.h <= 64 {
+		t.Fatal("glyph did not grow the canvas")
+	}
+	e.measure(f, "TA", true)
+	if got := e.ctx.Get("fontKerning").String(); got != "none" {
+		t.Fatalf("next measurement after resize used %q kerning", got)
+	}
 }
