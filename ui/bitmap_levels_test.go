@@ -197,3 +197,52 @@ func TestBitmapUpdateRedoesLevels(t *testing.T) {
 		t.Errorf("resized to %dx%d, %d levels", w, h, len(bm.levels))
 	}
 }
+
+// Check premultiplied channels independently, including carries at 255,
+// half-way rounding and an unmatched last row or column.
+func TestHalveChannels(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{1, 1}, {4, 2}, {3, 1}, {1, 6}, {8, 8}, {17, 13}, {91, 48}} {
+		w, h := size[0], size[1]
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for i := range img.Pix {
+			img.Pix[i] = byte(255 - (i*41+i/9)%256)
+		}
+		if w == 4 {
+			// White and red blocks exercise maximum sums next to zeroes.
+			for y := range h {
+				for x := range w {
+					c := color.RGBA{255, 255, 255, 255}
+					if x >= 2 {
+						c.G, c.B = 0, 0
+					}
+					img.SetRGBA(x, y, c)
+				}
+			}
+		}
+		level := halve(NewBitmap(img).img)
+		for y := range level.H {
+			for x := range level.W {
+				for ch := range 4 {
+					total := 0
+					for dy := range 2 {
+						for dx := range 2 {
+							total += int(img.Pix[img.PixOffset(min(2*x+dx, w-1), min(2*y+dy, h-1))+ch])
+						}
+					}
+					if got, want := level.Pix[(y*level.W+x)*4+ch], byte((total+2)/4); got != want {
+						t.Fatalf("%dx%d pixel (%d,%d), channel %d: got %d want %d", w, h, x, y, ch, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkHalve1200(b *testing.B) {
+	img := NewBitmap(image.NewRGBA(image.Rect(0, 0, 1200, 1200))).img
+	dst := halve(img)
+	for b.Loop() {
+		halveInto(dst, img)
+	}
+}
