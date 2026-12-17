@@ -88,6 +88,8 @@ type renderer struct {
 	// ink holds which cells of a transformed mask's pixels its ink may
 	// reach (inkCells).
 	ink []bool
+	// Only scaled images allocate this per-band scratch.
+	imageScale *imageScaleScratch
 }
 
 // Render draws s into dst, which must be s.Width×s.Height.
@@ -1701,6 +1703,9 @@ func (r *renderer) image(op *scene.Op) {
 	round := hasRadii(radii)
 	sx, sy := op.Src.W/op.Rect.W, op.Src.H/op.Rect.H
 	x0, y0, x1, y1 := r.pixelBounds(op.Rect)
+	if !round && !box.continuous && r.scaledImage(op, opacity, sx, sy, x0, y0, x1, y1) {
+		return
+	}
 	for y := y0; y < y1; y++ {
 		row := r.dst.Pix[y*r.dst.Stride:]
 		py := float32(y) + 0.5
