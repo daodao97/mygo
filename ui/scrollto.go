@@ -289,8 +289,18 @@ func (e *engine) scrollStep(id nodeID, xe *nodeExt, dx, dy float32) {
 	e.scrollBy(id, dx, dy)
 }
 
-// stopScroll stops a scroll of id on its way, as the wheel takes over.
+// cancelQueuedScroll lets input take over without interrupting a snap
+// glide that the next notch builds on.
+func (e *engine) cancelQueuedScroll(id nodeID) {
+	if !e.inFrame && e.tracks != nil && id != 0 {
+		e.tracks.cancelAnimation(id)
+	}
+}
+
+// stopScroll lets input take over from both an active scroll and an
+// animated ScrollTo waiting for the next layout.
 func (e *engine) stopScroll(id nodeID) {
+	e.cancelQueuedScroll(id)
 	if e.n(id).flags&flagMoving == 0 {
 		return
 	}

@@ -292,3 +292,108 @@ func TestListInstantScrollStopsAGlide(t *testing.T) {
 		}
 	}
 }
+
+// A layout that extends an ongoing scroll queues the new target between
+// frames. User input in that gap must also cancel the queued retarget.
+func TestTrackScrollWheelInterruptsRetarget(t *testing.T) {
+	for _, precise := range []bool{true, false} {
+		s := NewScrollState()
+		var view Element
+		tt := trackTester(s, &view)
+		a := Animation{Duration: 160 * time.Millisecond, Ease: Linear}
+		s.ScrollTo(0, 400, a)
+		tt.Frame()
+		tt.Advance(64 * time.Millisecond)
+		before := s.Y()
+		if !s.Scrolling() || before < 40 {
+			t.Fatalf("not scrolling, at %g", before)
+		}
+		s.ScrollTo(0, 600, a)
+		tt.Wheel(Point{50, 50}, 0, -40, precise, 0)
+		tt.Advance(time.Second)
+		if got := s.Y(); got != before-40 || s.Scrolling() {
+			t.Errorf("precise %v: retarget took the scroll back, got %g, want %g", precise, got, before-40)
+		}
+		tt.Close()
+	}
+}
+
+// A wheel event can arrive before the first layout that consumes ScrollTo.
+func TestTrackScrollWheelBeforeLayout(t *testing.T) {
+	for _, precise := range []bool{true, false} {
+		s := NewScrollState()
+		var view Element
+		tt := trackTester(s, &view)
+		tt.Frame()
+		s.ScrollTo(0, 600, Animation{Duration: 160 * time.Millisecond, Ease: Linear})
+		tt.Wheel(Point{50, 50}, 0, 40, precise, 0)
+		tt.Advance(time.Second)
+		if s.Y() != 40 || s.Scrolling() {
+			t.Errorf("precise %v: wheel stopped at %g, want 40", precise, s.Y())
+		}
+		tt.Close()
+	}
+}
+
+func TestTrackScrollThumbInterruptsRetarget(t *testing.T) {
+	s := NewScrollState()
+	var view Element
+	tt := trackTester(s, &view)
+	defer tt.Close()
+	tt.Frame()
+	a := Animation{Duration: 160 * time.Millisecond, Ease: Linear}
+	s.ScrollTo(0, 400, a)
+	tt.Frame()
+	tt.Advance(64 * time.Millisecond)
+	tt.MoveTo(Point{50, 50})
+	id := view.node()
+	thumb := tt.e.barGeometry(id, tt.e.absRect(id)).v
+	s.ScrollTo(0, 600, a)
+	tt.Press(Point{thumb.X + thumb.W/2, thumb.Y + thumb.H/2}, 0)
+	if tt.e.barDrag.id != id {
+		t.Fatal("missed the thumb")
+	}
+	held := s.Y()
+	tt.Advance(time.Second)
+	if s.Y() != held || s.Scrolling() {
+		t.Errorf("held thumb moved from %g to %g", held, s.Y())
+	}
+}
+
+func TestTrackScrollWheelKeepsOtherRequests(t *testing.T) {
+	first, second := NewScrollState(), NewScrollState()
+	tt := NewTester(func() {
+		for _, s := range []*ScrollState{first, second} {
+			ScrollView().TrackScroll(s).Style(style.Height(100)).Children(func() {
+				Box().Style(style.Height(1000))
+			})
+		}
+	}, 200, 200)
+	defer tt.Close()
+	tt.Frame()
+	first.ScrollTo(0, 300)
+	second.ScrollTo(0, 500, Animation{Duration: 160 * time.Millisecond, Ease: Linear})
+	tt.Wheel(Point{50, 50}, 0, 40, true, 0)
+	tt.Advance(time.Second)
+	if first.Y() != 300 || second.Y() != 500 {
+		t.Errorf("got %g, %g, want 300, 500", first.Y(), second.Y())
+	}
+}
+
+func TestListWheelInterruptsQueuedScroll(t *testing.T) {
+	s := NewScrollState()
+	tt := NewTester(func() {
+		l := List(ints(1000), self, func(int, ListRow) { Box().Style(style.Height(20)) }).RowHeight(20).Style(style.Grow(1))
+		l.TrackScroll(s)
+	}, 200, 100)
+	defer tt.Close()
+	tt.Frame()
+	tt.Wheel(Point{50, 50}, 0, 40, false, 0)
+	tt.Advance(32 * time.Millisecond)
+	s.ScrollTo(0, 600, Animation{Duration: 160 * time.Millisecond, Ease: Linear})
+	tt.Wheel(Point{50, 50}, 0, 40, false, 0)
+	tt.Advance(time.Second)
+	if !near(s.Y(), 80) || s.Scrolling() {
+		t.Errorf("wheel stopped at %g, want 80", s.Y())
+	}
+}

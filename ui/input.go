@@ -1819,10 +1819,9 @@ func (e *engine) hitAny(id nodeID, p Point, ox, oy float32, inert bool) nodeID {
 // scrollBy scrolls a scroll container by (dx, dy), within its content.
 func (e *engine) scrollBy(id nodeID, dx, dy float32) {
 	x := e.x(id)
-	if e.n(id).flags&flagMoving != 0 && x.motion != nil && x.motion.tracks[propScroll] != nil && !e.inFrame {
-		// The wheel, a finger or the keyboard takes over from a scroll
-		// on its way.
-		x.motion.tracks[propScroll] = nil
+	if !e.inFrame {
+		// The wheel, a finger or the keyboard takes over.
+		e.stopScroll(id)
 	}
 	n := e.n(id)
 	sx := max(min(x.scrollX+dx, x.contentW-n.w), 0)

@@ -122,12 +122,22 @@ func (el Element) TrackScroll(s *ScrollState) Element {
 // window, nil until TrackScroll.
 type scrollSyncer interface {
 	sync(presented bool)
+	cancelAnimation(id nodeID)
 }
 
 // scrollTracks are the ScrollStates bound to containers of a window.
 type scrollTracks struct {
 	e      *engine
 	states []*ScrollState
+}
+
+// cancelAnimation leaves instant requests and restored positions alone.
+func (t *scrollTracks) cancelAnimation(id nodeID) {
+	for _, s := range t.states {
+		if s.want && len(s.wantA) != 0 && s.el.node() == id && s.el.c.e == t.e {
+			s.want, s.wantA = false, nil
+		}
+	}
 }
 
 // sync scrolls the containers of the states bound in this window as
