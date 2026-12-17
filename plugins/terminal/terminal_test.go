@@ -367,6 +367,35 @@ func TestSearchWrappedMatch(t *testing.T) {
 	}
 }
 
+// A match ending in a wide character highlights both its cells, even at
+// the right edge or after wrapping to the next row.
+func TestSearchWideCharacter(t *testing.T) {
+	loadLib(t)
+	term, err := New(Options{Conn: newPipe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { View(term).Style(fill) }, 400, 200)
+	cols, _ := term.Size()
+	term.Feed([]byte("x中z\r\n" + strings.Repeat("x", cols-2) + "文🙂!"))
+	for _, tc := range []struct {
+		query string
+		want  []matchSpan
+	}{
+		{"中", []matchSpan{{0, 1, 2, true}}},
+		{"中z", []matchSpan{{0, 1, 3, true}}},
+		{"文", []matchSpan{{1, cols - 2, cols - 1, true}}},
+		{"文🙂", []matchSpan{{1, cols - 2, cols - 1, true}, {2, 0, 1, true}}},
+	} {
+		term.Search(tc.query)
+		waitFor(t, tt, "search to finish", func() bool { return !term.SearchStatus().Searching })
+		if got := term.v.matches; !slices.Equal(got, tc.want) {
+			t.Errorf("search for %q shows at %+v, want %+v", tc.query, got, tc.want)
+		}
+	}
+}
+
 // A search finds the matches in the scrollback and on the screen, selects
 // the newest, highlights those that show, and goes to the older ones,
 // scrolling; OnSearch follows it, and ending it clears the highlights.
