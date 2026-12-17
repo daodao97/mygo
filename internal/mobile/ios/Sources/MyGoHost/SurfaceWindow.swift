@@ -358,6 +358,9 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
                 fingers[key] = nil
             }
         }
+        // A finger landing anywhere puts the edit menu away, as UIKit's text
+        // views do; one on the menu reaches the menu, not this view.
+        hideEditMenu()
         send(t, "down")
         requestFrame()
     }
@@ -439,6 +442,12 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
 
     override var canBecomeFirstResponder: Bool { true }
 
+    /// No keyboard while nothing is edited: the view is the first responder
+    /// then only to show the edit menu of selected text (showMenu), which
+    /// would otherwise bring up a keyboard Go never asked for, and never closes.
+    private lazy var noKeyboard = UIView(frame: .zero)
+    override var inputView: UIView? { editing ? nil : noKeyboard }
+
     func setTextInput(_ c: SetTextInputCall) {
         let wasEditing = editing
         editing = c.active
@@ -454,11 +463,14 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         apply(text: c.text, base: c.base, length: c.length, selStart: c.selStart, selEnd: c.selEnd, markStart: c.markStart, markEnd: c.markEnd)
         if selChanged { inputDelegate?.selectionDidChange(self) }
         if textChanged { inputDelegate?.textDidChange(self) }
-        if editing && (!isFirstResponder || c.show != shows) {
+        if editing && !isFirstResponder {
             becomeFirstResponder()
         } else if !editing && wasEditing && isFirstResponder {
             resignFirstResponder()
-        } else if editing && (traitsChanged || another) {
+        } else if editing && (c.show != shows || traitsChanged || another || !wasEditing) {
+            // Already the first responder, becomeFirstResponder does nothing:
+            // from the edit menu's, without a keyboard, to one, or a tap
+            // asking for the keyboard again, the input views are reloaded.
             reloadInputViews()
         }
         shows = c.show
@@ -546,9 +558,10 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
 
     var hasText: Bool { length > 0 }
 
-    func insertText(_ s: String) { edit(Event.textReplace(id: id, hasRange: false, start: 0, end: 0, text: s)) }
+    func insertText(_ s: String) { hideEditMenu(); edit(Event.textReplace(id: id, hasRange: false, start: 0, end: 0, text: s)) }
 
     func deleteBackward() {
+        hideEditMenu()
         if markStart >= 0 {
             edit(Event.textMark(id: id, hasRange: false, start: 0, end: 0, text: "", selStart: 0, selEnd: 0))
             return
@@ -573,6 +586,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
     func setMarkedText(_ s: String?, selectedRange: NSRange) {
+        hideEditMenu()
         let m = s ?? ""
         edit(Event.textMark(id: id, hasRange: false, start: 0, end: 0, text: m, selStart: selectedRange.location,
                             selEnd: selectedRange.location + selectedRange.length))
@@ -593,6 +607,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
     }
 
     func replace(_ range: UITextRange, withText s: String) {
+        hideEditMenu()
         guard let r = range as? Range else { return }
         edit(Event.textReplace(id: id, hasRange: true, start: r.lo.i, end: r.hi.i, text: s))
     }
@@ -736,15 +751,25 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         return i
     }()
 
+    /// Whether the edit menu shows, which nothing but this view puts away.
+    private var menuShown = false
+
+    func hideEditMenu() {
+        guard menuShown else { return }
+        menuShown = false
+        editMenu.dismissMenu()
+    }
+
     func showMenu(_ c: ShowMenuCall) {
         menuActions = c.actions
+        menuShown = true
         if !isFirstResponder { becomeFirstResponder() }
         let cfg = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: c.x, y: c.y))
         cfg.preferredArrowDirection = .down
         editMenu.presentEditMenu(with: cfg)
     }
 
-    func hideMenu() { editMenu.dismissMenu() }
+    func hideMenu() { hideEditMenu() }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
