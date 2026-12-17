@@ -996,3 +996,27 @@ func TestUnreadableStateIsKept(t *testing.T) {
 		t.Fatalf("state file %q, %v; want it kept as %q", got, err, kept)
 	}
 }
+
+// Answering a prompt must not allow a second response to the same prompt
+// before the view transitions to new buttons, even if a caller re-reads
+// Current() and picks up the incremented Prompt counter.
+func TestPromptCannotBeAnsweredTwiceBeforeViewChanges(t *testing.T) {
+	h := newHarness(t, Options{})
+	s := newSession(h.u, h.u.text(), false)
+	defer s.close()
+
+	s.set(h.u.text().availableView(newRelease("2.0.0", nil), false))
+	v, _ := s.Current()
+	s.Respond(v.Prompt, actionInstall, false)
+	if got := s.wait(); got.action != actionInstall {
+		t.Fatalf("first response = %+v, want actionInstall", got)
+	}
+
+	// Before the next view is set, a second caller reading Current() sees
+	// the same buttons and must not be able to submit another response.
+	fresh, _ := s.Current()
+	s.Respond(fresh.Prompt, actionInstall, false)
+	if len(s.responses) != 0 {
+		t.Fatalf("second response to unchanged prompt was accepted (%d queued)", len(s.responses))
+	}
+}
