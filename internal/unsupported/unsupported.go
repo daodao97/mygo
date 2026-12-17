@@ -208,6 +208,8 @@ func (Network) Status() platform.NetworkStatus { return platform.NetworkStatus{}
 // Secrets does nothing, or reports that it cannot.
 type Secrets struct{}
 
-func (Secrets) SetSecret(string, string, []byte) error { return platform.ErrUnsupported }
-func (Secrets) Secret(string, string) ([]byte, error)  { return nil, platform.ErrUnsupported }
-func (Secrets) DeleteSecret(string, string) error      { return platform.ErrUnsupported }
+func (Secrets) SetSecret(string, string, []byte, platform.SecretOptions) error {
+	return platform.ErrUnsupported
+}
+func (Secrets) Secret(string, string, string) ([]byte, error) { return nil, platform.ErrUnsupported }
+func (Secrets) DeleteSecret(string, string) error             { return platform.ErrUnsupported }

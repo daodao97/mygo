@@ -104,10 +104,12 @@ var calls = []msg{
 	{name: "SetClipboardText", args: []field{f("Text", "string")}},
 	{name: "OpenURL", doc: "opens a URL in the app the system has for it", wait: true, args: []field{f("URL", "string")}, reply: []field{f("OK", "bool")}},
 
-	{name: "SecretGet", wait: true, args: []field{f("Service", "string"), f("Account", "string")},
-		reply: []field{f("Value", "bytes"), f("Found", "bool"), f("Error", "string")}},
-	{name: "SecretSet", wait: true, args: []field{f("Service", "string"), f("Account", "string"), f("Value", "bytes")},
-		reply: []field{f("Error", "string")}},
+	{name: "SecretGet", doc: "the secret, or Pending when reading it asks the user (Prompt the reason): SecretResult answers Req then; Code: 1 canceled, 2 invalidated, 3 unsupported",
+		wait: true, args: []field{f("Service", "string"), f("Account", "string"), f("Req", "int"), f("Prompt", "string")},
+		reply: []field{f("Value", "bytes"), f("Found", "bool"), f("Error", "string"), f("Code", "int"), f("Pending", "bool")}},
+	{name: "SecretSet", doc: "Presence: 0 none, 1 the user (biometry or passcode), 2 biometry as enrolled; Code as SecretGet's; Pending when the host stores it off its UI thread: SecretResult answers Req then",
+		wait: true, args: []field{f("Service", "string"), f("Account", "string"), f("Value", "bytes"), f("ThisDeviceOnly", "bool"), f("Presence", "int"), f("Req", "int")},
+		reply: []field{f("Error", "string"), f("Code", "int"), f("Pending", "bool")}},
 	{name: "SecretDelete", wait: true, args: []field{f("Service", "string"), f("Account", "string")},
 		reply: []field{f("Error", "string")}},
 
@@ -259,6 +261,8 @@ var events = []msg{
 	{name: "MessageBoxResult", args: []field{f("Req", "int"), f("Response", "int")}},
 	{name: "FilesResult", args: []field{f("Req", "int"), f("Paths", "strings"), f("Error", "string")}},
 	{name: "NotifyDone", args: []field{f("Req", "int"), f("Error", "string")}},
+	{name: "SecretResult", doc: "the answer to a SecretGet or SecretSet that was Pending, on any thread",
+		args: []field{f("Req", "int"), f("Value", "bytes"), f("Found", "bool"), f("Error", "string"), f("Code", "int")}},
 	{name: "NotificationClicked", args: []field{f("NotificationID", "string")}},
 
 	// Native UI.

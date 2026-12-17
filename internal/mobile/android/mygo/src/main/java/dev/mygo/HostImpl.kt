@@ -804,7 +804,7 @@ object HostImpl : HostCalls {
         return r
     }
 
-    override fun secretGet(c: SecretGetCall): SecretGetReply = Secrets.get(app, c)
+    override fun secretGet(c: SecretGetCall): SecretGetReply = Secrets.get(app, activity, c)
     override fun secretSet(c: SecretSetCall): SecretSetReply = Secrets.set(app, c)
     override fun secretDelete(c: SecretDeleteCall): SecretDeleteReply = Secrets.delete(app, c)
 

@@ -194,7 +194,16 @@ type Backend struct {
 	// secretError, when set, is what every Secrets call fails with.
 	secretError error
 	// secrets holds the stored secrets by service and account.
-	secrets map[[2]string][]byte
+	secrets map[[2]string]storedSecret
+	// secretPrompt answers the prompts of secrets stored with a presence
+	// (OnSecretPrompt).
+	secretPrompt func(service, account, prompt string) error
+}
+
+// storedSecret is a secret and how it was stored.
+type storedSecret struct {
+	value   []byte
+	options platform.SecretOptions
 }
 
 // New creates a fake backend.
@@ -2158,30 +2167,39 @@ func (s *Surface) Accessibility() (*platform.AccessTree, int) {
 // from any goroutine.
 type secrets struct{ b *Backend }
 
-func (s secrets) SetSecret(service, account string, secret []byte) error {
+func (s secrets) SetSecret(service, account string, secret []byte, options platform.SecretOptions) error {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
 	if s.b.secretError != nil {
 		return s.b.secretError
 	}
 	if s.b.secrets == nil {
-		s.b.secrets = map[[2]string][]byte{}
+		s.b.secrets = map[[2]string]storedSecret{}
 	}
-	s.b.secrets[[2]string{service, account}] = bytes.Clone(secret)
+	s.b.secrets[[2]string{service, account}] = storedSecret{bytes.Clone(secret), options}
 	return nil
 }
 
-func (s secrets) Secret(service, account string) ([]byte, error) {
+func (s secrets) Secret(service, account, prompt string) ([]byte, error) {
 	s.b.mu.Lock()
-	defer s.b.mu.Unlock()
-	if s.b.secretError != nil {
-		return nil, s.b.secretError
-	}
+	failure := s.b.secretError
 	v, ok := s.b.secrets[[2]string{service, account}]
+	answer := s.b.secretPrompt
+	s.b.mu.Unlock()
+	if failure != nil {
+		return nil, failure
+	}
 	if !ok {
 		return nil, platform.ErrSecretNotFound
 	}
-	return bytes.Clone(v), nil
+	// The user answers the prompt, as the system waits for them, outside
+	// the lock.
+	if v.options.Presence != platform.SecretPresenceNone && answer != nil {
+		if err := answer(service, account, prompt); err != nil {
+			return nil, err
+		}
+	}
+	return bytes.Clone(v.value), nil
 }
 
 func (s secrets) DeleteSecret(service, account string) error {
@@ -2200,7 +2218,27 @@ func (b *Backend) StoredSecret(service, account string) ([]byte, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	v, ok := b.secrets[[2]string{service, account}]
-	return bytes.Clone(v), ok
+	return bytes.Clone(v.value), ok
+}
+
+// StoredSecretOptions returns how the secret of service and account was
+// stored.
+func (b *Backend) StoredSecretOptions(service, account string) (platform.SecretOptions, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	v, ok := b.secrets[[2]string{service, account}]
+	return v.options, ok
+}
+
+// OnSecretPrompt answers the system's prompt that reading a secret stored
+// with a presence shows, with prompt, the app's reason: nil as the user
+// passes it, or what Secret fails with, as ErrSecretCanceled. Without fn
+// the user always passes. It may be called from any goroutine, and fn
+// runs on the goroutine reading the secret.
+func (b *Backend) OnSecretPrompt(fn func(service, account, prompt string) error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.secretPrompt = fn
 }
 
 // SetSecretError makes every Secrets call fail with err, or work again
