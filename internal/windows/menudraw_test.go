@@ -432,3 +432,60 @@ func TestPopupItemsAtTheirMonitorsDPI(t *testing.T) {
 		t.Errorf("a menu bar's item measured at %d DPI, want its window's %d", l.dpi, dpiOf(owner))
 	}
 }
+
+func TestCJKFace(t *testing.T) {
+	for _, c := range []struct {
+		label string
+		langs []string
+		want  string
+	}{
+		{"Open the window", []string{"zh-Hans-CN"}, ""},
+		{"新对话", []string{"en-US", "zh-Hans-CN"}, "Microsoft YaHei UI"},
+		{"新对话", []string{"en-US"}, "Microsoft YaHei UI"},
+		{"新对话", []string{"kok-IN"}, "Microsoft YaHei UI"},
+		{"新對話", []string{"zh-Hant-TW"}, "Microsoft JhengHei UI"},
+		{"新對話", []string{"en-US", "zh-HK"}, "Microsoft JhengHei UI"},
+		{"新規", []string{"ja-JP"}, "Yu Gothic UI"},
+		{"新規ファイル", []string{"en-US"}, "Yu Gothic UI"},
+		{"ファイル", []string{"en-US"}, "Yu Gothic UI"},
+		{"새 대화", []string{"en-US"}, "Malgun Gothic"},
+		{"打开 Claude Code", []string{"en-US", "zh-CN"}, "Microsoft YaHei UI"},
+	} {
+		if got := cjkFace(c.label, c.langs); got != c.want {
+			t.Errorf("cjkFace(%q, %q) = %q, want %q", c.label, c.langs, got, c.want)
+		}
+	}
+}
+
+// A label in Chinese is drawn in the face Windows links for it, not in
+// Segoe UI Variable, whose fallback drew its first character larger at
+// 125% and 150%; a Latin one keeps the text's font.
+func TestMenuCJKLabelFont(t *testing.T) {
+	b := &Backend{themeSource: "light"}
+	defer b.dropMenuFonts()
+	f := b.menuFace(dpiOf(0))
+	if f.cjk == nil {
+		t.Skip("the labels are not in Segoe UI Variable here")
+	}
+	if got := f.labelFont("Open"); got != f.text {
+		t.Error("a Latin label left the text's font")
+	}
+	face := cjkFace("新对话", f.langs)
+	font := f.labelFont("新对话")
+	if font == f.text {
+		t.Skipf("%s is not installed", face)
+	}
+	if !fontFace(font, face) {
+		t.Errorf("a Chinese label is not in %s", face)
+	}
+	if again := f.labelFont("退出"); face == cjkFace("退出", f.langs) && again != font {
+		t.Error("the face was made again")
+	}
+	// The app's own languages take precedence over the user's for Han labels.
+	ja := &Backend{themeSource: "light", languages: []string{"ja-JP"}}
+	defer ja.dropMenuFonts()
+	fj := ja.menuFace(dpiOf(0))
+	if got := fj.labelFont("新規"); got != fj.text && !fontFace(got, "Yu Gothic UI") {
+		t.Error("a Japanese app's Han label did not use Yu Gothic UI")
+	}
+}
