@@ -94,11 +94,20 @@ func (secrets) Secret(service, account, _ string) ([]byte, error) {
 		return nil, credErr("read", err)
 	}
 	defer procCredFree.Call(p)
-	c := (*credential)(native(p))
+	return credSecret((*credential)(native(p))), nil
+}
+
+// credSecret returns a copy of a credential's secret, and zeroes the
+// credential's, which CredReadW allocated for the caller, before CredFree
+// frees it.
+func credSecret(c *credential) []byte {
 	if c.CredentialBlobSize == 0 || c.CredentialBlob == nil {
-		return []byte{}, nil
+		return []byte{}
 	}
-	return append([]byte(nil), unsafe.Slice(c.CredentialBlob, c.CredentialBlobSize)...), nil
+	blob := unsafe.Slice(c.CredentialBlob, c.CredentialBlobSize)
+	secret := append([]byte(nil), blob...)
+	clear(blob)
+	return secret
 }
 
 func (secrets) DeleteSecret(service, account string) error {

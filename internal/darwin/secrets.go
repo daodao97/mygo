@@ -5,6 +5,7 @@ package darwin
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -133,6 +134,10 @@ var keychain = sync.OnceValue(func() *keychainAPI {
 	k.authUI = constString(lib, "kSecUseAuthenticationUI")
 	k.authUIFail = constString(lib, "kSecUseAuthenticationUIFail")
 	k.createAccessControl = mustDlsym(lib, "SecAccessControlCreateWithFlags")
+	k.dataLength = mustDlsym(libCF, "CFDataGetLength")
+	k.dataBytes = mustDlsym(libCF, "CFDataGetBytePtr")
+	k.retainCount = mustDlsym(libCF, "CFGetRetainCount")
+	k.mallocSize = mustDlsym(purego.RTLD_DEFAULT, "malloc_size")
 	return k
 })
 
@@ -154,6 +159,7 @@ type keychainAPI struct {
 	dataProtection, accessible, accessControl          id
 	afterFirstUnlockThisDevice, whenUnlockedThisDevice id
 	authContext, authUI, authUIFail                    id
+	dataLength, dataBytes, retainCount, mallocSize     uintptr
 }
 
 // query returns an autoreleased dictionary that finds the item of service
@@ -213,7 +219,8 @@ func (secrets) SetSecret(service, account string, secret []byte, options platfor
 		return k.setProtected(service, account, secret, options)
 	}
 	withPool(func() {
-		data := nsData(secret)
+		data := secretData(secret)
+		defer wipeData(data)
 		add := k.adder(service, account, data)
 		if len(secret) == 0 {
 			err = k.setEmpty(service, account, add)
@@ -296,8 +303,10 @@ func (k *keychainAPI) setProtected(service, account string, secret []byte, optio
 		}
 	}
 	withPool(func() {
+		data := secretData(secret)
+		defer wipeData(data)
 		add := k.protectedQuery(service, account)
-		send(add, "setObject:forKey:", uintptr(nsData(secret)), uintptr(k.valueData))
+		send(add, "setObject:forKey:", uintptr(data), uintptr(k.valueData))
 		send(add, "setObject:forKey:", uintptr(nsString(service)), uintptr(k.label))
 		if options.Presence == platform.SecretPresenceNone {
 			send(add, "setObject:forKey:", uintptr(k.afterFirstUnlockThisDevice), uintptr(k.accessible))
@@ -484,9 +493,90 @@ func (k *keychainAPI) read(query func(service, account string) id, service, acco
 		if secret == nil {
 			secret = []byte{}
 		}
+		k.wipeRead(data)
+		if freeingSecret != nil {
+			n, _, _ := purego.SyscallN(k.dataLength, data)
+			p, _, _ := purego.SyscallN(k.dataBytes, data)
+			freeingSecret(unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), n))
+		}
 		cfRelease(data)
 	})
 	return secret, err
+}
+
+// A secret's value is zeroed before the memory holding it is freed, where
+// it is the process's to zero, so that a scan of the process's memory, or
+// a core dump, finds no copy once a call returned: the copies of a Set
+// (secretData), and the CFData a read returns (wipeRead). The caller's
+// slices, the one Set takes and the one Secret returns, are the caller's.
+
+// freeingSecret, when a test sets it, is given the bytes of each buffer
+// of a secret's value this code releases, just before.
+var freeingSecret func(b []byte)
+
+// secretData returns a new NSMutableData (+1) with a copy of secret, which
+// wipeData zeroes and releases: one this code made mutable, so it may
+// write into it.
+func secretData(secret []byte) id {
+	var p unsafe.Pointer
+	if len(secret) > 0 {
+		p = unsafe.Pointer(&secret[0])
+	}
+	d := send(send(class("NSMutableData"), "alloc"), "initWithBytes:length:", uintptr(p), uintptr(len(secret)))
+	runtime.KeepAlive(secret)
+	return d
+}
+
+// wipeData zeroes the bytes of an NSMutableData of secretData, and
+// releases it. The dictionaries of the Security framework's calls retain
+// it until their pool is drained, after the calls: they free it then,
+// zeroed.
+func wipeData(d id) {
+	if d == 0 {
+		return
+	}
+	if n := sendInt(d, "length"); n > 0 {
+		if p := send(d, "mutableBytes"); p != 0 {
+			b := unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), n)
+			clear(b)
+			if freeingSecret != nil {
+				freeingSecret(b)
+			}
+		}
+	}
+	release(d)
+}
+
+// wipeRead zeroes the bytes of the CFData SecItemCopyMatching returned,
+// before it is released, and reports whether it did. That CFData is
+// immutable, the Security framework's (CFDataCreate's), its bytes inline
+// in its own malloc block. They are written only where no one can tell:
+// the read holds the only reference (the retain count is 1), so no one
+// else reads the bytes or keeps the object, which the release frees; and
+// they lie in the object's own malloc block, plain heap memory that is
+// the object's, not a constant, a mapping or a buffer another owns (as a
+// CFData made without copying holds). Immutability is CFData's promise
+// to those who share it, and there is no one; the memory itself is not
+// const. A CFData the read doesn't hold alone, or whose bytes are
+// elsewhere, is left as it is.
+func (k *keychainAPI) wipeRead(data uintptr) bool {
+	if r, _, _ := purego.SyscallN(k.retainCount, data); r != 1 {
+		return false
+	}
+	n, _, _ := purego.SyscallN(k.dataLength, data)
+	p, _, _ := purego.SyscallN(k.dataBytes, data)
+	if n == 0 || p == 0 || !k.inBlock(data, p, n) {
+		return false
+	}
+	clear(unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), n))
+	return true
+}
+
+// inBlock reports whether the n bytes at p are within the malloc block
+// that starts at block.
+func (k *keychainAPI) inBlock(block, p, n uintptr) bool {
+	size, _, _ := purego.SyscallN(k.mallocSize, block)
+	return size > 0 && p >= block && p-block <= size && n <= size-(p-block)
 }
 
 func (secrets) DeleteSecret(service, account string) (err error) {

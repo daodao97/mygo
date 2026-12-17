@@ -3,12 +3,15 @@
 package darwin
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -361,4 +364,291 @@ func TestSecretsConcurrentEmpty(t *testing.T) {
 	for _, e := range errs {
 		t.Error(e)
 	}
+}
+
+// TestSecretsZeroed checks that the buffers of a secret's value this code
+// frees, the NSData of a Set and the CFData of a read, are zeroed before:
+// a scan of the process's memory finds none of them after, and finds them
+// without the zeroing. It runs in a process of its own with
+// MallocZeroOnFree=0: macOS 27 zeroes the small blocks it frees by
+// default, which would hide a copy left there, and macOS before it don't.
+// The test keeps the values masked.
+func TestSecretsZeroed(t *testing.T) {
+	if os.Getenv("MallocZeroOnFree") != "0" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestSecretsZeroed$", "-test.v")
+		cmd.Env = append(os.Environ(), "MallocZeroOnFree=0")
+		out, err := cmd.CombinedOutput()
+		switch {
+		case err != nil:
+			t.Fatalf("%v:\n%s", err, out)
+		case strings.Contains(string(out), "--- SKIP"):
+			t.Skipf("%s", out)
+		case !strings.Contains(string(out), "--- PASS"):
+			t.Fatalf("no test ran:\n%s", out)
+		}
+		return
+	}
+	load()
+	k := keychain()
+	if k.err != nil {
+		t.Skip(k.err)
+	}
+	scan := newMemScan(t)
+	var cfDataCreate func(alloc uintptr, p *byte, n int) uintptr
+	purego.RegisterLibFunc(&cfDataCreate, libCF, "CFDataCreate")
+
+	const mask = 0x5a
+	masked := make([]byte, 96)
+	// value returns a new value, masked in masked.
+	value := func() []byte {
+		if _, err := rand.Read(masked); err != nil {
+			t.Fatal(err)
+		}
+		v := make([]byte, len(masked))
+		for i := range v {
+			v[i] = masked[i] ^ mask
+		}
+		return v
+	}
+	// cfData returns an immutable CFData of a new value, as
+	// SecItemCopyMatching returns: its bytes inline, its retain count 1.
+	cfData := func() uintptr {
+		v := value()
+		d := cfDataCreate(0, &v[0], len(v))
+		clear(v)
+		return d
+	}
+	check := func(what string, want bool) {
+		t.Helper()
+		if n := scan.count(masked, mask); (n > 0) != want {
+			t.Errorf("%s: the scan found %d copies of the value", what, n)
+		}
+	}
+
+	v := value()
+	check("a slice", true)
+	clear(v)
+	check("a slice cleared", false)
+
+	withPool(func() {
+		v := value()
+		d := secretData(v)
+		clear(v)
+		check("secretData", true)
+		release(d)
+	})
+	check("secretData released", true)
+	withPool(func() {
+		v := value()
+		d := secretData(v)
+		clear(v)
+		wipeData(d)
+	})
+	check("secretData released by wipeData", false)
+
+	cfRelease(cfData())
+	check("a CFData released", true)
+	d := cfData()
+	if !k.wipeRead(d) {
+		t.Error("wipeRead of a CFData of retain count 1 didn't zero it")
+	}
+	cfRelease(d)
+	check("a CFData released after wipeRead", false)
+
+	// Another reference: nothing is written.
+	d = cfData()
+	cfRetain := mustDlsym(libCF, "CFRetain")
+	purego.SyscallN(cfRetain, d)
+	if k.wipeRead(d) {
+		t.Error("wipeRead zeroed a CFData of retain count 2")
+	}
+	check("a CFData of retain count 2 after wipeRead", true)
+	cfRelease(d)
+	cfRelease(d)
+
+	// Bytes the CFData doesn't own, as one made without copying holds:
+	// nothing is written, though it is their malloc block's start.
+	var malloc func(n uintptr) unsafe.Pointer
+	var free func(p unsafe.Pointer)
+	purego.RegisterLibFunc(&malloc, purego.RTLD_DEFAULT, "malloc")
+	purego.RegisterLibFunc(&free, purego.RTLD_DEFAULT, "free")
+	var noCopy func(alloc uintptr, p unsafe.Pointer, n int, dealloc uintptr) uintptr
+	purego.RegisterLibFunc(&noCopy, libCF, "CFDataCreateWithBytesNoCopy")
+	kCFAllocatorNull, err := purego.Dlsym(libCF, "kCFAllocatorNull")
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := malloc(64)
+	b := unsafe.Slice((*byte)(buf), 64)
+	for i := range b {
+		b[i] = 'x'
+	}
+	d = noCopy(0, buf, len(b), **(**uintptr)(unsafe.Pointer(&kCFAllocatorNull)))
+	if k.wipeRead(d) {
+		t.Error("wipeRead zeroed the bytes of a CFData made without copying")
+	}
+	cfRelease(d)
+	if !bytes.Equal(b, bytes.Repeat([]byte{'x'}, 64)) {
+		t.Error("wipeRead wrote into bytes a CFData made without copying doesn't own")
+	}
+	free(buf)
+}
+
+// TestSecretsFreedZeroed checks that SetSecret and Secret zero each buffer
+// of the value they release: plain, empty, and a Set that fails (with
+// options, in the unsigned test binary).
+func TestSecretsFreedZeroed(t *testing.T) {
+	s, service := testSecrets(t, "freed")
+	var freed, dirty int
+	freeingSecret = func(b []byte) {
+		freed++
+		if !bytes.Equal(b, make([]byte, len(b))) {
+			dirty++
+		}
+	}
+	t.Cleanup(func() { freeingSecret = nil })
+	for _, c := range []struct {
+		name string
+		do   func() error
+		want int // buffers released
+	}{
+		{"Set", func() error { return s.SetSecret(service, "freed", []byte("value"), platform.SecretOptions{}) }, 1},
+		{"Set again", func() error { return s.SetSecret(service, "freed", []byte("other"), platform.SecretOptions{}) }, 1},
+		{"Secret", func() error { _, err := s.Secret(service, "freed", ""); return err }, 1},
+		{"Set with options", func() error {
+			noDataProtection.Store(false)
+			s.SetSecret(service, "freed", []byte("device"), platform.SecretOptions{ThisDeviceOnly: true})
+			return nil
+		}, -1},
+		{"Set empty", func() error { return s.SetSecret(service, "freed", nil, platform.SecretOptions{}) }, 0},
+	} {
+		freed, dirty = 0, 0
+		if err := c.do(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.want >= 0 && freed != c.want {
+			t.Errorf("%s released %d buffers of the value, want %d", c.name, freed, c.want)
+		}
+		if dirty != 0 {
+			t.Errorf("%s released %d buffers of the value not zeroed", c.name, dirty)
+		}
+	}
+}
+
+// TestSecretReadWipeable checks that the CFData the keychain returns for a
+// read is one wipeRead zeroes, as Secret's read does: the read holds it
+// alone, with its bytes in a malloc block. If a macOS returned another,
+// the read would leave its value in the memory it frees.
+func TestSecretReadWipeable(t *testing.T) {
+	s, service := testSecrets(t, "read")
+	k := keychain()
+	for _, n := range []int{1, 32, 2560} {
+		if err := s.SetSecret(service, "read", bytes.Repeat([]byte{'x'}, n), platform.SecretOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		withPool(func() {
+			q := k.query(service, "read")
+			send(q, "setObject:forKey:", uintptr(k.cfTrue), uintptr(k.returnData))
+			send(q, "setObject:forKey:", uintptr(k.matchLimitOne), uintptr(k.matchLimit))
+			var data uintptr
+			r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&data)))
+			if err := k.status("read", osStatus(r)); err != nil || data == 0 {
+				t.Fatalf("read: %#x, %v", data, err)
+			}
+			defer cfRelease(data)
+			if !k.wipeRead(data) {
+				t.Fatalf("wipeRead didn't zero the keychain's CFData of %d bytes", n)
+			}
+			if b := goBytes(id(data)); len(b) != n || !bytes.Equal(b, make([]byte, n)) {
+				t.Errorf("after wipeRead, the keychain's CFData of %d bytes has %d, not zeroed", n, len(b)-bytes.Count(b, []byte{0}))
+			}
+		})
+	}
+}
+
+// memScan reads the process's own memory through the Mach VM calls, which
+// fail rather than fault on a page that can't be read.
+type memScan struct {
+	task                 uint32
+	region, readOverwite uintptr
+	buf                  []byte
+}
+
+func newMemScan(t *testing.T) *memScan {
+	t.Helper()
+	m := &memScan{buf: make([]byte, 1<<20)}
+	task, err := purego.Dlsym(purego.RTLD_DEFAULT, "mach_task_self_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.task = **(**uint32)(unsafe.Pointer(&task))
+	m.region = mustDlsym(purego.RTLD_DEFAULT, "mach_vm_region")
+	m.readOverwite = mustDlsym(purego.RTLD_DEFAULT, "mach_vm_read_overwrite")
+	return m
+}
+
+// count returns the number of copies of the value masked with mask (each
+// byte XOR mask) in the readable and writable memory of the process: the
+// heaps, the stacks and the data of the libraries, where a copy freed
+// without being zeroed stays. A copy is its middle 32 bytes: malloc keeps
+// its lists in the first and last bytes of a block it freed.
+func (m *memScan) count(masked []byte, mask byte) int {
+	masked = masked[len(masked)/2-16 : len(masked)/2+16]
+	const (
+		vmRegionBasicInfo64 = 9
+		vmProtRead          = 1
+		vmProtWrite         = 2
+	)
+	found := 0
+	var addr, size uint64
+	for {
+		var info [9]int32 // vm_region_basic_info_data_64_t: protection first
+		count := uint32(len(info))
+		var object uint32
+		r, _, _ := purego.SyscallN(m.region, uintptr(m.task), uintptr(unsafe.Pointer(&addr)), uintptr(unsafe.Pointer(&size)),
+			vmRegionBasicInfo64, uintptr(unsafe.Pointer(&info[0])), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&object)))
+		if r != 0 {
+			break // KERN_INVALID_ADDRESS: past the last region
+		}
+		if info[0]&(vmProtRead|vmProtWrite) == vmProtRead|vmProtWrite {
+			// Chunks overlapping by a value's length less one.
+			step := uint64(len(m.buf) - len(masked) + 1)
+			for off := uint64(0); off < size; off += step {
+				n := min(uint64(len(m.buf)), size-off)
+				var got uint64
+				r, _, _ := purego.SyscallN(m.readOverwite, uintptr(m.task), uintptr(addr+off), uintptr(n),
+					uintptr(unsafe.Pointer(&m.buf[0])), uintptr(unsafe.Pointer(&got)))
+				if r != 0 {
+					continue
+				}
+				found += countMasked(m.buf[:got], masked, mask)
+				if n < uint64(len(m.buf)) {
+					break
+				}
+			}
+		}
+		addr += size
+	}
+	clear(m.buf)
+	return found
+}
+
+// countMasked returns the number of copies of the value masked with mask
+// in b.
+func countMasked(b, masked []byte, mask byte) int {
+	found := 0
+	first := masked[0] ^ mask
+	for i := 0; i+len(masked) <= len(b); i++ {
+		if b[i] != first {
+			continue
+		}
+		j := 1
+		for j < len(masked) && b[i+j]^mask == masked[j] {
+			j++
+		}
+		if j == len(masked) {
+			found++
+		}
+	}
+	return found
 }
