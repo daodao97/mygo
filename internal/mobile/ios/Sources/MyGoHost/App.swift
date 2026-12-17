@@ -277,6 +277,9 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     /// A view of no size at the top of the keyboard's layout guide: as the
     /// guide moves, the view lays out again (keyboardFollowsGuide).
     private let keyboardTop = UIView()
+    /// A hidden view used briefly inside keyboardChanged to ask UIKit for the
+    /// system keyboard's CASpringAnimation parameters.
+    private let keyboardProxy = UIView()
     /// Ends the wait for the animation of the keyboard's last notification,
     /// nil once it's over: the guide lags behind the keyboard till then.
     private var keyboardSettling: DispatchWorkItem?
@@ -310,6 +313,9 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
         keyboardTop.isUserInteractionEnabled = false
         keyboardTop.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyboardTop)
+        keyboardProxy.isHidden = true
+        keyboardProxy.isUserInteractionEnabled = false
+        view.addSubview(keyboardProxy)
         NSLayoutConstraint.activate([
             keyboardTop.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             keyboardTop.topAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
@@ -341,25 +347,169 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     }
 
     @objc func keyboardChanged(_ n: Notification) {
-        var frame: CGRect?
+        let duration = n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+        var target: CGRect?
         if n.name != UIResponder.keyboardWillHideNotification {
-            frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+            target = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
         }
-        if frame != keyboardFrame {
-            keyboardFrame = frame
-            for w in Host.shared.windows.values { w.reportSize() }
+        // A keyboard that ends below the screen or has zero size (e.g. floating on iPad)
+        // covers none of the window.
+        if let t = target, t.isEmpty || t.minY >= screenHeight { target = nil }
+
+        let animate = duration > 0 && !UIAccessibility.isReduceMotionEnabled
+        if animate && isKeyboardAnimating && target == keyboardTo { return }
+        if !isKeyboardAnimating && target == keyboardFrame { return }
+
+        var from = keyboardFrame ?? away(target)
+        // After a rotation, the previous frame may be in the old orientation's
+        // coordinates below the new screen edge.
+        if let f = from, f.minY > screenHeight {
+            from = CGRect(x: f.minX, y: screenHeight, width: f.width, height: f.height)
         }
+        keyboardFrom = from
+        keyboardTo = target
+        keyboardSpring = nil
+        isKeyboardAnimating = false
+        keyboardProxy.layer.removeAllAnimations()
+
+        let surfaces = Host.shared.windows.values.compactMap { $0 as? SurfaceWindow }
+        if animate, from != nil, !surfaces.isEmpty {
+            // The content moves with the keyboard, frame by frame, rather than
+            // to where it ends as it starts to move. Ask UIKit to animate a
+            // hidden proxy view with the keyboard's curve (normally a
+            // CASpringAnimation for curve 7) so our frames match the system's.
+            keyboardProxy.frame = CGRect(x: 0, y: 0, width: 0, height: 0)
+            let curve = n.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7
+            UIView.animate(withDuration: duration, delay: 0, options: [UIView.AnimationOptions(rawValue: curve << 16)]) {
+                self.keyboardProxy.frame = CGRect(x: 0, y: 1, width: 0, height: 0)
+            }
+            if let s = keyboardProxy.layer.animation(forKey: "position") as? CASpringAnimation,
+               s.mass > 0, s.stiffness > 0 {
+                keyboardSpring = KeyboardSpring(
+                    mass: Double(s.mass), stiffness: Double(s.stiffness),
+                    damping: Double(s.damping), velocity: Double(s.initialVelocity),
+                    settling: max(duration, s.settlingDuration))
+            }
+            keyboardProxy.layer.removeAllAnimations()
+            keyboardStart = CACurrentMediaTime()
+            keyboardStepped = false
+            keyboardDuration = keyboardSpring?.settling ?? duration
+            isKeyboardAnimating = true
+            let gen = keyboardGen &+ 1
+            keyboardGen = gen
+            // UIKit may do synchronous setup after posting the notification
+            // before Core Animation commits the keyboard's transaction at the
+            // end of this run-loop turn; re-anchor the start once that turn ends.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isKeyboardAnimating, self.keyboardGen == gen, !self.keyboardStepped else { return }
+                self.keyboardStart = CACurrentMediaTime()
+            }
+            for w in surfaces { w.requestFrame() }
+        } else {
+            keyboardDuration = 0
+            setKeyboard(target)
+        }
+
+        // Wait once per notification, not once per frame of stepKeyboard.
         keyboardSettling?.cancel()
         let settled = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.keyboardSettling = nil
+            if self.isKeyboardAnimating {
+                self.isKeyboardAnimating = false
+                self.keyboardSpring = nil
+                self.setKeyboard(self.keyboardTo)
+            }
             if self.keyboardFollowsGuide() {
                 for w in Host.shared.windows.values { w.reportSize() }
             }
         }
         keyboardSettling = settled
-        let duration = n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.1, execute: settled)
+        let settleDelay = max(duration > 0 ? duration : 0.25, keyboardDuration) + 0.1
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay, execute: settled)
+    }
+
+    private struct KeyboardSpring {
+        let mass: Double, stiffness: Double, damping: Double, velocity: Double, settling: Double
+
+        func progress(at t: Double) -> Double {
+            guard t > 0 else { return 0 }
+            let w0 = sqrt(stiffness / mass)
+            let zeta = damping / (2 * sqrt(stiffness * mass))
+            let x: Double
+            if abs(zeta - 1) < 1e-6 {
+                x = exp(-w0 * t) * (1 + (w0 - velocity) * t)
+            } else if zeta < 1 {
+                let wd = w0 * sqrt(1 - zeta * zeta)
+                x = exp(-zeta * w0 * t) * (cos(wd * t) + ((zeta * w0 - velocity) / wd) * sin(wd * t))
+            } else {
+                let s = w0 * sqrt(zeta * zeta - 1)
+                let r1 = -zeta * w0 + s
+                let r2 = -zeta * w0 - s
+                let c1 = (-velocity - r2) / (r1 - r2)
+                x = c1 * exp(r1 * t) + (1 - c1) * exp(r2 * t)
+            }
+            return 1 - x
+        }
+    }
+
+    /// The keyboard's frame as it moves: from where it was to where it goes,
+    /// along the system's keyboard animation curve, sampled right before Go
+    /// draws each frame.
+    private var keyboardFrom: CGRect?
+    private var keyboardTo: CGRect?
+    private var keyboardStart: CFTimeInterval = 0
+    private var keyboardDuration: Double = 0
+    private var keyboardSpring: KeyboardSpring?
+    private var keyboardStepped = false
+    private var keyboardGen = 0
+    private(set) var isKeyboardAnimating = false
+
+    private var screenHeight: CGFloat { view.window?.screen.bounds.height ?? view.bounds.height }
+
+    /// A frame like r just below the screen, where a keyboard comes from.
+    private func away(_ r: CGRect?) -> CGRect? {
+        guard let r else { return nil }
+        return CGRect(x: r.minX, y: screenHeight, width: r.width, height: r.height)
+    }
+
+    /// Advances the keyboard frame to where the system animation stands at time
+    /// (the display link's targetTimestamp), right before Go draws that frame.
+    func stepKeyboard(at time: CFTimeInterval) {
+        guard isKeyboardAnimating else { return }
+        guard let from = keyboardFrom else {
+            isKeyboardAnimating = false
+            return
+        }
+        keyboardStepped = true
+        let to = keyboardTo ?? away(from)!
+        let elapsed = max(0, time - keyboardStart)
+        let p: Double
+        let done: Bool
+        if let s = keyboardSpring {
+            p = s.progress(at: elapsed)
+            done = elapsed >= s.settling || (elapsed >= 0.05 && abs(1 - p) < 0.001)
+        } else {
+            let t = min(1, elapsed / keyboardDuration)
+            p = 1 - pow(1 - t, 3)
+            done = t >= 1
+        }
+        if done {
+            isKeyboardAnimating = false
+            keyboardSpring = nil
+            setKeyboard(keyboardTo)
+            return
+        }
+        let e = CGFloat(p)
+        setKeyboard(CGRect(x: from.minX + (to.minX - from.minX) * e, y: from.minY + (to.minY - from.minY) * e,
+                           width: from.width + (to.width - from.width) * e, height: from.height + (to.height - from.height) * e))
+    }
+
+    private func setKeyboard(_ frame: CGRect?) {
+        if frame != keyboardFrame {
+            keyboardFrame = frame
+            for w in Host.shared.windows.values { w.reportSize() }
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -376,7 +526,7 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     /// nothing of it: only a guide above that counts, and only once the
     /// keyboard's own animation is over. It reports whether it moved it.
     private func keyboardFollowsGuide() -> Bool {
-        guard keyboardSettling == nil, let frame = keyboardFrame, let screen = view.window?.screen else { return false }
+        guard keyboardSettling == nil, !isKeyboardAnimating, let frame = keyboardFrame, let screen = view.window?.screen else { return false }
         let guide = view.keyboardLayoutGuide.layoutFrame
         if guide.minY >= view.bounds.maxY - view.safeAreaInsets.bottom - 0.5 { return false }
         let top = view.convert(CGPoint(x: 0, y: guide.minY), to: screen.coordinateSpace).y
