@@ -212,3 +212,97 @@ func wantGutterPixel(t *testing.T, img *image.RGBA, x, y int, want style.Color) 
 		t.Errorf("pixel at (%d, %d) = %v, want (%d, %d, %d)", x, y, got, want.R, want.G, want.B)
 	}
 }
+
+// The wedge of lines deleted after the last line sits at its bottom
+// edge, with or without a final newline, apart from that of lines
+// deleted above it.
+func TestCodeEditorDeletedWedgeAtEnd(t *testing.T) {
+	red := style.RGB(255, 0, 0)
+	for _, c := range []struct {
+		base, text string
+		line       int
+		bottom     bool
+	}{
+		{"a\nb\nc\n", "a\nb\n", 2, false},
+		{"a\nb\nc", "a\nb", 1, true},
+		{"a\nb\nc\nd", "a\nb", 1, true},
+		{"a\nx\nb", "a\nb", 1, false},
+	} {
+		st := &State{Buffer: NewBuffer(c.text), DiffBase: NewBuffer(c.base), Theme: &Theme{Deleted: red}}
+		tt := newViewTest(st, 400, 200)
+		img := tt.Image()
+		top, bottom := -1, -1
+		for y := range img.Bounds().Dy() {
+			for x := range int(st.GutterWidth()) {
+				if p := img.RGBAAt(x, y); p.R > 200 && p.G < 80 && p.B < 80 {
+					if top < 0 {
+						top = y
+					}
+					bottom = y
+				}
+			}
+		}
+		lt, lb := st.LineTop(c.line), st.LineTop(c.line)+float64(st.ed.view.lineHeight)
+		want, edge := lt, "top"
+		if c.bottom {
+			want, edge = lb, "bottom"
+		}
+		if top < 0 || math.Abs(float64(top)-want) > 4 || math.Abs(float64(bottom+1)-want) > 4 {
+			t.Errorf("%q to %q: wedge in rows %d to %d, want at the %s edge of line %d (y %v)", c.base, c.text, top, bottom, edge, c.line, want)
+		}
+	}
+
+	// Deletions both above and after the last line without a final newline
+	// draw a wedge at each edge of that line.
+	for _, c := range []struct {
+		base, text string
+		line       int
+	}{
+		{"a\nx\nb\nc", "a\nb", 1},
+		{"x\na\nc", "a", 0},
+	} {
+		st := &State{Buffer: NewBuffer(c.text), DiffBase: NewBuffer(c.base), Theme: &Theme{Deleted: red}}
+		tt := newViewTest(st, 400, 200)
+		img := tt.Image()
+		hasRed := func(y0, y1 int) bool {
+			for y := max(y0, 0); y < min(y1, img.Bounds().Dy()); y++ {
+				for x := range int(st.GutterWidth()) {
+					if p := img.RGBAAt(x, y); p.R > 200 && p.G < 80 && p.B < 80 {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		lt := int(math.Round(st.LineTop(c.line)))
+		lb := int(math.Round(st.LineTop(c.line) + float64(st.ed.view.lineHeight)))
+		if !hasRed(lt, lt+4) || !hasRed(lb-4, lb) || hasRed(lt+5, lb-5) {
+			t.Errorf("%q to %q: want wedges at both edges of line %d (y %d and %d)", c.base, c.text, c.line, lt, lb)
+		}
+	}
+
+	// A wrapped last line puts its trailing deletion wedge at the bottom of
+	// its last wrapped row.
+	long := strings.Repeat("b", 120)
+	st := &State{Buffer: NewBuffer("a\n" + long), DiffBase: NewBuffer("a\n" + long + "\nc"), SoftWrap: true, Theme: &Theme{Deleted: red}}
+	tt := newViewTest(st, 400, 200)
+	img := tt.Image()
+	g := st.ed.view.heights.geometry(1)
+	if g.below-g.rows <= float64(st.ed.view.lineHeight) {
+		t.Fatal("the last line did not wrap")
+	}
+	top, bottom := -1, -1
+	for y := range img.Bounds().Dy() {
+		for x := range int(st.GutterWidth()) {
+			if p := img.RGBAAt(x, y); p.R > 200 && p.G < 80 && p.B < 80 {
+				if top < 0 {
+					top = y
+				}
+				bottom = y
+			}
+		}
+	}
+	if top < 0 || math.Abs(float64(top)-g.below) > 4 || math.Abs(float64(bottom+1)-g.below) > 4 {
+		t.Errorf("wrapped last line: wedge in rows %d to %d, want at bottom y %v", top, bottom, g.below)
+	}
+}
