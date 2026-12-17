@@ -951,10 +951,17 @@ func (f *fingers) dragsPress(axis panAxes) bool {
 // inside it scrolls that way: but for content at its start that the
 // finger moves toward (toward > 0), which hands the finger on, as a
 // sheet's list scrolled to its top lets a finger going down drag the
-// sheet.
+// sheet. When what the finger pressed already moved away from x, y within
+// the slop (as a divider or column edge), start from it instead; keep
+// pressHit while it stays inside e.pressed so an intermediate scroll
+// container is not skipped.
 func (f *fingers) dragAlong(x, y float32, axis panAxes, toward float32) nodeID {
 	e := f.e
-	for id := e.pressHit(Point{x, y}); id != 0; id = e.n(id).parent {
+	start := e.pressHit(Point{x, y})
+	if e.pressed != 0 && !e.within(start, e.pressed) {
+		start = e.pressed
+	}
+	for id := start; id != 0; id = e.n(id).parent {
 		if e.disabledIn(id, 0) {
 			return 0
 		}

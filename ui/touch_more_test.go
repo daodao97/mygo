@@ -463,3 +463,44 @@ func TestTouchEditMenuGoesWithDialog(t *testing.T) {
 		t.Errorf("the dialog closed: the menu stays: %q", menu)
 	}
 }
+
+// A scrolled ScrollView inside a clickable container inside a Draggable
+// still scrolls back toward its top when a finger pauses past pressDelay
+// (pressing the clickable ancestor) before dragging down.
+func TestTouchScrollInClickableInDraggable(t *testing.T) {
+	off := NewSignal(Point{})
+	scroll := NewScrollState()
+	tt := NewTester(func() {
+		Box().Style(style.Width(200), style.Height(200)).Draggable(off, DraggableOptions{Axis: style.Vertical}).Children(func() {
+			Box().Style(style.Width(style.Fill), style.Height(style.Fill)).OnClick(func() {}).Children(func() {
+				ScrollView().TrackScroll(scroll).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					Box().Style(style.Width(200), style.Height(1000), style.NoShrink(true))
+				})
+			})
+		})
+	}, 200, 200)
+	tt.Frame()
+	tt.FingerDown(Point{100, 150})
+	tt.FingerMove(Point{100, 50})
+	tt.FingerUp(Point{100, 50})
+	for range 30 {
+		tt.Advance(50 * time.Millisecond)
+	}
+	yBefore := scroll.Y()
+	if yBefore <= 20 {
+		t.Fatalf("setup scroll Y = %v, want > 20", yBefore)
+	}
+	off.Set(Point{})
+	tt.Frame()
+
+	tt.FingerDown(Point{100, 50})
+	tt.Advance(150 * time.Millisecond)
+	tt.FingerMove(Point{100, 54})
+	tt.FingerMove(Point{100, 100})
+	tt.FingerMove(Point{100, 160})
+	tt.FingerUp(Point{100, 160})
+	tt.Frame()
+	if off.Peek().Y != 0 || scroll.Y() >= yBefore {
+		t.Errorf("after pause+drag down: draggable %v, scroll %v (was %v)", off.Peek(), scroll.Y(), yBefore)
+	}
+}

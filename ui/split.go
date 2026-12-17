@@ -252,6 +252,12 @@ func split(c *Context, size *Signal[float32], first, second func(), vertical, pe
 			s.grip = grip.id
 			grip.OnHover(func(in bool) { s.hovered.Set(in) })
 			grip.OnPointer(s.pointer)
+			// A finger moving along the divider's axis drags it rather
+			// than a draggable ancestor.
+			e.touchOf(grip.id).drags = panX
+			if vertical {
+				e.touchOf(grip.id).drags = panY
+			}
 		})
 		s.b = c.add(kindBox).baseStyle(style.Overflow(style.Clip)).Children(second).id
 		div.OnKey(s.key)
