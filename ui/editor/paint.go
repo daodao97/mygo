@@ -352,20 +352,35 @@ func (ed *editor) activeGuide(f *frame, line int) {
 func (ed *editor) lineIndent(line int) int {
 	t := &ed.view.text
 	tab := ed.tabSize()
-	s := t.Line(line)
-	if strings.TrimSpace(s) != "" {
-		return indentWidth(s, tab)
+	// Read only through the first nonblank chunk. A line of compact JSON
+	// can span thousands of chunks even when it has no indentation.
+	indent := func(i int) (width int, nonblank bool) {
+		start, end := t.LineRange(i)
+		leading := true
+		t.Chunks(start, end, func(s string) bool {
+			if leading {
+				width = indentWidthFrom(s, tab, width)
+				// Other whitespace ends indentation but can still be blank.
+				leading = len(indentOf(s)) == len(s)
+			}
+			nonblank = strings.TrimSpace(s) != ""
+			return !nonblank
+		})
+		return width, nonblank
+	}
+	if width, ok := indent(line); ok {
+		return width
 	}
 	before, after := 0, 0
 	for i := line - 1; i >= 0 && line-i < 50; i-- {
-		if s := t.Line(i); strings.TrimSpace(s) != "" {
-			before = indentWidth(s, tab)
+		if width, ok := indent(i); ok {
+			before = width
 			break
 		}
 	}
 	for i := line + 1; i < t.LineCount() && i-line < 50; i++ {
-		if s := t.Line(i); strings.TrimSpace(s) != "" {
-			after = indentWidth(s, tab)
+		if width, ok := indent(i); ok {
+			after = width
 			break
 		}
 	}
