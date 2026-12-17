@@ -283,7 +283,7 @@ func checkUpdate(ctx context.Context, src UpdateSource, key, current string, pre
 	if m.Version == "" || m.URL == "" {
 		return nil, errors.New("mygo: checking for updates: incomplete manifest")
 	}
-	if update.Compare(m.Version, current) <= 0 {
+	if CompareUpdateVersions(m.Version, current) <= 0 {
 		// Nothing newer, as the feed still has the release of an earlier
 		// MyGo, signed without signature2, which offers nothing to check.
 		return nil, nil
