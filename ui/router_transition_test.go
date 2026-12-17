@@ -828,3 +828,21 @@ func TestRouterReplaceForward(t *testing.T) {
 		t.Errorf("ReplaceForward under PageAuto should fade in place: %q at %v", tt.Texts(), shownX(tt, "All notes"))
 	}
 }
+
+func TestRouterResetSlide(t *testing.T) {
+	r := NewRouter("/notes")
+	r.Transition = PageSlide
+	tt := transitionTester(r)
+	defer tt.Close()
+	r.Push("/notes/1")
+	tt.Advance(time.Second)
+	r.Reset("/settings")
+	tt.Frame()
+	if !tt.HasText("Note 1") || shownX(tt, "Settings") <= 0 {
+		t.Fatalf("reset should slide Settings in over Note 1: %q", tt.Texts())
+	}
+	tt.Advance(time.Second)
+	if tt.HasText("Note 1") || shownX(tt, "Settings") != 0 || r.CanGoBack() {
+		t.Fatalf("after reset: %q, back %v", tt.Texts(), r.CanGoBack())
+	}
+}

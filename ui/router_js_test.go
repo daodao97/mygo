@@ -432,6 +432,38 @@ func TestRouterJSFollows(t *testing.T) {
 	inStep(t, fb, r, h)
 }
 
+func TestRouterJSReset(t *testing.T) {
+	fb, r, h := routerInBrowserMode(t, HistoryPath, "/app", "/a", "/b", "/c")
+	r.Back()
+	r.Reset("/home") // The browser is still on /c.
+	fb.settle(h)
+	inStep(t, fb, r, h)
+	if r.Location() != "/home" || r.CanGoBack() || r.CanGoForward() {
+		t.Fatalf("reset at %q, back %v, forward %v", r.Location(), r.CanGoBack(), r.CanGoForward())
+	}
+	if fb.at != 1 || len(fb.entries) != 3 {
+		t.Fatalf("browser at %d of %d entries", fb.at, len(fb.entries))
+	}
+	// The browser can still visit its other entries, subject to BeforeNavigate.
+	r.BeforeNavigate = func(ev NavigationEvent) bool { return ev.To != "/a" }
+	fb.visit(h, -1)
+	inStep(t, fb, r, h)
+	if r.Location() != "/home" || r.CanGoBack() || r.CanGoForward() {
+		t.Fatal("a refused browser back changed the reset history")
+	}
+	r.BeforeNavigate = nil
+	fb.visit(h, -1)
+	inStep(t, fb, r, h)
+	if r.Location() != "/a" {
+		t.Fatalf("browser back to %q", r.Location())
+	}
+	fb.visit(h, 2)
+	inStep(t, fb, r, h)
+	if r.Location() != "/c" {
+		t.Fatalf("browser forward to %q", r.Location())
+	}
+}
+
 func TestRouterJSBeforeNavigate(t *testing.T) {
 	fb, r, h := routerInBrowser(t, "/a", "/b", "/c")
 	var asked []NavigationEvent
@@ -836,11 +868,17 @@ func TestRouterJSRandom(t *testing.T) {
 				}
 				far := func() int { return rnd.IntN(2*tc.far+1) - tc.far }
 				move := func() {
-					switch page++; rnd.IntN(4) {
+					switch page++; rnd.IntN(5) {
 					case 0, 1:
 						r.Push(fmt.Sprintf("/%d", page))
 					case 2:
 						r.Replace(fmt.Sprintf("/%d", page))
+					case 3:
+						if rnd.IntN(2) == 0 {
+							r.Reset(r.Location())
+						} else {
+							r.Reset(fmt.Sprintf("/%d", page))
+						}
 					default:
 						r.Go(far())
 					}

@@ -145,6 +145,139 @@ func TestRouterHistory(t *testing.T) {
 	}
 }
 
+func TestRouterReset(t *testing.T) {
+	r := NewRouter("/start")
+	r.Push("/notes/42")
+	r.Push("/end")
+	r.Back()
+	r.ReplaceForward("43")
+	if !r.CanGoBack() || !r.CanGoForward() {
+		t.Fatal("ReplaceForward lost the surrounding history")
+	}
+	r.Reset("44?tab=info")
+	if r.Location() != "/notes/44?tab=info" || r.CanGoBack() || r.CanGoForward() {
+		t.Fatalf("reset at %q, back %v, forward %v", r.Location(), r.CanGoBack(), r.CanGoForward())
+	}
+	page := r.pageAt(r.current(), 0)
+	r.Push("/more")
+	r.Back()
+	r.Reset("?tab=edit")
+	if r.Query("tab") != "edit" || r.pageAt(r.current(), 0) != page || r.CanGoForward() {
+		t.Error("resetting the query should keep the page alone")
+	}
+}
+
+func TestRouterResetBeforeNavigate(t *testing.T) {
+	r := NewRouter("/start")
+	r.Push("/notes/42")
+	r.Push("/end")
+	r.Back()
+	cur := r.current()
+	var asked []NavigationEvent
+	r.BeforeNavigate = func(ev NavigationEvent) bool {
+		asked = append(asked, ev)
+		return false
+	}
+	r.Reset("/bad%zz")
+	r.Reset("../home")
+	want := []NavigationEvent{{"/notes/42", "/home", NavigateReplace}}
+	if !slices.Equal(asked, want) || r.current() != cur || !r.CanGoBack() || !r.CanGoForward() {
+		t.Fatalf("refused reset at %q, asked %+v", r.Location(), asked)
+	}
+	r.BeforeNavigate = func(NavigationEvent) bool {
+		r.Replace("/login")
+		return true
+	}
+	r.Reset("/home")
+	if r.Location() != "/login" || !r.CanGoBack() || !r.CanGoForward() {
+		t.Fatal("reset overrode a redirect")
+	}
+	// Staying on the page forgets both sides without asking again.
+	cur = r.current()
+	r.BeforeNavigate = func(NavigationEvent) bool { t.Fatal("asked about the current page"); return false }
+	r.Reset("/login")
+	if r.current() != cur || r.CanGoBack() || r.CanGoForward() {
+		t.Fatal("reset to the current location should keep only that entry")
+	}
+}
+
+func TestRouterResetDropsClearedPages(t *testing.T) {
+	r := NewRouter("/start")
+	r.Transition = PageSlide
+	mounted := map[string]Element{}
+	tt := NewTester(func() {
+		r.View(func(rt *Route) {
+			if rt.Match("/settings/{section...}") {
+				mounted["/settings"] = rt.Page()
+				OnCleanup(Current().After(time.Hour, func() {}))
+				rt.View(func(in *Route) {
+					mounted["/settings"+in.Path()] = in.Page()
+					OnCleanup(Current().After(time.Hour, func() {}))
+					Text(in.Location)
+				})
+				return
+			}
+			mounted[rt.Path()] = rt.Page()
+			OnCleanup(Current().After(time.Hour, func() {}))
+			Text(rt.Location)
+		})
+	}, 400, 300)
+	defer tt.Close()
+
+	// Resetting to the current location drops pages on both sides while keeping it.
+	r.Push("/notes/42")
+	tt.Advance(time.Second)
+	r.Push("/end")
+	tt.Advance(time.Second)
+	r.Back()
+	tt.Advance(time.Second)
+	cur := mounted["/notes/42"]
+	r.Reset("/notes/42")
+	tt.Frame()
+	if !cur.Valid() || mounted["/start"].Valid() || mounted["/end"].Valid() || tt.Timers() != 1 {
+		t.Fatalf("reset current: cur=%v start=%v end=%v timers=%d", cur.Valid(), mounted["/start"].Valid(), mounted["/end"].Valid(), tt.Timers())
+	}
+
+	// Resetting the query on the same path keeps the page and drops cleared history.
+	r.Push("/more")
+	tt.Advance(time.Second)
+	r.Back()
+	tt.Advance(time.Second)
+	r.Reset("?tab=edit")
+	tt.Frame()
+	if !cur.Valid() || mounted["/more"].Valid() || tt.Timers() != 1 || !tt.HasExactText("/notes/42?tab=edit") {
+		t.Fatalf("reset query: cur=%v more=%v timers=%d texts=%q", cur.Valid(), mounted["/more"].Valid(), tt.Timers(), tt.Texts())
+	}
+
+	// Resetting to the current location during a back-swipe peek ends the peek and drops the previewed page.
+	r.Push("/next")
+	tt.Advance(time.Second)
+	g := r.BeginBack()
+	g.Update(0.6)
+	tt.Frame()
+	r.Reset("/next")
+	tt.Frame()
+	if r.views[0].peek != nil || mounted["/notes/42"].Valid() || !mounted["/next"].Valid() || shownX(tt, "/next") != 0 || tt.Timers() != 1 {
+		t.Fatalf("reset during peek: peek=%v prev=%v next=%v x=%v timers=%d",
+			r.views[0].peek != nil, mounted["/notes/42"].Valid(), mounted["/next"].Valid(), shownX(tt, "/next"), tt.Timers())
+	}
+	g.Finish()
+	g.Cancel()
+
+	// Resetting inside a shared layout drops outer and inner pages no longer in history.
+	r.Push("/settings/general")
+	tt.Advance(time.Second)
+	r.Push("/settings/fonts")
+	tt.Advance(time.Second)
+	layout, fonts := mounted["/settings"], mounted["/settings/fonts"]
+	r.Reset("/settings/fonts")
+	tt.Frame()
+	if !layout.Valid() || !fonts.Valid() || mounted["/next"].Valid() || mounted["/settings/general"].Valid() || tt.Timers() != 2 {
+		t.Fatalf("reset inside layout: layout=%v fonts=%v next=%v general=%v timers=%d",
+			layout.Valid(), fonts.Valid(), mounted["/next"].Valid(), mounted["/settings/general"].Valid(), tt.Timers())
+	}
+}
+
 // backKey and forwardKey go back and forward in a router.
 func backKey() (Modifiers, Key) {
 	if runtime.GOOS == "darwin" {
