@@ -165,11 +165,14 @@ across frames. MyGo draws:
   stack as the rest of the window;
 - style sheets and `style` attributes, custom properties (`var(...)`), and
   `@media (prefers-color-scheme: dark)` queries, which follow the window's
-  theme (`Theme.Dark`).
+  theme (`Theme.Dark`);
+- `<image>` with a Base64 or URL-encoded `data:image/svg+xml` source,
+  such as a logo inside a badge. The embedded SVG has its own styles
+  and needs a `viewBox` or positive `width` and `height`.
 
-MyGo leaves out embedded images, patterns, filters, blend modes, text on
-a path, SMIL animation and `@font-face`. `Unsupported` lists what an SVG
-has that MyGo leaves out, empty when it draws all of it:
+`Unsupported` lists external images, raster images, image references
+inside embedded SVGs, patterns, filters, blend modes, text on a path,
+SMIL animation, and `@font-face` when present.
 
 ```go
 svg, err := ui.ParseSVG(data)

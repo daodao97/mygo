@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/color"
+	"net/url"
 	"slices"
 	"testing"
 
@@ -326,6 +327,23 @@ func TestSVGUnsupported(t *testing.T) {
 	var none *SVG
 	if none.Unsupported() != nil {
 		t.Error("a nil SVG has something unsupported")
+	}
+}
+
+func TestSVGImageDisplaysEmbeddedBadgeLogo(t *testing.T) {
+	const logo = `<svg viewBox="0 0 4 4"><rect width="4" height="4" fill="#fff"/></svg>`
+	badge := `<svg width="60" height="20">
+		<rect width="60" height="20" fill="#27272a"/>
+		<image x="5" y="3" width="14" height="14" href="data:image/svg+xml,` + url.PathEscape(logo) + `"/>
+	</svg>`
+	s := MustParseSVG([]byte(badge))
+	tt := NewTester(func() { Image(s) }, 60, 20)
+	img := tt.Image()
+	if c := img.RGBAAt(10, 10); c != (color.RGBA{255, 255, 255, 255}) {
+		t.Errorf("the embedded logo is %v, want white", c)
+	}
+	if c := img.RGBAAt(20, 10); c != (color.RGBA{39, 39, 42, 255}) {
+		t.Errorf("the badge beside the logo is %v, want #27272a", c)
 	}
 }
 

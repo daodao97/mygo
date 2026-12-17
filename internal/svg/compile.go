@@ -108,6 +108,9 @@ type compiler struct {
 	using []*elem
 	// budget is how many more nodes the document may compile to.
 	budget int
+	// images holds self-contained SVGs compiled in their own documents.
+	images         map[*elem]*Doc
+	dark, embedded bool
 	// vw and vh are the size of the viewport, for percentages.
 	vw, vh float64
 	base   style
@@ -121,11 +124,13 @@ type compiler struct {
 	ext *extras
 }
 
+const maxCompiledNodes = 1 << 17
+
 func newCompiler(root *elem, rep *report, ext *extras) *compiler {
 	c := &compiler{
 		root: root, ids: map[string]*elem{}, styles: map[*elem]*style{},
 		grads: map[*elem]*gradient{}, clips: map[*elem]*clipDef{}, masks: map[*elem]*maskDef{},
-		budget: 1 << 17, base: initialStyle(), rep: rep, ext: ext,
+		budget: maxCompiledNodes, base: initialStyle(), rep: rep, ext: ext,
 	}
 	walk(root, func(e *elem) {
 		if id := e.attrs["id"]; id != "" {
@@ -150,7 +155,14 @@ func (c *compiler) length(e *elem, name string, base, def float64) float64 {
 	return def
 }
 
-func (c *compiler) style(e *elem, parent *style) style { return computeStyle(e, parent, c.vw, c.vh) }
+func (c *compiler) style(e *elem, parent *style) style {
+	s := computeStyle(e, parent, c.vw, c.vh)
+	if c.embedded && !s.colorSet {
+		// The initial color of a separate SVG document is black.
+		s.color, s.colorSet = black, true
+	}
+	return s
+}
 
 // domStyle returns the style of e where the document has it: for the
 // content of gradients, clip paths and masks, which inherit from where
@@ -253,7 +265,7 @@ func (c *compiler) finish(n *node, st *style) {
 // elem compiles a graphics element, or returns nil for others.
 func (c *compiler) elem(e *elem, parent *style) *node {
 	switch e.name {
-	case "g", "a", "switch", "svg", "use", "text", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
+	case "g", "a", "switch", "svg", "image", "use", "text", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
 	default:
 		return nil
 	}
@@ -289,6 +301,10 @@ func (c *compiler) elem(e *elem, parent *style) *node {
 			return nil
 		}
 		n.kids = c.viewport(e, &st, x, y, w, h)
+	case "image":
+		if c.ext == nil || !st.visible || !c.ext.image(c, n, e, &st) {
+			return nil
+		}
 	case "use":
 		if !c.use(n, e, &st) {
 			return nil
@@ -360,14 +376,18 @@ func (c *compiler) viewport(e *elem, st *style, x, y, w, h float64) []*node {
 		return nil
 	}
 	c.finish(inner, &c.base)
-	var r path
-	r.rect(0, 0, w, h, 0, 0)
 	clipped := &node{m: translate(x, y), kids: []*node{inner}}
 	cs := c.base
 	c.finish(clipped, &cs)
-	clipped.clip = &clipDef{m: identity, kids: []*node{{m: identity, shape: &shape{path: r}}}}
+	clipped.clip = viewportClip(w, h)
 	clipped.flat = true
 	return []*node{clipped}
+}
+
+func viewportClip(w, h float64) *clipDef {
+	var r path
+	r.rect(0, 0, w, h, 0, 0)
+	return &clipDef{m: identity, kids: []*node{{m: identity, shape: &shape{path: r}}}}
 }
 
 // use compiles the element a use element e draws into n.
