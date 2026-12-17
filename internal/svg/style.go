@@ -305,6 +305,9 @@ func (s *style) font(v string, parent *style) {
 	f := strings.Fields(v)
 	for i, t := range f {
 		size, _, _ := strings.Cut(t, "/")
+		if n, ok := parseNumber(size); ok && n != 0 {
+			continue // a weight: the size has a unit
+		}
 		if n, ok := parseFontSize(size, parent.fontSize); ok {
 			s.fontSize = n
 			rest := f[i+1:]
