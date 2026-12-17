@@ -280,7 +280,9 @@ func highlightMenuItem(menu id, delta int) {
 	for step := 1; step <= len(items); step++ {
 		i := ((start+delta*step)%len(items) + len(items)) % len(items)
 		if menuItemEnabled(items[i]) {
-			send(menu, "highlightItem:", uintptr(items[i]))
+			if respondsTo(menu, spiHighlightItem) {
+				send(menu, spiHighlightItem, uintptr(items[i]))
+			}
 			break
 		}
 	}
