@@ -2,12 +2,13 @@
 // icons and pictures of package ui, in Go alone.
 //
 // It draws paths and the basic shapes, groups, nested svg elements, use
-// and symbol elements, transforms, fills and strokes (with joins, caps
-// and dashes) of colors, currentColor and linear and radial gradients,
-// opacity, clip paths and masks, markers, text with the Fonts of the
-// caller, and style sheets of type, class, id and :root selectors
-// joined by descendant and child combinators, with custom properties and
-// prefers-color-scheme media queries. Parse draws SVG images embedded as
+// and symbol elements, SVG and CSS transforms, fills and strokes (with
+// joins, caps and dashes) of colors, currentColor and linear and radial
+// gradients, opacity, clip paths and masks, markers, text with the Fonts
+// of the caller, and style sheets of type, class, id and :root selectors
+// joined by descendant and child combinators, with custom properties,
+// prefers-color-scheme media queries, and resting states of finite
+// forwards/both @keyframes animations. Parse draws SVG images embedded as
 // data URLs. Unsupported lists other features a document uses, such as
 // filters and patterns. ParseBasic leaves out text, markers, style sheets
 // and embedded images for programs whose SVGs are their own simple icons.
