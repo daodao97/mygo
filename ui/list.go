@@ -554,7 +554,11 @@ func (l *ListElement[T, K]) EstimatedRowHeight(h float32) *ListElement[T, K] {
 // Overscan makes n rows beyond each edge of the view, 2 by default, for
 // Tab to reach and assistive technology to read.
 func (l *ListElement[T, K]) Overscan(n int) *ListElement[T, K] {
-	l.v.overscan = max(n, 0)
+	n = max(n, 0)
+	if l.Valid() && l.v.overscan != n {
+		l.v.overscan = n
+		l.c.e.mark(l.id, dirtyWindow)
+	}
 	return l
 }
 
