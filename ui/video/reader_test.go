@@ -297,3 +297,36 @@ func TestFitRotateScale(t *testing.T) {
 		t.Errorf("luma scaled: %v", got) // means of 1,2 / 3,4 / 5,6 / 7,8, rounded half up
 	}
 }
+
+// Software decodes the same pictures as the default decoding, on the CPU
+// where the system lets the caller choose (Windows, Linux), and frames
+// and keyframes alike.
+func TestReaderSoftware(t *testing.T) {
+	r := openReader(t, "frames.mp4", framesMP4, ReaderOptions{MaxWidth: 32, Software: true})
+	if w, h := r.Size(); w != 32 || h != 24 {
+		t.Fatalf("size %d×%d, want 32×24", w, h)
+	}
+	at := func(n int) time.Duration { return time.Duration(n) * time.Second / 30 }
+	for _, n := range []int{0, 1, 16, 45, 3} {
+		img, _, err := r.Frame(at(n) + time.Millisecond)
+		if err != nil {
+			t.Fatalf("frame %d: %v", n, err)
+		}
+		if got := frameOf(img); got != n {
+			t.Errorf("at frame %d's time: got frame %d (luma %d)", n, got, luma(img))
+		}
+	}
+	n := 0
+	if err := r.Keyframes(func(img *ui.YUVImage, at time.Duration) bool {
+		if img.Width != 32 || img.Height != 24 {
+			t.Errorf("a keyframe of %d×%d, want 32×24", img.Width, img.Height)
+		}
+		n++
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Error("no keyframes")
+	}
+}

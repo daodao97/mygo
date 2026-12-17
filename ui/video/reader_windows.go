@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -17,8 +16,9 @@ import (
 
 // On Windows, a Media Foundation Source Reader decodes the pictures of
 // the file's first video stream, synchronously, into NV12 by its advanced
-// video processing (using DXVA hardware transforms when a D3D11 video
-// device is available), at the stream's size; copySample scales directly
+// video processing (using DXVA hardware transforms on the Reader's own
+// D3D11 video device, unless ReaderOptions.Software), at the stream's
+// size; copySample scales directly
 // out of the locked buffer when smaller pictures are asked for. A frame
 // asked for after the last reads on from it; one before it, or far after,
 // sets the reader's position there, which goes to the keyframe before,
@@ -109,6 +109,13 @@ type mfReader struct {
 	path   string
 	reader uintptr
 	inf    readerInfo
+	// software decodes without a Direct3D device or hardware transforms.
+	// d3d is the device the reader decodes on otherwise, its own, made
+	// when it first decodes; parent is the reader whose device a reader
+	// for keyframes borrows.
+	software bool
+	d3d      *d3dDevice
+	parent   *mfReader
 	// w and h are the aperture size of the pictures; codedH is the buffer's
 	// luma row count (macroblock-padded, e.g. 1088 for 1080) where chroma
 	// begins.
@@ -140,57 +147,151 @@ type mfReader struct {
 	keyPTS     []time.Duration
 }
 
-var (
-	readerDXGIOnce sync.Once
-	readerDXGIDev  uintptr
-	readerDXGICtx  uintptr
-	readerDXGIMT   uintptr
-	readerDXGIMgr  uintptr
-)
+// d3dDevice is a Direct3D 11 video device and the multithread-protected
+// IMFDXGIDeviceManager that hands it to Media Foundation, for a Source
+// Reader to decode in hardware through DXVA.
+//
+// Each Reader has its own, as each player's media engine has (mf_windows.go):
+// a device one process shares makes the readers of every goroutine take
+// turns on it, and when the GPU resets, which removes the device, every
+// one of them reads from a removed device at once; a Reader's own device
+// it finds removed alone, and replaces. Making one takes milliseconds,
+// next to the decoder Media Foundation starts for each Reader anyway.
+type d3dDevice struct {
+	dev, ctx, mt, mgr uintptr
+}
 
-// sharedDXGIManager returns a process-wide multithread-protected
-// IMFDXGIDeviceManager backed by a D3D11 video device so IMFSourceReader
-// can use DXVA hardware decoding without creating a device per Reader.
-// Returns 0 if D3D11 video decoding is unavailable.
-func sharedDXGIManager() uintptr {
-	readerDXGIOnce.Do(func() {
-		if err := procMFCreateDXGIDeviceManager.Find(); err != nil {
-			return
+// newD3DDevice makes a device for decoding video, or returns nil where
+// Direct3D 11 cannot make one, to decode without.
+func newD3DDevice() *d3dDevice {
+	if err := procMFCreateDXGIDeviceManager.Find(); err != nil {
+		return nil
+	}
+	d := &d3dDevice{}
+	var err error
+	if d.dev, d.ctx, _, err = device.NewForVideo(); err != nil {
+		return nil
+	}
+	if !failed(call(d.dev, comQueryInterface, uintptr(unsafe.Pointer(&iidID3D10Multithread)), uintptr(unsafe.Pointer(&d.mt)))) && d.mt != 0 {
+		call(d.mt, multithreadSetProtected, 1)
+	}
+	var token uint32
+	if hr, _, _ := procMFCreateDXGIDeviceManager.Call(uintptr(unsafe.Pointer(&token)), uintptr(unsafe.Pointer(&d.mgr))); failed(hr) || d.mgr == 0 {
+		d.release()
+		return nil
+	}
+	if hr := call(d.mgr, managerResetDevice, d.dev, uintptr(token)); failed(hr) {
+		d.release()
+		return nil
+	}
+	return d
+}
+
+// removed is the device's GetDeviceRemovedReason: S_OK while it works, a
+// failure (DXGI_ERROR_DEVICE_REMOVED, _RESET, _HUNG and others) once the
+// GPU was reset or removed, after which it decodes nothing right again.
+func (d *d3dDevice) removed() uintptr {
+	const getDeviceRemovedReason = 39 // ID3D11Device
+	return call(d.dev, getDeviceRemovedReason)
+}
+
+// release lets go of the device; the Source Readers made on it hold it
+// until they are freed.
+func (d *d3dDevice) release() {
+	free(&d.mgr)
+	free(&d.mt)
+	free(&d.ctx)
+	free(&d.dev)
+}
+
+// deviceLostHR reports the failures a call gives when the GPU it decodes
+// on was reset or removed.
+func deviceLostHR(hr uintptr) bool {
+	switch uint32(hr) {
+	case 0x887a0005, // DXGI_ERROR_DEVICE_REMOVED
+		0x887a0006, // DXGI_ERROR_DEVICE_HUNG
+		0x887a0007, // DXGI_ERROR_DEVICE_RESET
+		0x887a0020, // DXGI_ERROR_DRIVER_INTERNAL_ERROR
+		0x88760870: // D3DDDIERR_DEVICEREMOVED
+		return true
+	}
+	return false
+}
+
+// owner is the reader whose device r decodes on: its parent's, for a
+// reader of keyframes.
+func (r *mfReader) owner() *mfReader {
+	if r.parent != nil {
+		return r.parent
+	}
+	return r
+}
+
+// manager is the IMFDXGIDeviceManager of the device r decodes on, made
+// now if there is none, or replacing one removed; 0 to decode without
+// one, in software or where Direct3D 11 makes no device.
+func (r *mfReader) manager() uintptr {
+	o := r.owner()
+	if o.software {
+		return 0
+	}
+	if o.d3d != nil && failed(o.d3d.removed()) {
+		o.lose()
+	}
+	if o.d3d == nil {
+		o.d3d = newD3DDevice()
+	}
+	if o.d3d == nil {
+		return 0
+	}
+	return o.d3d.mgr
+}
+
+// lostDevice returns an error wrapping ErrDeviceLost if the device r
+// decodes on was removed, or hr is a failure that says it was, having
+// let go of the device and the decoder on it, which the next frame makes
+// again; nil otherwise.
+func (r *mfReader) lostDevice(hr uintptr) error {
+	o := r.owner()
+	if o.d3d == nil {
+		return nil
+	}
+	reason := o.d3d.removed()
+	if !failed(reason) {
+		if !deviceLostHR(hr) {
+			return nil
 		}
-		dev, ctx, _, err := device.NewForVideo()
-		if err != nil {
-			return
-		}
-		var mt uintptr
-		if !failed(call(dev, comQueryInterface, uintptr(unsafe.Pointer(&iidID3D10Multithread)), uintptr(unsafe.Pointer(&mt)))) && mt != 0 {
-			call(mt, multithreadSetProtected, 1)
-		}
-		var token uint32
-		var mgr uintptr
-		if hr, _, _ := procMFCreateDXGIDeviceManager.Call(uintptr(unsafe.Pointer(&token)), uintptr(unsafe.Pointer(&mgr))); failed(hr) || mgr == 0 {
-			free(&mt)
-			free(&ctx)
-			free(&dev)
-			return
-		}
-		if hr := call(mgr, managerResetDevice, dev, uintptr(token)); failed(hr) {
-			free(&mgr)
-			free(&mt)
-			free(&ctx)
-			free(&dev)
-			return
-		}
-		readerDXGIDev, readerDXGICtx, readerDXGIMT, readerDXGIMgr = dev, ctx, mt, mgr
-	})
-	return readerDXGIMgr
+		reason = hr
+	}
+	o.lose()
+	return fmt.Errorf("%w: %#x", ErrDeviceLost, uint32(reason))
+}
+
+// lose lets go of r's device, removed, and of its decoder on it, for
+// frame to open a decoder again, on a new device, and seek.
+func (r *mfReader) lose() {
+	r.drop()
+	if r.decoding {
+		free(&r.reader)
+		r.decoding = false
+	}
+	r.w, r.h = 0, 0
+	r.positioned, r.given, r.ended = false, false, false
+	if r.d3d != nil {
+		r.d3d.release()
+		r.d3d = nil
+	}
 }
 
 // openSourceReader opens an IMFSourceReader on path. When videoProc is true,
 // MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING is enabled for formats
 // whose decoder does not output NV12 directly (such as 10-bit P010 or YUY2).
-// When useD3D is true, the shared D3D11 DXGI device manager is attached so
-// Media Foundation can use DXVA hardware decoding.
-func openSourceReader(path string, lowLatency, videoProc, useD3D bool) (uintptr, error) {
+// Unless r decodes in software, hardware transforms are enabled and its
+// D3D11 DXGI device manager is attached so Media Foundation can use DXVA
+// hardware decoding.
+func (r *mfReader) openSourceReader(lowLatency, videoProc bool) (uintptr, error) {
+	path := r.path
+	software := r.owner().software
 	url, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, err
@@ -204,7 +305,9 @@ func openSourceReader(path string, lowLatency, videoProc, useD3D bool) (uintptr,
 		if videoProc {
 			call(attrs, attrSetUINT32, uintptr(unsafe.Pointer(&mfSourceReaderEnableAdvancedVideoProcessing)), 1)
 		}
-		call(attrs, attrSetUINT32, uintptr(unsafe.Pointer(&mfReadWriteEnableHardwareTransforms)), 1)
+		if !software {
+			call(attrs, attrSetUINT32, uintptr(unsafe.Pointer(&mfReadWriteEnableHardwareTransforms)), 1)
+		}
 		if lowLatency {
 			call(attrs, attrSetUINT32, uintptr(unsafe.Pointer(&mfLowLatency)), 1)
 		}
@@ -215,8 +318,8 @@ func openSourceReader(path string, lowLatency, videoProc, useD3D bool) (uintptr,
 		hr, _, _ := procMFCreateSourceReaderFromURL.Call(uintptr(unsafe.Pointer(url)), attrs, uintptr(unsafe.Pointer(&sr)))
 		return sr, hr
 	}
-	if useD3D {
-		if mgr := sharedDXGIManager(); mgr != 0 {
+	if !software {
+		if mgr := r.manager(); mgr != 0 {
 			if sr, hr := tryOpen(mgr); !failed(hr) && sr != 0 {
 				return sr, nil
 			}
@@ -241,7 +344,7 @@ func hrError(what string, hr uintptr) error {
 	return fmt.Errorf("video: %s: %#x", what, uint32(hr))
 }
 
-func newFrameReader(path string) (frameReader, error) {
+func newFrameReader(path string, o ReaderOptions) (frameReader, error) {
 	if err := loadMediaFoundation(); err != nil {
 		return nil, err
 	}
@@ -262,7 +365,7 @@ func newFrameReader(path string) (frameReader, error) {
 	if hr, _, _ := procMFCreateSourceReaderFromURL.Call(uintptr(unsafe.Pointer(url)), 0, uintptr(unsafe.Pointer(&sr))); failed(hr) {
 		return nil, hrError("cannot open "+path, hr)
 	}
-	r := &mfReader{path: path, reader: sr}
+	r := &mfReader{path: path, reader: sr, software: o.Software}
 	call(r.reader, readerSetStreamSelection, mfAllStreams, 0)
 	if hr := call(r.reader, readerSetStreamSelection, mfFirstVideoStream, 1); failed(hr) {
 		r.close()
@@ -340,7 +443,7 @@ func (r *mfReader) firstPTS() time.Duration {
 // reader reopens with advanced video processing enabled.
 func (r *mfReader) output(w, h int) error {
 	reopen := func(videoProc bool) error {
-		sr, err := openSourceReader(r.path, false, videoProc, true)
+		sr, err := r.openSourceReader(false, videoProc)
 		if err != nil {
 			return err
 		}
@@ -432,6 +535,11 @@ func (r *mfReader) readOutputInfo() {
 
 func (r *mfReader) frame(t time.Duration, dw, dh int) (*ui.YUVImage, time.Duration, error) {
 	defer comThread()()
+	// A device removed since the last picture, decoding none: decode on a
+	// new one.
+	if o := r.owner(); o.d3d != nil && failed(o.d3d.removed()) {
+		r.lose()
+	}
 	// Decoded at the stream's size and downsampled directly in copySample:
 	// the video processor's resizing gave black pictures scaling a turned
 	// stream, and decoding at native size avoids scaling skipped frames.
@@ -454,6 +562,9 @@ func (r *mfReader) frame(t time.Duration, dw, dh int) (*ui.YUVImage, time.Durati
 			var stream, flags uint32
 			var ts int64
 			if hr := call(r.reader, readerReadSample, mfFirstVideoStream, 0, uintptr(unsafe.Pointer(&stream)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&ts)), uintptr(unsafe.Pointer(&r.next))); failed(hr) || flags&mfReaderError != 0 {
+				if err := r.lostDevice(hr); err != nil {
+					return nil, 0, err
+				}
 				return nil, 0, hrError("the system cannot decode the video", hr)
 			}
 			if flags&mfReaderCurrentMediaTypeChanged != 0 {
@@ -482,6 +593,11 @@ func (r *mfReader) frame(t time.Duration, dw, dh int) (*ui.YUVImage, time.Durati
 		return nil, r.curPTS, nil
 	}
 	img, err := r.copySample(r.cur, dw, dh)
+	// A device removed while it decoded or copied the picture may have
+	// given one of noise or zeros: it is not given.
+	if lost := r.lostDevice(0); lost != nil {
+		return nil, 0, lost
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -690,5 +806,9 @@ func (r *mfReader) close() error {
 	defer comThread()()
 	r.drop()
 	free(&r.reader)
+	if r.d3d != nil {
+		r.d3d.release()
+		r.d3d = nil
+	}
 	return nil
 }
