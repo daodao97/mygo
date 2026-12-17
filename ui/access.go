@@ -724,12 +724,12 @@ func platformChoice(t *platform.AccessTree) {
 
 // namedByContent reports whether an element of role r without a Label is
 // named by the texts inside it, as ARIA names rows, list items, headers,
-// headings, links and statuses from their content, while it shows what
-// is inside it too.
+// headings, links, statuses and tooltips from their content, while it
+// shows what is inside it too.
 func namedByContent(r platform.AccessRole) bool {
 	switch r {
 	case platform.RoleListItem, platform.RoleRow, platform.RoleTreeItem,
-		platform.RoleColumnHeader, platform.RoleRowHeader, platform.RoleHeading, platform.RoleLink, platform.RoleStatus:
+		platform.RoleColumnHeader, platform.RoleRowHeader, platform.RoleHeading, platform.RoleLink, platform.RoleStatus, platform.RoleTooltip:
 		return true
 	}
 	return false
