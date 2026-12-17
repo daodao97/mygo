@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/internal/wait"
@@ -294,6 +295,217 @@ func TestSeek(t *testing.T) {
 	p.Stop()
 	if p.Playing() || p.Position() != 0 {
 		t.Errorf("after Stop: playing %v at %v", p.Playing(), p.Position())
+	}
+}
+
+// Seeking while playing ramps the discontinuity instead of stepping from the
+// old signal to the new one in one sample.
+func TestSeekRampsDiscontinuity(t *testing.T) {
+	setup(t)
+	samples := make([]float32, 2*sampleRate)
+	for i := range samples {
+		if i >= sampleRate {
+			samples[i] = -0.8
+		} else {
+			samples[i] = 0.8
+		}
+	}
+	p := NewSound(sampleRate, 1, samples).Play()
+	before := render(1000)
+	p.Seek(time.Second)
+	out := render(rampFrames + 20)
+	wantJump := 2 / float64(rampFrames)
+	if jump := math.Abs(float64(out[0] - before[len(before)-channels])); jump > wantJump+1e-4 {
+		t.Fatalf("seek boundary jump = %v, want <= %v", jump, wantJump)
+	}
+	for i := 1; i < len(out)/channels; i++ {
+		jump := math.Abs(float64(out[i*channels] - out[(i-1)*channels]))
+		if jump > wantJump+1e-4 {
+			t.Fatalf("frame %d jump = %v, want <= %v", i, jump, wantJump)
+		}
+	}
+	if got := out[(rampFrames+10)*channels]; !near(got, -0.8) {
+		t.Fatalf("frame %d after seeking = %v, want -0.8", rampFrames+10, got)
+	}
+}
+
+// A pause during a seek ramp keeps the output step bounded while fading out.
+func TestSeekRampContinuesAfterPause(t *testing.T) {
+	setup(t)
+	samples := make([]float32, 2*sampleRate)
+	for i := range samples {
+		if i >= sampleRate {
+			samples[i] = -0.8
+		} else {
+			samples[i] = 0.8
+		}
+	}
+	p := NewSound(sampleRate, 1, samples).Play()
+	before := render(1000)
+	p.Seek(time.Second)
+	first := render(rampFrames / 2)
+	p.Pause()
+	after := render(rampFrames)
+	maxJump := 2 / float64(rampFrames)
+	if jump := math.Abs(float64(first[0] - before[len(before)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("seek boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	if jump := math.Abs(float64(after[0] - first[len(first)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("pause boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	for i := 1; i < len(after)/channels; i++ {
+		jump := math.Abs(float64(after[i*channels] - after[(i-1)*channels]))
+		if jump > maxJump+1e-4 {
+			t.Fatalf("frame %d jump = %v, want <= %v", i, jump, maxJump)
+		}
+	}
+}
+
+// Seeking and resuming before a paused voice becomes inactive keeps its output continuous.
+func TestSeekRampAfterPauseAndPlay(t *testing.T) {
+	setup(t)
+	samples := make([]float32, 2*sampleRate)
+	for i := range samples {
+		if i >= sampleRate {
+			samples[i] = -0.8
+		} else {
+			samples[i] = 0.8
+		}
+	}
+	p := NewSound(sampleRate, 1, samples).Play()
+	before := render(1000)
+	p.Pause()
+	p.Seek(time.Second)
+	p.Play()
+	out := render(rampFrames + 20)
+	maxJump := 2 / float64(rampFrames)
+	if jump := math.Abs(float64(out[0] - before[len(before)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("pause-seek-play boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	for i := 1; i < len(out)/channels; i++ {
+		jump := math.Abs(float64(out[i*channels] - out[(i-1)*channels]))
+		if jump > maxJump+1e-4 {
+			t.Fatalf("frame %d jump = %v, want <= %v", i, jump, maxJump)
+		}
+	}
+}
+
+// A second seek during an existing seek ramp starts from the current blended output.
+func TestBackToBackSeekRamps(t *testing.T) {
+	setup(t)
+	samples := make([]float32, 2*sampleRate)
+	for i := range samples {
+		if i >= sampleRate {
+			samples[i] = -0.8
+		} else {
+			samples[i] = 0.8
+		}
+	}
+	p := NewSound(sampleRate, 1, samples).Play()
+	before := render(1000)
+	p.Seek(time.Second)
+	first := render(rampFrames / 2)
+	p.Seek(0)
+	second := render(rampFrames)
+	maxJump := 2 / float64(rampFrames)
+	if jump := math.Abs(float64(first[0] - before[len(before)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("first seek boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	if jump := math.Abs(float64(second[0] - first[len(first)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("second seek boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	for i := 1; i < len(second)/channels; i++ {
+		jump := math.Abs(float64(second[i*channels] - second[(i-1)*channels]))
+		if jump > maxJump+1e-4 {
+			t.Fatalf("frame %d jump = %v, want <= %v", i, jump, maxJump)
+		}
+	}
+}
+
+// Seeking an active voice to EOF ramps its last sample to silence before it ends.
+func TestSeekToEOFRampsToSilence(t *testing.T) {
+	setup(t)
+	samples := make([]float32, rampFrames*2)
+	for i := range samples {
+		samples[i] = 0.8
+	}
+	p := NewSound(sampleRate, 1, samples).NewPlayer()
+	ended := make(chan struct{}, 1)
+	p.OnEnd(func() { ended <- struct{}{} })
+	p.Play()
+	before := render(10)
+	p.Seek(p.Duration())
+	out := render(rampFrames + 10)
+	maxJump := 0.8 / float64(rampFrames)
+	if jump := math.Abs(float64(out[0] - before[len(before)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("EOF seek boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	for i := 1; i < len(out)/channels; i++ {
+		jump := math.Abs(float64(out[i*channels] - out[(i-1)*channels]))
+		if jump > maxJump+1e-4 {
+			t.Fatalf("frame %d jump = %v, want <= %v", i, jump, maxJump)
+		}
+	}
+	if out[2*rampFrames] != 0 || p.Playing() || len(voices) != 0 {
+		t.Fatalf("after EOF ramp: sample %v, playing %v, voices %d", out[2*rampFrames], p.Playing(), len(voices))
+	}
+	wait.For(t, "the end", ended)
+}
+
+// A pending streaming seek fades its held sample out when the player pauses.
+func TestPauseWhileSeekWaitingFadesOut(t *testing.T) {
+	setup(t)
+	src := &pendingSeekSource{ready: true}
+	p := newPlayer(src, sampleRate, 1, -1)
+	p.Play()
+	before := render(10)
+	src.ready = false
+	p.Seek(0)
+	p.Pause()
+	out := render(rampFrames + 10)
+	maxJump := float64(before[len(before)-channels]) / rampFrames
+	if jump := math.Abs(float64(out[0] - before[len(before)-channels])); jump > maxJump+1e-4 {
+		t.Fatalf("pause boundary jump = %v, want <= %v", jump, maxJump)
+	}
+	if out[2*(rampFrames+5)] != 0 || len(voices) != 0 {
+		t.Fatalf("after pause fade: sample %v, voices %d", out[2*(rampFrames+5)], len(voices))
+	}
+}
+
+// A stream late after a seek holds no level: the last sample fades out
+// over the ramp, the output is silent while it waits, and its samples
+// then fade in from silence instead of starting at full level.
+func TestSeekWaitingLongFadesOutAndIn(t *testing.T) {
+	setup(t)
+	src := &pendingSeekSource{ready: true}
+	p := newPlayer(src, sampleRate, 1, -1)
+	p.Play()
+	before := render(10)
+	src.ready = false
+	p.Seek(0)
+	out := render(rampFrames * 3)
+	last := float64(before[len(before)-channels])
+	maxStep := last/rampFrames + 1e-4
+	prev := last
+	for f := range rampFrames {
+		v := float64(out[f*channels])
+		if math.Abs(v-prev) > maxStep {
+			t.Fatalf("waiting, frame %d steps from %v to %v", f, prev, v)
+		}
+		prev = v
+	}
+	for f := rampFrames; f < rampFrames*3; f++ {
+		if out[f*channels] != 0 {
+			t.Fatalf("still waiting, frame %d is %v, want silence", f, out[f*channels])
+		}
+	}
+	src.ready = true
+	in := render(rampFrames + 10)
+	if first := float64(in[0]); first > 0.5/rampFrames*2+1e-4 {
+		t.Errorf("the stream's first sample comes in at %v, not fading in", first)
+	}
+	if end := in[(rampFrames+5)*channels]; math.Abs(float64(end)-0.5) > 1e-3 {
+		t.Errorf("after the fade, the stream is at %v, want 0.5", end)
 	}
 }
 
@@ -1033,9 +1245,9 @@ func TestStreamWakesItsDecoderRarely(t *testing.T) {
 	setup(t)
 	const total = 10 * sampleRate // 10 s
 	d := &heldDecoder{
-		genDecoder: genDecoder{ch: 2, length: total},
-		held:       make(chan struct{}),
-		release:    make(chan struct{}),
+		ch: 2, length: total,
+		held:    make(chan struct{}),
+		release: make(chan struct{}),
 	}
 	p := NewPlayer(d)
 	defer p.Close()
@@ -1130,10 +1342,21 @@ func (d fakeDecoder) SetPosition(int64) error     { return nil }
 
 type readCloseSeeker struct {
 	*bytes.Reader
-	closed atomic.Bool
+	closes atomic.Int32
 }
 
-func (r *readCloseSeeker) Close() error { r.closed.Store(true); return nil }
+func (r *readCloseSeeker) Close() error { r.closes.Add(1); return nil }
+
+type closeCountingDecoder struct {
+	fakeDecoder
+	closes atomic.Int32
+	err    error
+}
+
+func (d *closeCountingDecoder) Close() error {
+	d.closes.Add(1)
+	return d.err
+}
 
 // The player's volume, pan and speed are gains a game sets, clamped to
 // the ranges they take.
@@ -1170,12 +1393,24 @@ func TestGlobalVolume(t *testing.T) {
 	}
 }
 
+// registerTestFormat keeps the first match for FAKE local to this test.
+func registerTestFormat(t *testing.T, open func(io.ReadSeeker) (Decoder, error)) {
+	t.Helper()
+	formatsMu.Lock()
+	saved := formats
+	formatsMu.Unlock()
+	t.Cleanup(func() {
+		formatsMu.Lock()
+		formats = saved
+		formatsMu.Unlock()
+	})
+	RegisterFormat("faketone", "FAKE", open)
+}
+
 // OpenStream opens a player of the format the data starts with, and
 // closing it closes a reader that closes.
 func TestOpenStream(t *testing.T) {
-	RegisterFormat("faketone", "FAKE", func(r io.ReadSeeker) (Decoder, error) {
-		return fakeDecoder{}, nil
-	})
+	registerTestFormat(t, func(io.ReadSeeker) (Decoder, error) { return fakeDecoder{}, nil })
 	p, err := OpenStream(bytes.NewReader([]byte("FAKEdata")))
 	if err != nil {
 		t.Fatal(err)
@@ -1188,9 +1423,169 @@ func TestOpenStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Close()
-	wait.Until(t, "the reader closes", func() bool { return r.closed.Load() })
+	wait.Until(t, "the reader closes", func() bool { return r.closes.Load() > 0 })
 
-	if _, err := OpenStream(bytes.NewReader([]byte("NOTHING"))); err == nil {
-		t.Error("a stream of no known format opened")
+	r = &readCloseSeeker{Reader: bytes.NewReader([]byte("NOTHING"))}
+	if _, err := OpenStream(r); !errors.Is(err, ErrFormat) {
+		t.Errorf("OpenStream = %v, want ErrFormat", err)
+	}
+	if r.closes.Load() != 0 {
+		t.Error("OpenStream closed the reader on failure")
 	}
 }
+
+// A reader with a Close method used to hide the decoder's Close.
+func TestOpenStreamClosesDecoder(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		closeReader bool
+		closeErr    error
+	}{
+		{"decoder only", false, nil},
+		{"decoder and reader", true, nil},
+		{"decoder close fails", true, errors.New("close failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &closeCountingDecoder{err: tc.closeErr}
+			registerTestFormat(t, func(r io.ReadSeeker) (Decoder, error) {
+				if _, ok := r.(io.Closer); ok != tc.closeReader {
+					t.Errorf("factory received a closer = %v, want %v", ok, tc.closeReader)
+				}
+				return d, nil
+			})
+			r := &readCloseSeeker{Reader: bytes.NewReader([]byte("FAKEdata"))}
+			var src io.ReadSeeker = r.Reader
+			if tc.closeReader {
+				src = r
+			}
+			p, err := OpenStream(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Close()
+			p.Close()
+			if tc.closeReader {
+				wait.Until(t, "the reader closes", func() bool { return r.closes.Load() > 0 })
+				if got := r.closes.Load(); got != 1 {
+					t.Errorf("reader closed %d times, want 1", got)
+				}
+			} else {
+				wait.Until(t, "the decoder closes", func() bool { return d.closes.Load() > 0 })
+			}
+			if got := d.closes.Load(); got != 1 {
+				t.Errorf("decoder closed %d times, want 1", got)
+			}
+		})
+	}
+}
+
+// A failed format constructor leaves ownership of the reader with the caller.
+func TestOpenStreamDecoderFails(t *testing.T) {
+	want := errors.New("bad header")
+	registerTestFormat(t, func(io.ReadSeeker) (Decoder, error) { return nil, want })
+	r := &readCloseSeeker{Reader: bytes.NewReader([]byte("FAKEdata"))}
+	if _, err := OpenStream(r); !errors.Is(err, want) {
+		t.Errorf("OpenStream = %v, want %v", err, want)
+	}
+	if got := r.closes.Load(); got != 0 {
+		t.Errorf("reader closed %d times, want 0", got)
+	}
+}
+
+type sharedDecoder struct {
+	fakeDecoder
+	io.ReadSeekCloser
+}
+
+func (d sharedDecoder) Read(buf []float32) (int, error) { return d.fakeDecoder.Read(buf) }
+
+// A decoder that inherits Close from its input used to close the reader twice.
+func TestOpenStreamSharedClose(t *testing.T) {
+	registerTestFormat(t, func(r io.ReadSeeker) (Decoder, error) {
+		if _, ok := r.(io.ReaderAt); !ok {
+			t.Error("the stream lost ReaderAt")
+		}
+		return sharedDecoder{ReadSeekCloser: r.(io.ReadSeekCloser)}, nil
+	})
+	r := &readCloseSeeker{Reader: bytes.NewReader([]byte("FAKEdata"))}
+	synctest.Test(t, func(t *testing.T) {
+		p, err := OpenStream(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go p.Close()
+		p.Close()
+	})
+	if got := r.closes.Load(); got != 1 {
+		t.Errorf("reader closed %d times, want 1", got)
+	}
+}
+
+type reentrantDecoder struct {
+	heldDecoder
+	player *Player
+	done   chan struct{}
+	cancel <-chan struct{}
+}
+
+func (d *reentrantDecoder) Close() error {
+	// Run the callback separately so a failed test can still release Close
+	// and the mixer lock held by Err.
+	go func() {
+		d.player.Err()
+		d.player.Close()
+		d.player = nil
+		close(d.done)
+	}()
+	select {
+	case <-d.done:
+	case <-d.cancel:
+	}
+	return d.heldDecoder.Close()
+}
+
+// Closing a stream must let Read finish and the decoder call back into
+// the player. Holding the stream lock across Close used to deadlock Err.
+func TestOpenStreamCloseCallsPlayer(t *testing.T) {
+	d := &reentrantDecoder{done: make(chan struct{}), cancel: t.Context().Done()}
+	d.ch = 1
+	d.held, d.release = make(chan struct{}), make(chan struct{})
+	registerTestFormat(t, func(io.ReadSeeker) (Decoder, error) { return d, nil })
+	r := &readCloseSeeker{Reader: bytes.NewReader([]byte("FAKEdata"))}
+	p, err := OpenStream(struct{ io.ReadSeekCloser }{r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.player = p
+	wait.For(t, "the first read", d.held)
+	p.Close()
+	if d.closed.Load() || r.closes.Load() != 0 {
+		t.Error("closed a resource during Read")
+	}
+	close(d.release)
+	wait.For(t, "the decoder calls Err and Close", d.done)
+	wait.Until(t, "the reader closes", func() bool { return r.closes.Load() > 0 })
+	if !d.closed.Load() || r.closes.Load() != 1 {
+		t.Errorf("decoder closed = %v, reader closes = %d", d.closed.Load(), r.closes.Load())
+	}
+}
+
+type pendingSeekSource struct {
+	ready bool
+}
+
+func (s *pendingSeekSource) read(dst []float32) (int, bool) {
+	if !s.ready {
+		return 0, false
+	}
+	for i := range dst {
+		dst[i] = 0.5
+	}
+	return len(dst), false
+}
+
+func (s *pendingSeekSource) seek(int64, bool) {
+	s.ready = false
+}
+func (*pendingSeekSource) setLoop(bool, int64, int64) {}
+func (*pendingSeekSource) close()                     {}

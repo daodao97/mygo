@@ -77,7 +77,7 @@ func TestNestedTotalsDoNotExceedTheParent(t *testing.T) {
 	start := time.Now()
 	func() {
 		defer Span("phase")()
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			func() {
 				defer Span("step")()
 				time.Sleep(3 * time.Millisecond)
@@ -108,7 +108,7 @@ func TestSiblingSpansDoNotCancel(t *testing.T) {
 	defer Off()
 	Reset()
 
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		func() {
 			defer Span("sibling")()
 			time.Sleep(5 * time.Millisecond)

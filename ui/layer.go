@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -38,6 +39,11 @@ type layer struct {
 	anchorGen uint32
 	at        Rect
 	place     Placement
+	// follow narrows the anchor's box to the pointer at pt, as a tip
+	// following it (Element.TooltipFollowsPointer) is placed: across (1),
+	// down (2) or both (3).
+	follow uint8
+	pt     Point
 	// side is the side of its anchor it went to, flipped or not, and
 	// placed what the view reads of it (Element.AttachedPlacement), made
 	// as it first does.
@@ -146,7 +152,8 @@ func (p Placement) margin() float32 {
 	return p.EdgeMargin
 }
 
-// Side is a side of an overlay's anchor.
+// Side is a side of an overlay's anchor (Placement), or of the window
+// (Reserved).
 type Side uint8
 
 const (
@@ -222,24 +229,37 @@ func (e *engine) popLayer(l *layer) {
 	}
 	had := e.focused != 0 && e.within(e.focused, l.root)
 	visible := e.focusVisible
+	owner, root := l.owner, l.root
+	// Its elements leave before the layer's cleanups run, so blur and
+	// hover handlers run while what they are made of still works.
+	var leaving bool
+	func() {
+		defer owner.Dispose()
+		if slices.Index(e.layers, l) >= 0 && e.motion != nil {
+			leaving = e.motion.leaveLayer(e, l)
+		}
+	}()
 	i := slices.Index(e.layers, l)
-	l.owner.Dispose()
-	if i >= 0 && e.motion != nil && e.motion.leaveLayer(e, l) {
+	if leaving {
 		// Its elements go to their Exit in a layer of their own, in its
 		// place, which takes no input; l can open again meanwhile.
 		// It keeps the side it was on, which its pose grows from, and
 		// the theme it showed in.
 		if e.themed {
-			if t := e.scopedTheme(l.root); t != nil {
-				e.x(l.root).theme = t
+			if t := e.scopedTheme(root); t != nil {
+				e.x(root).theme = t
 			}
 		}
-		e.layers[i] = &layer{root: l.root, flags: layerNoInput, ghost: true, at: l.at, side: l.side}
+		if !l.open && i >= 0 {
+			e.layers[i] = &layer{root: root, flags: layerNoInput, ghost: true, at: l.at, side: l.side}
+		} else {
+			e.retire(root)
+		}
 	} else {
-		if i >= 0 {
+		if !l.open && i >= 0 {
 			e.layers = slices.Delete(e.layers, i, i+1)
 		}
-		e.retire(l.root)
+		e.retire(root)
 	}
 	e.restack = true
 	e.wake()
@@ -250,7 +270,9 @@ func (e *engine) popLayer(l *layer) {
 			e.setFocus(0, false)
 		}
 	}
-	l.root, l.panel = 0, 0
+	if !l.open {
+		l.root, l.panel = 0, 0
+	}
 }
 
 // showLayer opens l while show is true, for as long as the component
@@ -548,7 +570,14 @@ func (e *engine) anchorRect(l *layer) (Rect, bool) {
 		return l.at, e.n(l.root).laid
 	}
 	l.at = e.shownBox(a)
-	return l.at, true
+	r := l.at
+	if l.follow&1 != 0 {
+		r.X, r.W = min(max(l.pt.X, r.X), r.X+r.W), 0
+	}
+	if l.follow&2 != 0 {
+		r.Y, r.H = min(max(l.pt.Y, r.Y), r.Y+r.H), 0
+	}
+	return r, true
 }
 
 // anchorShown reports whether an anchor, or what a layer was opened
@@ -597,7 +626,7 @@ func (e *engine) hitLayers(p Point) (nodeID, bool) {
 			return h, true
 		}
 		if l.flags&layerModal != 0 || e.inPanel(l, p) {
-			return 0, true
+			return e.slopHit, true
 		}
 	}
 	return 0, false
@@ -623,6 +652,10 @@ func (e *engine) deepHit(p Point) nodeID {
 	return e.hitAny(e.root, p, 0, 0, false)
 }
 
+// pressHit returns the innermost node a press at p goes to, whatever it
+// takes: deepHit's, or the element whose hit slop p is in (slopAt).
+func (e *engine) pressHit(p Point) nodeID { return cmp.Or(e.slopAt(p), e.deepHit(p)) }
+
 // pressOutside dismisses the layers a press at p is outside of, from the
 // top, and reports whether one of them took the press.
 func (e *engine) pressOutside(p Point) bool {
@@ -630,19 +663,53 @@ func (e *engine) pressOutside(p Point) bool {
 		return false
 	}
 	layers := slices.Clone(e.layers)
+	dismissed := false
+	// What p is in the hit slop of is pressed as in its box: the layer
+	// holding it, or anchored to it, stays.
+	slop := e.slopAt(p)
 	for i := len(layers) - 1; i >= 0; i-- {
 		l := layers[i]
 		if !l.open || l.flags&layerNoInput != 0 {
 			continue
 		}
 		if e.inPanel(l, p) || e.hitIn(l.root, p, 0, 0) != 0 ||
-			l.anchor != 0 && e.alive(l.anchor, l.anchorGen) && e.shownBox(l.anchor).Contains(p) {
-			return false
+			l.anchor != 0 && e.alive(l.anchor, l.anchorGen) && (e.shownBox(l.anchor).Contains(p) || e.within(slop, l.anchor)) ||
+			e.within(slop, l.root) || e.onBarIn(l, p) {
+			break
 		}
 		if l.flags&layerOutside != 0 && l.dismiss != nil {
+			dismissed = true
 			e.handle(l.dismiss)
 		}
 		if l.flags&(layerModal|layerSwallow) != 0 {
+			return true
+		}
+	}
+	// If dismissing a non-modal layer dirtied layout (for example a Dynamic or
+	// custom Placer rebuilding elements in response to open becoming false),
+	// settle layout before the caller hit-tests this press so newly created
+	// elements have valid bounds.
+	if dismissed && !e.closed && !e.closing && e.laidW > 0 && e.laidH > 0 && e.needsLayout() {
+		e.layout()
+	}
+	return false
+}
+
+// onBarIn reports whether p is on a scroll bar in l. A bar takes its
+// presses though nothing there takes a click, as the bare parts of a
+// modal layer's panel do not.
+func (e *engine) onBarIn(l *layer, p Point) bool {
+	_, under := e.hitUnder(p)
+	id, _, _ := e.barAt(under, p)
+	return id != 0 && e.within(id, l.root)
+}
+
+func (e *engine) needsLayout() bool {
+	if layoutDirty(e.n(e.root)) || len(e.tightDirty) > 0 {
+		return true
+	}
+	for _, l := range e.layers {
+		if l.open && l.root != 0 && layoutDirty(e.n(l.root)) {
 			return true
 		}
 	}
@@ -669,8 +736,9 @@ func (e *engine) escapeLayer() bool {
 
 // focusOrder returns the nodes the Tab key goes through, in order: those
 // of the view, or of the topmost modal layer, with the elements of a
-// layer anchored to an element after it, and those of the other layers
-// above after them all.
+// layer anchored to an element after it (to a link of a RichText, after
+// the paragraph's links), and those of the other layers above after them
+// all.
 func (e *engine) focusOrder() []nodeID {
 	var order []nodeID
 	from, start := e.root, 0
@@ -689,7 +757,11 @@ func (e *engine) focusOrder() []nodeID {
 	var walk func(nodeID)
 	walk = func(id nodeID) {
 		n := e.n(id)
-		if n.flags&(flagHidden|flagExiting|flagDisabled) != 0 || len(e.inertRoots) > 0 && slices.Contains(e.inertRoots, id) {
+		// A run of a RichText is a hidden node whose links its paragraph
+		// takes the focus for: it hides what is anchored on it only when
+		// the app hid it (hides), and the order takes nothing in it, as
+		// setFocus gives the focus to nothing a hidden node holds.
+		if e.hides(id) || n.flags&(flagExiting|flagDisabled) != 0 || len(e.inertRoots) > 0 && slices.Contains(e.inertRoots, id) {
 			// What is in a disabled element is too.
 			return
 		}
@@ -699,7 +771,7 @@ func (e *engine) focusOrder() []nodeID {
 		if e.style(id).Invisible {
 			return
 		}
-		if n.flags&(flagFocusable|flagTextInput) != 0 && (id == e.focused || e.skipTab == nil || !e.skipTab(id)) {
+		if n.flags&(flagFocusable|flagTextInput) != 0 && e.shown(id) && (id == e.focused || e.skipTab == nil || !e.skipTab(id)) {
 			order = append(order, id)
 		}
 		for c := n.first; c != 0; c = e.n(c).next {

@@ -84,6 +84,7 @@ func (el Element) TextInputClient(client TextInputClient) Element {
 		e := el.c.e
 		e.n(id).flags |= flagTextInput | flagFocusable | flagClickable
 		e.x(id).widget = &clientEditor{e: e, id: id, gen: e.n(id).gen, c: client}
+		middlePaste = (*engine).pastePrimary
 		if _, ok := client.(commander); ok {
 			e.takeCommands()
 		}
@@ -119,6 +120,44 @@ func (a *clientEditor) focused() bool {
 	return !e.closed && e.focused == a.id && e.n(a.id).gen == a.gen && e.n(a.id).flags&(flagRemoved|flagDisabled) == 0
 }
 
+func (a *clientEditor) canPastePrimary(at Point) bool {
+	e := a.e
+	if e.closed || e.n(a.id).gen != a.gen || e.n(a.id).flags&(flagRemoved|flagDisabled) != 0 {
+		return false
+	}
+	if o, ok := a.c.(TextInputOptions); ok && o.ReadOnly() {
+		return false
+	}
+	// Only where the client shows the text cursor, if it tells one: not
+	// over a code editor's gutter or scroll bars, a link or a check box.
+	switch a.pointerOver(at.X, at.Y) {
+	case 0, style.CursorText, style.CursorVerticalText:
+	default:
+		return false
+	}
+	_, ok := a.c.IndexForPoint(at)
+	return ok
+}
+
+func (a *clientEditor) pastePrimary(at Point, text string) {
+	e := a.e
+	if e.closed || e.n(a.id).gen != a.gen || e.n(a.id).flags&(flagRemoved|flagDisabled) != 0 {
+		return
+	}
+	if o, ok := a.c.(TextInputOptions); ok && o.ReadOnly() {
+		return
+	}
+	if _, marked := a.c.MarkedRange(); marked {
+		a.c.UnmarkText()
+	}
+	idx, ok := a.c.IndexForPoint(at)
+	if !ok {
+		return
+	}
+	r := TextInputRange{Start: idx, End: idx}
+	a.c.ReplaceText(&r, text)
+}
+
 // pointerOver asks the client for the cursor where the pointer is, if it
 // tells one (PointerCursor).
 func (a *clientEditor) pointerOver(x, y float32) style.CursorShape {
@@ -138,6 +177,7 @@ func (a *clientEditor) insert(s string, replace bool, from, to int) {
 	if c == nil {
 		return
 	}
+	a.e.mark(a.id, dirtyAccess)
 	if replace {
 		r := TextInputRange{Start: from, End: to}
 		c.ReplaceText(&r, s)
@@ -151,6 +191,7 @@ func (a *clientEditor) compose(s string, caret int, replace bool, from, to int) 
 	if c == nil {
 		return
 	}
+	a.e.mark(a.id, dirtyAccess)
 	n := UTF16Len(s)
 	sel := TextInputRange{Start: max(0, min(caret, n)), End: max(0, min(caret, n))}
 	if replace {
@@ -188,8 +229,48 @@ func (a *clientEditor) inputState() platform.TextInputState {
 
 // changed shows what the client changed: the text input's state follows.
 func (a *clientEditor) changed() {
+	a.e.mark(a.id, dirtyAccess)
 	a.e.wake()
 	a.e.updateTextInput()
+}
+
+// describe tells assistive technology the client's text, selection (in
+// runes, converted from the client's UTF-16 code units) and read-only
+// state while assistive technology is reading the window. An element
+// with an Element.Access callback opts out completely and describes its
+// own text (for example, ui/editor slices very large buffers to visible
+// lines).
+func (a *clientEditor) describe(an *platform.AccessNode) {
+	if a.c == nil || a.e.n(a.id).gen != a.gen {
+		return
+	}
+	if x := a.e.ext[a.id]; x != nil && x.access != nil {
+		return
+	}
+	const maxInt = int(^uint(0) >> 1)
+	var (
+		text     string
+		got      TextInputRange
+		sel      TextInputSelection
+		readOnly bool
+	)
+	a.e.handle(func() {
+		text, got = a.c.TextForRange(TextInputRange{Start: 0, End: maxInt})
+		sel = a.c.Selection()
+		if o, ok := a.c.(TextInputOptions); ok {
+			readOnly = o.ReadOnly()
+		}
+	})
+	an.Value = text
+	got = platform.NormalizeTextRange(got)
+	r := platform.NormalizeTextRange(sel.Range)
+	startOff := UTF16ByteOffset(text, r.Start-got.Start)
+	endOff := UTF16ByteOffset(text, r.End-got.Start)
+	an.SelStart = utf8.RuneCountInString(text[:startOff])
+	an.SelEnd = an.SelStart + utf8.RuneCountInString(text[startOff:endOff])
+	if readOnly {
+		an.States |= platform.AccessReadOnly
+	}
 }
 
 // The platform's client methods, in window DIPs.

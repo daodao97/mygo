@@ -3,9 +3,11 @@ package terminal
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/internal/wait"
 	"github.com/egoist/mygo/style"
 )
 
@@ -24,7 +26,7 @@ func TestSnapshotReplacementPreservesReadingAcrossAppendedOutput(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer phone.Close()
-				for i := 0; i < history; i++ {
+				for i := range history {
 					source.Feed([]byte(fmt.Sprintf("row %04d 中文🙂 reading position\r\n", i)))
 				}
 				phone.Feed(source.Snapshot())
@@ -143,4 +145,29 @@ func TestConnectionSnapshotReplacesScreenBeforeFollowingOutput(t *testing.T) {
 	waitFor(t, tt, "following increment", func() bool { return term.Text() == "replacement + increment" })
 	term.Search("increment")
 	waitFor(t, tt, "search of replaced output", func() bool { s := term.SearchStatus(); return !s.Searching && s.Total == 1 })
+}
+
+func TestOnResizeFixedGrid(t *testing.T) {
+	loadLib(t)
+	conn := &snapshotPipe{pipe: newPipe(), updates: make(chan snapshotUpdate, 3)}
+	var sizes [][2]int
+	var term *Terminal
+	var err error
+	term, err = New(Options{Conn: conn, FixedCols: 80, FixedRows: 24, OnResize: func(cols, rows int) {
+		if c, r := term.Size(); c != cols || r != rows {
+			t.Errorf("OnResize(%d, %d) saw size %d by %d", cols, rows, c, r)
+		}
+		sizes = append(sizes, [2]int{cols, rows})
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	conn.updates <- snapshotUpdate{cols: 100, rows: 32, snapshot: []byte("replacement")}
+	conn.updates <- snapshotUpdate{cols: 100, rows: 32, data: []byte("same size")}
+	conn.updates <- snapshotUpdate{cols: 120, rows: 40, data: []byte("larger"), err: io.EOF}
+	wait.For(t, "Done", term.Done())
+	if want := [][2]int{{100, 32}, {120, 40}}; !slices.Equal(sizes, want) {
+		t.Errorf("OnResize saw %v, want %v", sizes, want)
+	}
 }

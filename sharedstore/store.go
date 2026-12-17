@@ -99,7 +99,7 @@ func (s *Store) WriteBytes(name string, data []byte) error {
 	// avoid collisions between independently running host/extension processes.
 	var f *os.File
 	var tmp string
-	for attempt := 0; attempt < 10; attempt++ {
+	for range 10 {
 		tmp = ".sharedstore-" + randomName()
 		var err error
 		f, err = s.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

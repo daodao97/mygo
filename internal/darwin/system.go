@@ -129,10 +129,26 @@ func (shell) OpenPath(path string) error {
 	return err
 }
 
-func (shell) ShowItemInFolder(path string) {
+// FileManager selects items in Finder.
+type FileManager struct{}
+
+func (FileManager) ShowItemInFolder(path string) {
 	withPool(func() {
 		send(workspace(), "activateFileViewerSelectingURLs:", uintptr(nsArray(fileURL(path))))
 	})
+}
+
+// Unlike activateFileViewerSelectingURLs:, selectFile: reports failure.
+// An empty root asks Finder to use its main viewer.
+func (FileManager) RevealItem(path string, done func(error)) {
+	var err error
+	withPool(func() {
+		file := nsString(path)
+		if file == 0 || !sendBool(workspace(), "selectFile:inFileViewerRootedAtPath:", uintptr(file), uintptr(nsString(""))) {
+			err = fmt.Errorf("mygo: cannot reveal %q in Finder", path)
+		}
+	})
+	done(err)
 }
 
 func (shell) TrashItem(path string) error {

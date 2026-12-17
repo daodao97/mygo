@@ -118,7 +118,7 @@ func TestReaderKeyframes(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []int{0}
-	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" || runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		want = []int{0, 15, 30, 45}
 	}
 	if !slices.Equal(frames, want) {
@@ -136,6 +136,56 @@ func TestReaderKeyframes(t *testing.T) {
 	}
 	if img, _, err := r.Frame(time.Second + time.Millisecond); err != nil || frameOf(img) != 30 {
 		t.Errorf("Frame after Keyframes: %v", err)
+	}
+}
+
+func TestReaderKeyframesRotated(t *testing.T) {
+	r := openReader(t, "frames-rotated.mov", framesRotatedMOV, ReaderOptions{MaxWidth: 12})
+	var times []time.Duration
+	err := r.Keyframes(func(img *ui.YUVImage, at time.Duration) bool {
+		if img.Width != 12 || img.Height != 16 {
+			t.Errorf("a rotated keyframe of %d×%d, want 12×16", img.Width, img.Height)
+		}
+		times = append(times, at)
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCount := 1
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" || runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+		wantCount = 5
+	}
+	if len(times) != wantCount {
+		t.Errorf("got %d rotated keyframes (%v), want %d", len(times), times, wantCount)
+	}
+}
+
+func TestReaderKeyframesFragmented(t *testing.T) {
+	path := filepath.Join("testdata", "matrix", "fmp4_h264_aac.mp4")
+	if _, err := os.Stat(path); err != nil {
+		t.Skip("fragmented fixture not available:", err)
+	}
+	r, err := NewReader(path, ReaderOptions{MaxHeight: 48})
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	n := 0
+	if err := r.Keyframes(func(img *ui.YUVImage, at time.Duration) bool {
+		if img == nil || img.Width <= 0 || img.Height <= 0 {
+			t.Errorf("bad keyframe picture at %v", at)
+		}
+		n++
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Error("got 0 keyframes from fragmented MP4")
 	}
 }
 

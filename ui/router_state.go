@@ -57,21 +57,11 @@ func (r *Router) UnmarshalJSON(data []byte) error {
 	if len(s.Entries) == 0 || len(s.Entries) > maxHistory || s.Index < 0 || s.Index >= len(s.Entries) {
 		return fmt.Errorf("ui: invalid router history length %d or index %d", len(s.Entries), s.Index)
 	}
-	next := Router{
-		Transition:         r.Transition,
-		Animation:          r.Animation,
-		SystemStack:        r.SystemStack,
-		DisableBackGesture: r.DisableBackGesture,
-		pages:              r.pages,
-		rev:                r.rev,
-		made:               r.made,
-		live:               r.live,
-		layouts:            r.layouts,
-		views:              r.views,
-		stacked:            r.stacked,
-		stackMoves:         r.stackMoves,
-		keyed:              r.keyed,
-	}
+	// Keep the router's configuration and attached views, but rebuild the
+	// history in a separate slice so a failed restore cannot mutate it.
+	next := *r
+	next.entries = make([]*routeEntry, 0, len(s.Entries))
+	next.at, next.step = 0, 0
 	for _, location := range s.Entries {
 		u, err := url.Parse(location)
 		if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.Fragment != "" || !strings.HasPrefix(location, "/") {
@@ -83,14 +73,17 @@ func (r *Router) UnmarshalJSON(data []byte) error {
 		}
 		e := &routeEntry{loc: loc, restoring: true}
 		if len(next.entries) > 0 {
-			e.pages = next.shared(next.entries[len(next.entries)-1], p)
+			e.pages, _ = next.shared(next.entries[len(next.entries)-1], p)
 		}
 		next.pageAt(e, 0)
 		next.entries = append(next.entries, e)
 	}
-	next.at, next.prevAt = s.Index, s.Index
+	next.at = s.Index
 	*r = next
 	r.changed()
+	if h := getBrowserHistory(); h != nil {
+		h.moved(r)
+	}
 	return nil
 }
 

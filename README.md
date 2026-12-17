@@ -2,7 +2,7 @@
 
 **用 Go 写桌面和移动端应用：原生 UI 或网页前端，同一套代码跑在 macOS、Linux、Windows、iOS 和 Android 上。**
 
-MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 `daodao97/mygo`，曾用名 `daodao97/mygo-mobile`，旧地址自动重定向）。上游提供桌面端的系统 webview 与 Go 原生 UI（无 cgo、单个二进制、类型化 IPC）；本 fork 在此之上增加了 **iOS / Android 原生 UI** 和一批桌面扩展，并持续合并上游。
+MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 `daodao97/mygo`，曾用名 `daodao97/mygo-mobile`，旧地址自动重定向）。桌面和手机共用上游的系统 webview 与 Go 原生 UI。本 fork 持续合并上游，维护 Miya、Retty 等应用使用的移动端和桌面扩展。
 与上游差异的完整记录、合并规则和进行中的 PR 见 [FORK.md](FORK.md)。
 
 ## 基于本 fork 的应用
@@ -14,7 +14,7 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 
 ## 为什么有这个 fork
 
-上游只面向桌面（macOS、Linux、Windows）和浏览器。本 fork 把同一套 Go 原生 UI 跑到手机上，让一个应用的界面和逻辑在桌面与移动端同构，例如终端工具 [Retty](https://github.com/daodao97/retty)（macOS + iOS）和 [Miya](https://github.com/daodao97/miya)。
+本 fork 创建时，上游只面向桌面（macOS、Linux、Windows）和浏览器。本 fork 把同一套 Go 原生 UI 跑到手机上，让一个应用的界面和逻辑在桌面与移动端同构，例如终端工具 [Retty](https://github.com/daodao97/retty)（macOS + iOS）和 [Miya](https://github.com/daodao97/miya)。
 
 移动端曾提交给上游，被维护者婉拒：
 
@@ -26,13 +26,12 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 
 ## 比上游多出的功能
 
-**移动端（仅 fork）**
+**移动端扩展**
 
-- **iOS**：UIKit 宿主 + Go 视图，CoreText 排版、Metal 渲染（CPU 回退），安全区、键盘、显示链路帧调度（支持 ProMotion 120 Hz）、场景生命周期与状态恢复；`mygo build -platform ios/arm64`、模拟器构建、签名、IPA 导出与 dSYM。见 [docs/ios.md](docs/ios.md)。
-- **Android**：JNI 后端与 Gradle 宿主工程，Surface/EGL 恢复、生命周期与深链、原生编辑菜单与选区手柄、HarfBuzz 文字排版；构建脚本见 `scripts/android-*.sh`。
-- **共享 UI 的触摸支持**：触摸滚动与弹性滚动、捏合/旋转手势、交互式路由返回、输入法与输入附件栏、原生选区/光标几何。
-- **移动端系统能力**：推送（APNs、Live Activity 及 `push/` 发送端）、生物识别、权限、相机扫码、分享、语音与麦克风 PCM 流、App Group、后台刷新/后台任务、触觉、Keychain/Keystore 上的 `Secrets`。
-- 配套包：`sharedstore`、`generationcache`、`async`、`backgroundtask`、`timeseries`、`ui/chart/sparkline`。
+- 保留 `WindowOptions.ExtendIntoSafeArea`、键盘逐帧动画和 `plugins/keyboardbar` 输入附件栏。
+- 在上游的触摸滚动与 `PageSlide` 路由过渡之上，增加双指手势、`TouchPointer` 和 `Router.DisableBackGesture`。
+- 支持扫码、语音识别、iOS 录音指定内置麦克风、相册最近项目与原文件导出，以及前台通知展示控制。
+- 配套包：`sharedstore`、`generationcache`、`async`、`backgroundtask`、`timeseries`、`ui/chart` 中的 sparkline。
 
 **对上游的通用扩展（桌面也可用）**
 
@@ -67,7 +66,7 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 为了让持续成本保持在小幅跟进的量级：
 
 - **高频小步同步上游**，并以上游为准消除重复实现，不让分叉累积。
-- **移动端代码尽量是纯新增**（`internal/ios`、`internal/android` 等独立目录），对共享代码的扩展优先做成可选接口；能对桌面也有用的挂点争取提交上游，缩小冲突面。
+- **移动端扩展优先放在独立插件中**（如 `plugins/scanner`、`plugins/speech`），对共享代码的扩展优先做成可选接口；能对桌面也有用的挂点争取提交上游，缩小冲突面。
 - **每次同步都编译 iOS / Android**：上游给 `platform` 接口加的方法桌面编译发现不了（例如 `Clipboard.WriteData` 新增的 `concealed` 参数），必须在同步当天补上。
 - **每年系统大版本后集中清理一次**弃用 API，并适配新的系统行为。
 - 在 [FORK.md](FORK.md) 记录每次同步的冲突处理、迁移和已知问题，作为维护的单一信息来源。
@@ -76,7 +75,7 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 
 | PR | 内容 | 状态 |
 |---|---|---|
-| [#157](https://github.com/egoist/mygo/pull/157) | iOS 原生 UI 与移动端构建工具链 | 已关闭（上游不维护移动端） |
+| [#157](https://github.com/egoist/mygo/pull/157) | iOS 原生 UI 与移动端构建工具链 | 已关闭，后续采用上游 #940 |
 | [#928](https://github.com/egoist/mygo/pull/928) | macOS 空闲窗口不再唤醒 Go | 已合并 |
 | [#1057](https://github.com/egoist/mygo/pull/1057) | Markdown 中 CJK 旁的 `*` / `~` 强调 | 已合并 |
 | [#1058](https://github.com/egoist/mygo/pull/1058) | 链接悬停下划线完整穿过下行字母 | 已合并 |
@@ -84,7 +83,7 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 | [#1301](https://github.com/egoist/mygo/pull/1301) | 窗口空闲时释放文本 shaping 缓冲 | 关闭，上游已有等价的 `System.ReleaseShaping` |
 | [#1302](https://github.com/egoist/mygo/pull/1302) | 终端识别中文文本中的路径、带引号路径与行列定位 | 已合并 |
 | [#1305](https://github.com/egoist/mygo/pull/1305) | 终端同步更新 1 秒后放行 | 已合并 |
-| [#1525](https://github.com/egoist/mygo/pull/1525) | `plugins/desktopcontrol` 官方插件 | 草稿，进行中 |
+| [#1525](https://github.com/egoist/mygo/pull/1525) | `plugins/desktopcontrol` 官方插件 | 已关闭，由 fork 维护 |
 | [#1530](https://github.com/egoist/mygo/pull/1530) | macOS 原生 popover 跟随应用外观 | 已合并 |
 
 ## 使用本 fork
@@ -98,7 +97,7 @@ replace github.com/egoist/mygo => github.com/daodao97/mygo <version>
 ## 文档
 
 - 框架本身的用法沿用上游文档：[docs/README.md](docs/README.md)，以及 [上游仓库](https://github.com/egoist/mygo)。
-- iOS：[docs/ios.md](docs/ios.md)；Android：`AGENTS.md` 的 Runbook 与 `scripts/android-*.sh`。
+- [iOS 与 Android 入门](docs/mobile/README.md)和[移动端构建](docs/mobile/building.md)。
 - 架构、线程模型与添加功能的清单：[docs/architecture.md](docs/architecture.md)。
 
 ## License

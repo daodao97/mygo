@@ -69,8 +69,8 @@ var calls = []msg{
 	{name: "PushWindow", doc: "shows Child over Parent in Parent's stack, under a bar with its Title and a back button",
 		args: []field{f("Parent", "int"), f("Child", "int"), f("Title", "string"), f("Animated", "bool"), f("HideTabs", "bool")}},
 	{name: "PopWindow", args: []field{f("ID", "int"), f("Animated", "bool")}},
-	{name: "SetStack", doc: "a router's pages as the window's stack of screens, its first page and those deeper (Titles, told apart by Keys): the screens of the keys the stack shows stay, the others are pushed, popped or replaced; none take the stack away. HideTabs tells, per screen, that the bar of tabs hides while it shows. Answered once the screen going out of sight holds what the surface shows, as the surface is about to show the page coming",
-		wait: true, args: []field{f("ID", "int"), f("Titles", "strings"), f("Keys", "strings"), f("HideTabs", "bools")}},
+	{name: "SetStack", doc: "a router's pages as the window's stack of screens, its first page and those deeper (Titles, told apart by Keys): the screens of the keys the stack shows stay, the others are pushed, popped or replaced; none take the stack away. HideTabs tells, per screen, that the bar of tabs hides while it shows. PreventPop makes the back button report StackPopAttempt and disables swipe-back on iOS. Answered once the screen going out of sight holds what the surface shows, as the surface is about to show the page coming",
+		wait: true, args: []field{f("ID", "int"), f("Titles", "strings"), f("Keys", "strings"), f("HideTabs", "bools"), f("PreventPop", "bools")}},
 	{name: "StackShown", doc: "the surface shows the page of the stack's last screen, after SetStack or StackPopped", args: []field{f("ID", "int")}},
 
 	{name: "LoadURL", args: []field{f("ID", "int"), f("URL", "string")}},
@@ -217,9 +217,10 @@ var events = []msg{
 	{name: "MemoryWarning"},
 	{name: "Terminating", doc: "the process ends once Go answers", wait: true},
 
-	{name: "Resized", doc: "the window's size in DIPs, the scale, and the insets of what covers it: the system's bars, the cutout, the keyboard",
+	{name: "Resized", doc: "the window's size in DIPs, the scale, and the insets of what covers it: the system's bars, the cutout, the keyboard; the regions the system reserves, as x, y, width and height in DIPs each: where the screen divides in two (a foldable's fold) and what it occludes (a camera); and the edge the system stands its bars on in a column, \"left\" or \"right\", or \"\"",
 		args: []field{f("ID", "int"), f("Width", "float"), f("Height", "float"), f("Scale", "float"),
-			f("SafeTop", "float"), f("SafeLeft", "float"), f("SafeBottom", "float"), f("SafeRight", "float"), f("Keyboard", "float")}},
+			f("SafeTop", "float"), f("SafeLeft", "float"), f("SafeBottom", "float"), f("SafeRight", "float"), f("Keyboard", "float"),
+			f("Divisions", "floats"), f("Occlusions", "floats"), f("VerticalBar", "string")}},
 	{name: "BackGesture", doc: `the system's gesture of going back, as it goes: Phase is "started", "progress" or "cancelled"`,
 		args: []field{f("ID", "int"), f("Phase", "string"), f("Progress", "float")}},
 	{name: "StatusBarTapped", doc: "a tap on iOS's status bar"},
@@ -262,13 +263,13 @@ var events = []msg{
 	{name: "NotificationClicked", args: []field{f("NotificationID", "string")}},
 
 	// Native UI.
-	{name: "Frame", doc: "the display refreshes: draw a frame if one was asked for", args: []field{f("ID", "int")}},
+	{name: "Frame", doc: "the display refreshes: draw a frame if one was asked for; Time is the target presentation timestamp in seconds of the host's monotonic clock, or 0", args: []field{f("ID", "int"), f("Time", "float")}},
 	{name: "SurfaceChanged", doc: "the native surface to draw on (a CAMetalLayer, an ANativeWindow), 0 when gone",
 		args: []field{f("ID", "int"), f("Handle", "int"), f("Width", "float"), f("Height", "float"), f("Scale", "float"), f("Refresh", "float")}},
 	{name: "SurfaceDestroyed", doc: "the native surface goes: the host waits for Go to let go of it", wait: true, args: []field{f("ID", "int")}},
-	{name: "Touch", doc: `a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse"`,
+	{name: "Touch", doc: `a finger, a pen or a mouse: Phase is "down", "move", "up" or "cancel", Kind "touch", "pen" or "mouse"; Time is seconds of the host's monotonic clock, and pen angles are degrees`,
 		args: []field{f("ID", "int"), f("Pointer", "int"), f("Phase", "string"), f("Kind", "string"), f("X", "float"), f("Y", "float"),
-			f("Pressure", "float"), f("Buttons", "int"), f("Time", "float")}},
+			f("Pressure", "float"), f("Buttons", "int"), f("Time", "float"), f("TiltX", "int"), f("TiltY", "int"), f("Twist", "int")}},
 	{name: "Scroll", doc: "a mouse's or a trackpad's scrolling, in DIPs", args: []field{f("ID", "int"), f("X", "float"), f("Y", "float"),
 		f("DX", "float"), f("DY", "float"), f("Precise", "bool"), f("Phase", "string")}},
 	{name: "Key", doc: "a hardware keyboard's key: Down, its name (as ui names keys) and the text it types",
@@ -306,4 +307,6 @@ var events = []msg{
 		args: []field{f("ID", "int"), f("X", "float"), f("Y", "float"), f("DY", "float")}, reply: []field{f("Taken", "bool")}},
 	{name: "PictureInPictureChanged", doc: "Player's video went into or out of picture in picture", args: []field{f("Player", "int"), f("Active", "bool")}},
 	{name: "PictureInPictureRestore", doc: "the user asked for Player's video back from picture in picture; the host completes it on PictureInPictureRestored", args: []field{f("Player", "int")}},
+	{name: "OpenShare", doc: "text or a link shared with the app on Android", args: []field{f("Text", "string"), f("URL", "string")}},
+	{name: "StackPopAttempt", doc: "the user tapped the back button of the screen with Key and PreventPop on iOS", args: []field{f("ID", "int"), f("Key", "string")}},
 }

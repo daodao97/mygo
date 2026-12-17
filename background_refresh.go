@@ -9,7 +9,7 @@ func validBackgroundIdentifier(id string) bool {
 	if !strings.Contains(id, ".") {
 		return false
 	}
-	for _, part := range strings.Split(id, ".") {
+	for part := range strings.SplitSeq(id, ".") {
 		if part == "" {
 			return false
 		}

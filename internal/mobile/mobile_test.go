@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -65,12 +67,7 @@ func (h *fakeHost) onUI(f func()) {
 func (h *fakeHost) called(op uint64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, c := range h.calls {
-		if c == op {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(h.calls, op)
 }
 
 // app is an AppHandler that records what it heard.
@@ -152,6 +149,55 @@ func startBackendApp(t *testing.T) (*Backend, *fakeHost, *app) {
 	wait.For(t, "the app to be ready", a.ready)
 	t.Cleanup(b.Quit)
 	return b, h, a
+}
+
+// Phones can share a file but cannot select it in a file manager.
+func TestRevealItemUnsupported(t *testing.T) {
+	b, h := startBackend(t)
+	var err error
+	onMain(b, func() {
+		b.Shell().(platform.FileManager).RevealItem("/report.pdf", func(e error) { err = e })
+	})
+	if !errors.Is(err, errors.ErrUnsupported) || h.called(wire.CallShareFile) {
+		t.Fatalf("RevealItem = %v, shared = %v", err, h.called(wire.CallShareFile))
+	}
+	onMain(b, func() { b.Shell().(platform.FileManager).ShowItemInFolder("/report.pdf") })
+	h.onUI(func() {}) // drain the share request
+	if !h.called(wire.CallShareFile) {
+		t.Error("ShowItemInFolder did not share the file")
+	}
+}
+
+// TestOpenFilesEvent keeps all staged paths in one OnOpenFile delivery.
+func TestOpenFilesEvent(t *testing.T) {
+	_, h, a := startBackendApp(t)
+	h.onUI(func() {
+		deliver(encodeEvent(func(w *wire.Writer) {
+			w.Uvarint(wire.EventOpenURLs)
+			w.Strings([]string{
+				"file:///cache/shared/one%20file.md",
+				"file:///cache/shared/中文.md",
+				"file:///cache/shared/100%2520.md",
+				"file://localhost/cache/shared/localhost.md",
+			})
+		}), true)
+	})
+	wait.Until(t, "the opened files", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.files) == 4
+	})
+	a.mu.Lock()
+	got := slices.Clone(a.files)
+	a.mu.Unlock()
+	if want := []string{
+		"/cache/shared/one file.md",
+		"/cache/shared/中文.md",
+		"/cache/shared/100%20.md",
+		"/cache/shared/localhost.md",
+	}; !slices.Equal(got, want) {
+		t.Fatalf("opened files %q, want %q", got, want)
+	}
 }
 
 // onMain runs f on the backend's main thread and waits for it.
@@ -304,5 +350,87 @@ func TestAppBadge(t *testing.T) {
 	}
 	if got := badge(""); got != "" {
 		t.Errorf("Badge after clearing = %q, want none", got)
+	}
+}
+
+// A plugin view the host refuses (no view of that type in this app,
+// the Swift host's error reply) must not stay registered as a child
+// of its parent: every retried creation would otherwise leave
+// another dead child behind for the parent's lifetime.
+func TestFailedPluginViewNotRetained(t *testing.T) {
+	b, h := startBackend(t)
+	wh := &winHandler{}
+	var parent *window
+	onMain(b, func() {
+		w, err := b.NewWindow(&platform.WindowOptions{Surface: true}, wh)
+		if err != nil {
+			t.Fatalf("parent window: %v", err)
+		}
+		parent = w.(*window)
+	})
+	h.answer = func(op uint64, r *wire.Reader) []byte {
+		if op != wire.CallCreateWindow {
+			return nil
+		}
+		// The host's refusal of a view type this app lacks.
+		var w wire.Writer
+		w.String("mygo: no view no.such.view in this app")
+		w.Int(0)
+		return w.Buf
+	}
+	for i := range 3 {
+		onMain(b, func() {
+			if _, err := b.makeWindow(&platform.WindowOptions{}, wh, parent, "no.such.view", "{}"); err == nil {
+				t.Fatalf("attempt %d: makeWindow succeeded, want host error", i)
+			}
+		})
+	}
+	if len(parent.children) != 0 {
+		t.Fatalf("after 3 refused plugin views, parent.children has %d dead entries, want 0", len(parent.children))
+	}
+}
+
+// TestMainBeforeInit checks that before Init only the goroutine main runs on
+// passes for the main thread, so that a goroutine main starts before
+// App.Run waits for the app instead of panicking as main would (#3678).
+func TestMainBeforeInit(t *testing.T) {
+	b := &Backend{}
+	if !b.IsMainThread() {
+		t.Error("with no main started, every goroutine should pass for the main thread")
+	}
+	defer mainGoroutine.Store(0)
+	type result struct{ main, off bool }
+	got := make(chan result)
+	go runMain(func() {
+		off := make(chan bool)
+		go func() { off <- b.IsMainThread() }()
+		got <- result{b.IsMainThread(), <-off}
+	})
+	if r := <-got; !r.main || r.off {
+		t.Errorf("main passes for the main thread: %v, a goroutine it starts: %v; want true, false", r.main, r.off)
+	}
+}
+
+// TestMainThreadAskedAsInitRuns asks from a goroutine main starts before
+// App.Run while Run's Init takes the main thread: under -race, the two
+// must not race.
+func TestMainThreadAskedAsInitRuns(t *testing.T) {
+	h := newFakeHost(t)
+	theHost = h
+	t.Cleanup(func() { theHost = nil })
+	b := New()
+	h.b = b
+	a := &app{b: b, ready: make(chan struct{})}
+	defer mainGoroutine.Store(0)
+	off, inited := make(chan bool), make(chan error, 1)
+	go runMain(func() {
+		go func() { off <- b.IsMainThread() }()
+		inited <- b.Init(a, platform.AppOptions{})
+	})
+	if err := wait.For(t, "the app to be initialized", inited); err != nil {
+		t.Fatal(err)
+	}
+	if wait.For(t, "a goroutine main starts to ask", off) {
+		t.Error("a goroutine main starts passes for the main thread")
 	}
 }

@@ -309,6 +309,25 @@ func TestTouchPansList(t *testing.T) {
 	}
 }
 
+// A finger held still inside a disabled ancestor long-presses
+// nothing: not inside it, and not through it to one around it.
+func TestTouchLongPressDisabledAncestor(t *testing.T) {
+	long := 0
+	tt := NewTester(func() {
+		Box().Style(style.Width(style.Fill), style.Height(style.Fill)).OnLongPress(func() { long++ }).Children(func() {
+			Box().Style(style.Width(200), style.Height(200)).Disabled(true).Children(func() {
+				Box().Style(style.Width(100), style.Height(100)).OnLongPress(func() { long++ })
+			})
+		})
+	}, 300, 300)
+	tt.FingerDown(Point{50, 50})
+	tt.Advance(time.Second)
+	if long != 0 {
+		t.Errorf("long presses inside a disabled ancestor: %d", long)
+	}
+	tt.FingerUp(Point{50, 50})
+}
+
 // A finger held still long-presses, which clicks nothing; moved first, it
 // does not.
 func TestTouchLongPress(t *testing.T) {
@@ -631,5 +650,20 @@ func TestPullToRefreshOverContent(t *testing.T) {
 	tt.FingerUp(Point{100, 190})
 	if !refreshing.Peek() {
 		t.Error("the pull did not refresh")
+	}
+}
+
+func BenchmarkNearestPressable(b *testing.B) {
+	tt := NewTester(func() {
+		Box().Style(style.Width(200), style.Height(200)).Children(func() {
+			Box().Style(style.Position(style.Absolute), style.Left(10), style.Top(10), style.Width(30), style.Height(30)).OnClick(func() {})
+		})
+	}, 200, 200)
+	tt.FingerDown(Point{150, 150})
+	tt.FingerUp(Point{150, 150})
+	f := tt.e.touch.(*fingers)
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _ = f.nearestPressable(150, 150)
 	}
 }

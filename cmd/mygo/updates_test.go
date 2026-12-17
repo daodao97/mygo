@@ -313,7 +313,7 @@ func TestKeygen(t *testing.T) {
 
 // Local service discovery can send HEAD / to any listening port. Keep those
 // probes out of the download counts and the scripted retry responses.
-func newUpdateTestServer(serve http.HandlerFunc) *httptest.Server {
+func newDownloadTestServer(serve http.HandlerFunc) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead && r.URL.Path == "/" {
 			http.NotFound(w, r)
@@ -372,7 +372,7 @@ func main() {
 	var mu sync.Mutex
 	var requests []string
 	files := http.FileServer(http.Dir(serve))
-	srv := newUpdateTestServer(func(w http.ResponseWriter, r *http.Request) {
+	srv := newDownloadTestServer(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		requests = append(requests, r.URL.Path)
 		mu.Unlock()
@@ -727,7 +727,7 @@ func TestWriteDeltas(t *testing.T) {
 	var mu sync.Mutex
 	var requests []string
 	files := http.FileServer(http.Dir(serve))
-	srv := newUpdateTestServer(func(w http.ResponseWriter, r *http.Request) {
+	srv := newDownloadTestServer(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		requests = append(requests, r.URL.Path)
 		mu.Unlock()
@@ -922,7 +922,7 @@ func TestFetchSignedRetry(t *testing.T) {
 		responses []string
 		requests  int
 	)
-	srv := newUpdateTestServer(func(w http.ResponseWriter, r *http.Request) {
+	srv := newDownloadTestServer(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		response := responses[min(requests, len(responses)-1)]
 		requests++

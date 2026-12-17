@@ -121,7 +121,7 @@ func On(prefixes ...string) {
 	enabled = nil
 	any := false
 	for _, arg := range prefixes {
-		for _, p := range strings.Split(arg, ",") {
+		for p := range strings.SplitSeq(arg, ",") {
 			p = strings.TrimSpace(p)
 			if p == "" {
 				continue
@@ -315,12 +315,8 @@ func pop(tok Token, own time.Duration) {
 		s = &stat{}
 		stats[tok.name] = s
 	}
-	self := full - childN[d]
-	if self < 0 {
-		// Clocks that do not nest must not write a negative time into the
-		// readout.
-		self = 0
-	}
+	// Clocks that do not nest must not write a negative time into the readout.
+	self := max(full-childN[d], 0)
 	s.Calls++
 	s.Self += self
 	// Children is the most any single call spent inside itself, not the sum

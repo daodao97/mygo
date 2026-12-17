@@ -103,7 +103,11 @@ func (ed *editor) Command(name string, run bool) bool {
 		return false
 	}
 	if run {
-		return ed.input(InputEvent{Kind: InputCommand, Text: name, Time: ed.c.Now()})
+		// What it did shows in the next frame, as a key's does: the
+		// buffer's edit is the editor's own, which watchBuffer leaves to it.
+		took := ed.input(InputEvent{Kind: InputCommand, Text: name, Time: ed.c.Now()})
+		ed.afterInput()
+		return took
 	}
 	switch cmd {
 	case Cut, Paste:
@@ -212,6 +216,10 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 		}
 		return false
 	}
+	// A press on the scope headers pinned over the text goes to their line.
+	if ed.region != regionVScroll && ed.region != regionHScroll && ed.pressSticky(ev.Y) {
+		return true
+	}
 	switch ed.region {
 	case regionVScroll:
 		return ed.scrollbarPress(ev, false)
@@ -292,7 +300,7 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 // textAt returns the offset of the text at a point of the element, or -1
 // past the end of a line, below the last, or off the text.
 func (ed *editor) textAt(x, y float32) int {
-	if ed.regionAt(x, y) != regionText {
+	if ed.regionAt(x, y) != regionText || y < ed.stickyHeight() {
 		return -1
 	}
 	cx, cy := ed.toContent(x, y)
@@ -550,6 +558,15 @@ func (ed *editor) contentWidth() float32 {
 // maxScrollX is how far the content scrolls right.
 func (ed *editor) maxScrollX() float32 {
 	return max(0, ed.contentWidth()+ed.view.charWidth*4-(ed.r.W-ed.textX))
+}
+
+// laidScrollX is how far the content scrolls right as the last frame
+// laid it out: 0 before it is laid out and while the lines wrap.
+func (ed *editor) laidScrollX() float32 {
+	if ed.r.W <= 0 || ed.view.wrap {
+		return 0
+	}
+	return ed.maxScrollX()
 }
 
 // scrollbarPress grabs a thumb, or jumps to where the track was pressed.

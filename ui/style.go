@@ -349,6 +349,10 @@ type cstyle struct {
 	AutoFlow              style.GridFlow
 	Order                 int16
 
+	// HitSlop is how far past its box the element takes the pointer, in
+	// DIPs.
+	HitSlop style.Edges
+
 	// set marks the units the attributes set (styleattr.Mask).
 	set [sa.MaskWords]uint64
 }
@@ -390,6 +394,10 @@ const (
 	groupPressed
 	// groupStates are the bits above.
 	groupStates = groupFocusWithin | groupHover | groupPressed
+	// groupBoundary marks a subtree with its own lifetime. A move cannot cross it.
+	groupBoundary uint8 = 1 << 4
+	// groupManaged marks a container that controls its own child list.
+	groupManaged uint8 = 1 << 5
 	// groupDep says the node is in its group's list of dependents: its
 	// style has group styles, and a group is around it.
 	groupDep uint8 = 1 << 6
@@ -461,6 +469,10 @@ type styleTable struct {
 	resolved map[uint64]uint32
 	// logical says a style with sides that swap right to left was made.
 	logical bool
+	// slop is the widest side of the hit slops of the styles made, 0 while
+	// none has one: how far past its box an element may take the pointer,
+	// which hit testing looks for elements within.
+	slop float32
 	// joined are the styles of states merged (join), by the two merged,
 	// so that merging the same styles makes the same style, and one id:
 	// a binding giving the same Hover over a widget's restyles nothing.
@@ -490,9 +502,12 @@ type styleTable struct {
 	// plain/bundle attributes passed to Element.Style. Sweeps clear it.
 	attrCache *[attrCacheSize]attrCacheEntry
 	// scratch are styles attributes are decoded into, taken (take) up to
-	// taken.
-	scratch []*cstyle
-	taken   int
+	// taken; evalScratch holds zeroed styles for BindEval, cleared by set
+	// units on giveEval rather than zeroing the full cstyle each time.
+	scratch     []*cstyle
+	taken       int
+	evalScratch []*cstyle
+	evalTaken   int
 }
 
 const (
@@ -757,6 +772,14 @@ func (t *styleTable) fresh(s *cstyle) uint32 {
 // each frame, which a style made anew each time would make as many
 // styles to sweep.
 func (t *styleTable) own(id uint32, s *cstyle) uint32 {
+	id, _ = t.ownChanged(id, s)
+	return id
+}
+
+// ownChanged is own, also reporting whether the layer's style changed.
+// An own layer only feeds mergeLayers and is never an element's rstyle, so
+// layout never reads its meta and updateMeta is skipped.
+func (t *styleTable) ownChanged(id uint32, s *cstyle) (uint32, bool) {
 	if id != 0 && t.valid(id) && t.hashed[id&styleSlotMask] == hashOwn {
 		slot := id & styleSlotMask
 		o := &t.list[slot]
@@ -768,23 +791,39 @@ func (t *styleTable) own(id uint32, s *cstyle) uint32 {
 				if !t.logical && o.logical() {
 					t.logical = true
 				}
-				t.updateMeta(slot)
+				return id, true
 			}
-			return id
+			return id, false
 		}
 		if !o.equal(s) {
-			t.canonStates(s)
+			if sa.HasStates(s.p()) {
+				t.canonStates(s)
+			}
 			*o = *s
 			if !t.logical && o.anyLogical() {
 				t.logical = true
 			}
-			t.updateMeta(slot)
+			return id, true
 		}
-		return id
+		return id, false
 	}
-	id = t.fresh(s)
-	t.hashed[id&styleSlotMask] = hashOwn
-	return id
+	return t.addOwn(s), true
+}
+
+// addOwn puts *s into a new hashOwn slot for a binding's layer without
+// computing layMeta, which layout only reads on resolved element styles.
+func (t *styleTable) addOwn(s *cstyle) uint32 {
+	if sa.HasStates(s.p()) {
+		t.canonStates(s)
+	}
+	slot := t.reserve()
+	t.list[slot] = *s
+	if !t.logical && t.list[slot].anyLogical() {
+		t.logical = true
+	}
+	t.same[slot], t.pinned[slot], t.hashed[slot] = 0, false, hashOwn
+	t.grown++
+	return slot | uint32(t.gens[slot])<<styleSlotBits
 }
 
 // setUnits copies the units of mask m from s to o, and reports whether
@@ -1122,7 +1161,7 @@ func (s *cstyle) groupStyled() bool {
 // logical reports whether the style has sides that swap right to left:
 // logical edges, Start or End.
 func (s *cstyle) logical() bool {
-	return s.Start != 0 || s.End != 0 || s.Padding.IsLogical() || s.Margin.IsLogical() || s.Borders.IsLogical()
+	return s.Start != 0 || s.End != 0 || s.Padding.IsLogical() || s.Margin.IsLogical() || s.Borders.IsLogical() || s.HitSlop.IsLogical()
 }
 
 // anyLogical reports whether the style or one of its states' has sides
@@ -1130,6 +1169,9 @@ func (s *cstyle) logical() bool {
 func (s *cstyle) anyLogical() bool {
 	if s.logical() {
 		return true
+	}
+	if !sa.HasStates(s.p()) {
+		return false
 	}
 	for _, st := range [...]*cstyle{s.Hover, s.Pressed, s.Focused, s.FocusVisible, s.Disabled, s.Checked, s.Invalid,
 		s.FocusWithin, s.GroupHover, s.GroupPressed, s.GroupFocusWithin} {
@@ -1143,7 +1185,7 @@ func (s *cstyle) anyLogical() bool {
 // physical puts the logical sides of s where they go, right to left
 // (rtl) or left to right: Start and End on Left and Right.
 func (s *cstyle) physical(rtl bool) {
-	s.Padding, s.Margin, s.Borders = s.Padding.Physical(rtl), s.Margin.Physical(rtl), s.Borders.Physical(rtl)
+	s.Padding, s.Margin, s.Borders, s.HitSlop = s.Padding.Physical(rtl), s.Margin.Physical(rtl), s.Borders.Physical(rtl), s.HitSlop.Physical(rtl)
 	start, end := &s.Left, &s.Right
 	su, eu := uint(sa.ULeft), uint(sa.URight)
 	if rtl {
@@ -1214,6 +1256,7 @@ func (t *styleTable) resolve(id uint32, states uint16, rtl bool) uint32 {
 	}
 	r := t.intern(m)
 	t.resolved[key] = r
+	t.grown++
 	return r
 }
 

@@ -2,6 +2,7 @@ package updater
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"strconv"
 	"strings"
@@ -43,9 +44,7 @@ func TestMatchLanguage(t *testing.T) {
 // argument.
 func TestTranslations(t *testing.T) {
 	all := map[string]Strings{"en": english}
-	for l, s := range translations {
-		all[l] = s
-	}
+	maps.Copy(all, translations)
 	for lang, s := range all {
 		if err := s.check(); err != nil {
 			t.Errorf("%s: %v", lang, err)

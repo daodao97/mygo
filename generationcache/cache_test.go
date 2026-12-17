@@ -111,11 +111,9 @@ func TestLocksAndConcurrentReadersSeeCompleteSets(t *testing.T) {
 	release()
 	_ = c.Commit(t.Context(), "v", time.Now(), map[string][]byte{"a": []byte("v"), "b": []byte("v")}, nil)
 	var wg sync.WaitGroup
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 25; j++ {
+	for range 4 {
+		wg.Go(func() {
+			for range 25 {
 				m, b, e := c.Load()
 				if errors.Is(e, ErrBusy) {
 					continue
@@ -124,9 +122,9 @@ func TestLocksAndConcurrentReadersSeeCompleteSets(t *testing.T) {
 					t.Error("mixed generation", m, e)
 				}
 			}
-		}()
+		})
 	}
-	for i := 0; i < 25; i++ {
+	for i := range 25 {
 		v := string(rune('A' + i))
 		e = c.Commit(t.Context(), v, time.Now(), map[string][]byte{"a": []byte(v), "b": []byte(v)}, nil)
 		if e != nil && !errors.Is(e, ErrBusy) {

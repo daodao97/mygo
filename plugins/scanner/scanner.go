@@ -77,8 +77,7 @@ var codes = map[string]error{
 }
 
 func classify(err error) error {
-	var n *mygo.NativeError
-	if errors.As(err, &n) {
+	if n, ok := errors.AsType[*mygo.NativeError](err); ok {
 		if e, ok := codes[n.Code]; ok {
 			return e
 		}

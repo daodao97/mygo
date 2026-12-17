@@ -649,6 +649,23 @@ func (b *Buffer) replace(edits []Edit, codes []string) (_ rope.Text, _ lineEnds,
 	text, ends := before, beforeEnds
 	changes := make([]change, 0, len(edits))
 	var after []byte // codes' one more of each change, 0 for none
+	// Apply nearby edits in one rope splice, retaining individual changes
+	// for selections, undo and line endings. A single edit keeps its string.
+	var joined strings.Builder
+	var first string
+	var from, oldFrom, oldTo int
+	pending := false
+	flush := func() {
+		if pending {
+			s := first
+			if joined.Len() > 0 {
+				s = joined.String()
+				joined.Reset()
+			}
+			text = text.Replace(from, from+oldTo-oldFrom, s)
+			pending = false
+		}
+	}
 	delta, lineDelta, last := 0, 0, 0
 	for i, e := range edits {
 		start := max(last, min(e.Start, before.Len()))
@@ -677,8 +694,23 @@ func (b *Buffer) replace(edits []Edit, codes []string) (_ rope.Text, _ lineEnds,
 			if explicit == beforeEnds.codes.Slice(c.oldLine, limit) {
 				continue
 			}
+		} else if len(edits) == 1 {
+			text = text.Replace(start, end, e.Text)
 		} else {
-			text = text.Replace(c.newStart, c.newStart+end-start, e.Text)
+			// Bound both the unchanged text copied across a gap and the size
+			// of a batch. A large replacement stays in its original string.
+			if pending && (start-oldTo > rope.ChunkBytes/8 || joined.Len()+len(first)+(start-oldTo)+len(e.Text) > 16*rope.ChunkBytes) {
+				flush()
+			}
+			if !pending {
+				from, oldFrom, first, pending = c.newStart, start, e.Text, true
+			} else {
+				joined.WriteString(first)
+				first = ""
+				rope.Read(before.Root(), oldTo, start, &joined)
+				joined.WriteString(e.Text)
+			}
+			oldTo = end
 		}
 		// The line breaks the edit takes away are those of its old lines,
 		// and those it puts in end its new ones: the break ending its last
@@ -708,6 +740,7 @@ func (b *Buffer) replace(edits []Edit, codes []string) (_ rope.Text, _ lineEnds,
 	if len(changes) == 0 {
 		return before, beforeEnds, nil, nil
 	}
+	flush()
 	// The break after a change is its own when the next change starts on
 	// a line after it: the last change on a line has it.
 	owns := func(i int) bool {
@@ -1018,6 +1051,7 @@ func rebase(steps []transaction, c []span, redo bool) ([]transaction, bool) {
 	c = slices.Clone(c) // c and next take turns holding the spans
 	var start, next []span
 	var moved []Edit
+	var cs []change
 	dropped := false
 	for i := len(steps) - 1; i >= 0; i-- {
 		tx := &steps[i]
@@ -1052,7 +1086,8 @@ func rebase(steps []transaction, c []span, redo bool) ([]transaction, bool) {
 		if redo {
 			at, made = made, at
 		}
-		*at, *made = moveSaved(*at, start), moveSaved(*made, c)
+		cs = moveSaved(*at, start, cs)
+		cs = moveSaved(*made, c, cs)
 	}
 	if !dropped {
 		return steps, true
@@ -1133,23 +1168,33 @@ func composeSpans(a, b []span) []span {
 }
 
 // moveSaved moves the selections an editor saved with a step through
-// spans of their text.
-func moveSaved(saved any, c []span) any {
+// spans of their text, in place: the step owns them, and who takes them
+// from it copies them with the buffer locked. cs is scratch space for
+// the spans' changes, returned to use again.
+func moveSaved(saved any, c []span, cs []change) []change {
 	s, ok := saved.([]sel)
-	if !ok || s == nil {
-		return saved
+	if !ok || len(s) == 0 || len(c) == 0 {
+		return cs
 	}
-	cs := make([]change, len(c))
-	d := 0
-	for i, x := range c {
-		cs[i] = change{oldStart: x.start, oldEnd: x.end, newStart: x.start + d, newEnd: x.start + d + x.n}
-		d += x.n - (x.end - x.start)
+	var one [1]change
+	var changes []change
+	if len(c) == 1 {
+		x := c[0]
+		one[0] = change{oldStart: x.start, oldEnd: x.end, newStart: x.start, newEnd: x.start + x.n}
+		changes = one[:]
+	} else {
+		cs = cs[:0]
+		d := 0
+		for _, x := range c {
+			cs = append(cs, change{oldStart: x.start, oldEnd: x.end, newStart: x.start + d, newEnd: x.start + d + x.n})
+			d += x.n - (x.end - x.start)
+		}
+		changes = cs
 	}
-	out := make([]sel, len(s))
 	for i := range s {
-		out[i] = mapSel(s[i], cs)
+		s[i] = mapSel(s[i], changes)
 	}
-	return out
+	return cs
 }
 
 // bias says which side of an insertion at an offset the offset moves

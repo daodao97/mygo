@@ -257,7 +257,7 @@ func TestStyleTableSweepShortcuts(t *testing.T) {
 	if again := tb.styleID(style.Gap(3)); again == gone || tb.get(again).Gap != 3 {
 		t.Fatalf("a swept style interned again is id %d (was %d), holding %+v", again, gone, *tb.get(again))
 	}
-	if again := tb.merged(a, b); again == m || !tb.get(again).equal(ptr(resolved(style.Width(1), style.Height(2)))) {
+	if again := tb.merged(a, b); again == m || !tb.get(again).equal(new(resolved(style.Width(1), style.Height(2)))) {
 		t.Fatalf("a swept merge made again is id %d (was %d), holding %+v", again, m, *tb.get(again))
 	}
 	if tb.styleID(style.Width(1)) != a || tb.styleID(style.Height(2)) != b {
@@ -275,9 +275,6 @@ func stylePadding(off uintptr) bool {
 	}
 	return false
 }
-
-// ptr returns a pointer to a copy of v.
-func ptr[T any](v T) *T { return &v }
 
 // TestComposeOverNothing: an app's style over no style of an element's
 // own, at the default spacing, is the app's, as composeStyle takes it

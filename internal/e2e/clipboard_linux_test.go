@@ -1,4 +1,4 @@
-//go:build linux && !android && (amd64 || arm64) && !android
+//go:build linux && !android && (amd64 || arm64 || loong64) && !android
 
 package e2e
 
@@ -99,5 +99,50 @@ func TestPrimarySelectionX11(t *testing.T) {
 	})
 	if got := mygo.Clipboard.ReadText(); got != clip {
 		t.Fatalf("selection changed CLIPBOARD to %q", got)
+	}
+}
+
+func TestPrimarySelectionMiddleClickPasteX11(t *testing.T) {
+	xclip, err := exec.LookPath("xclip")
+	if err != nil {
+		t.Skip("xclip is needed to publish a non-MyGo PRIMARY selection")
+	}
+	var frames atomic.Int32
+	val := ui.NewSignal("")
+	w := newWindow(t, mygo.WindowOptions{
+		Width: 400, Height: 160,
+		Content: ui.View(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Draw(countFrames(&frames)).Children(func() {
+				ui.TextInput(val).Style(style.Width(320), style.Height(36))
+			})
+		}),
+	})
+	preserveClipboard(t)
+	const clip = "ordinary clipboard"
+	const primary = "from xclip 世🙂"
+	mygo.Clipboard.WriteText(clip)
+	cmd := exec.Command(xclip, "-selection", "primary")
+	cmd.Stdin = strings.NewReader(primary)
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "foreign PRIMARY selection", func() bool {
+		text, ok := linux.TestX11Primary()
+		return ok && string(text) == primary
+	})
+	w.Focus()
+	eventually(t, "a frame", func() bool { return frames.Load() > 0 })
+	var ok bool
+	mygo.RunOnMain(func() { ok = linux.TestMiddleClickSurface(w.NativeHandle(), 60, 38) })
+	if !ok {
+		t.Skip("X11 input automation unavailable")
+	}
+	eventually(t, "middle click pasted PRIMARY into the input", func() bool {
+		var got string
+		mygo.RunOnMain(func() { got = val.Peek() })
+		return got == primary
+	})
+	if got := mygo.Clipboard.ReadText(); got != clip {
+		t.Fatalf("middle-click paste changed CLIPBOARD to %q", got)
 	}
 }

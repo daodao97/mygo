@@ -1492,6 +1492,35 @@ func TestMinimizedWindowIsVisible(t *testing.T) {
 	eventually(t, "the window restored", func() bool { return !w.IsMinimized() && w.IsVisible() })
 }
 
+// The page of a hidden or minimized window goes hidden and draws nothing,
+// so that its web view gives memory back, as a tray app's hidden window
+// should (#3521). WebView2 can't tell that its window is minimized: MyGo
+// tells it.
+func TestHiddenWindowPageIsHidden(t *testing.T) {
+	w := newWindow(t, mygo.WindowOptions{Width: 400, Height: 300})
+	w.Page().LoadHTML(`<p id="mark">page</p>`, "")
+	waitFor(t, w, `document.getElementById("mark") && document.visibilityState === "visible"`)
+	w.Hide()
+	waitFor(t, w, `document.visibilityState === "hidden"`)
+	// A hidden window's page can still be captured, and stays hidden.
+	png, err := w.CapturePage()
+	if err != nil || !strings.HasPrefix(string(png), "\x89PNG") {
+		t.Errorf("CapturePage of a hidden window: %d bytes, %v", len(png), err)
+	}
+	waitFor(t, w, `document.visibilityState === "hidden"`)
+	w.Show()
+	waitFor(t, w, `document.visibilityState === "visible"`)
+	if runtime.GOOS == "linux" {
+		return // Xvfb has no window manager to minimize windows
+	}
+	w.Minimize()
+	eventually(t, "the window minimized", w.IsMinimized)
+	waitFor(t, w, `document.visibilityState === "hidden"`)
+	w.Restore()
+	eventually(t, "the window restored", func() bool { return !w.IsMinimized() })
+	waitFor(t, w, `document.visibilityState === "visible"`)
+}
+
 func TestWindowGeometryAndState(t *testing.T) {
 	w := newWindow(t, mygo.WindowOptions{Width: 500, Height: 400, X: 100, Y: 120})
 	b := w.Bounds()
@@ -1979,6 +2008,16 @@ func eventually(t *testing.T, what string, cond func() bool) {
 	wait.Until(t, what, cond)
 }
 
+// afterChange runs change on the main thread and waits for a frame drawn
+// after it, frames counting them (countFrames). It reads the count with
+// the change: read before it, a frame still on its way, as the one a drop
+// leaves, would pass for the one showing the change.
+func afterChange(t *testing.T, what string, frames *atomic.Int32, change func()) {
+	t.Helper()
+	before := onMain(func() int32 { change(); return frames.Load() })
+	eventually(t, what, func() bool { return frames.Load() > before })
+}
+
 // windowStateRuns numbers the runs of TestWindowState: the state file is
 // loaded once per process, so each run uses keys of its own.
 var windowStateRuns atomic.Int32
@@ -2155,6 +2194,12 @@ window.drag = (target, type, x, y) => {
   dt.items.add(new File(["hi"], "dropped.txt"));
   return !target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y }));
 };
+// As drag, of data by type instead of a file.
+window.dragData = (data, type, x, y) => {
+  const dt = new DataTransfer();
+  for (const t in data) dt.setData(t, data[t]);
+  return !document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: x, clientY: y }));
+};
 </script></body>`, "")
 	waitFor(t, w, "window.drag")
 	expectDrop := func(want bool, what string) *mygo.FileDropEvent {
@@ -2210,6 +2255,26 @@ window.drag = (target, type, x, y) => {
 		t.Error("an unhandled file drop was not canceled")
 	}
 	expectDrop(true, "unhandled area")
+
+	// WebKitGTK since 2.50.3 hides the files from the page, which sees a URI
+	// list alone; links come with their text, and are the engine's.
+	if runtime.GOOS == "linux" {
+		setDroppedFiles(w, []string{path})
+		if canceled := eval(`dragData({ "text/uri-list": "", "text/html": "a" }, "dragover", 50, 200)`); canceled != true {
+			t.Error("a drag of hidden files was not accepted")
+		}
+		if canceled := eval(`dragData({ "text/uri-list": "", "text/html": "a" }, "drop", 50, 200)`); canceled != true {
+			t.Error("a drop of hidden files was not canceled")
+		}
+		if e := expectDrop(true, "hidden files"); len(e.Paths) != 1 || e.Paths[0] != path || e.X != 50 || e.Y != 200 {
+			t.Errorf("hidden files: %+v", e)
+		}
+		setDroppedFiles(w, []string{path})
+		if canceled := eval(`dragData({ "text/uri-list": "https://example.com/", "text/plain": "https://example.com/" }, "drop", 50, 200)`); canceled != false {
+			t.Error("a dropped link was canceled by the bridge")
+		}
+		expectDrop(false, "link")
+	}
 
 	// A drag that starts in the page is left alone.
 	setDroppedFiles(w, []string{path})
@@ -4353,9 +4418,7 @@ func TestContentWindow(t *testing.T) {
 		}
 	}
 
-	before := frames.Load()
-	mygo.RunOnMain(func() { label.Set("after") })
-	eventually(t, "a frame after the label changed", func() bool { return frames.Load() > before })
+	afterChange(t, "a frame after the label changed", &frames, func() { label.Set("after") })
 
 	if !click(w, 100, 50) {
 		t.Skip("click automation not available on this platform")

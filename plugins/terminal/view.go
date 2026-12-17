@@ -71,7 +71,15 @@ func View(t *Terminal) ui.Element {
 	})
 	root.OnHover(v.hovered)
 	root.OnScroll(v.scroll)
-	root.ContextMenu(v.menu)
+	// A drawn menu can rebuild while it is open. Only the first build
+	// after a press can send the click or act on it.
+	var menuPress bool
+	root.OnMenuPress(func(ui.Point) { menuPress = true })
+	root.ContextMenu(func(m *ui.Menu) {
+		press := menuPress
+		menuPress = false
+		v.menu(m, press)
+	})
 	root.OnFileDrop(func(files []string) {
 		if on := t.opts.OnDrop; on == nil || !on(files) {
 			t.dropFiles(files)
@@ -384,10 +392,8 @@ type view struct {
 	opening     string
 	openingPath bool
 	// copying is the selection a release ended with Options.CopyOnSelect,
-	// and rightClick what a secondary click does, done once t.mu is
-	// released, as opening is.
+	// copied once t.mu is released, as opening is.
 	copying    string
-	rightClick RightClickAction
 	scrolled   float32 // vertical scrolling not yet a whole row
 	scrolledX  float32 // horizontal, while a program takes the mouse
 	zoomed     float32 // wheel with the zoom modifier not yet a notch
@@ -686,7 +692,8 @@ func (v *view) update(now time.Time, all bool) {
 		v.rows0.Set(0)
 		return
 	}
-	t.viewResize(gridSize{v.cols, v.rows, v.cellW, v.cellH})
+	size := gridSize{v.cols, v.rows, v.cellW, v.cellH}
+	onResize := t.viewResize(size)
 	if v.ticking && v.gesture != nil {
 		v.autoscroll()
 	}
@@ -771,8 +778,21 @@ func (v *view) update(now time.Time, all bool) {
 	v.updateRows(rs, prev, every, cols, rows)
 	rs.Clean()
 	t.rmu.Unlock()
-	if syncTimeoutEvent != nil && t.opts.OnRenderEvent != nil {
-		t.opts.OnRenderEvent(*syncTimeoutEvent)
+	// Close takes both locks. If either callback closed the terminal, its
+	// redraw will clear the view. Don't report a link from the old grid.
+	if onResize != nil || syncTimeoutEvent != nil {
+		if onResize != nil {
+			onResize(size.cols, size.rows)
+		}
+		if syncTimeoutEvent != nil && t.opts.OnRenderEvent != nil {
+			t.opts.OnRenderEvent(*syncTimeoutEvent)
+		}
+		t.mu.Lock()
+		closed := t.closed
+		t.mu.Unlock()
+		if closed {
+			return
+		}
 	}
 
 	// The rows' elements: as many as the rows, which paint again where
@@ -1114,16 +1134,22 @@ func (v *view) caret() ui.Rect {
 
 // menu is the terminal's context menu: none while a secondary click
 // does something else (Options.RightClick), or goes to a program that
-// takes the mouse.
-func (v *view) menu(m *ui.Menu) {
+// takes the mouse. press says a secondary press opened it: a drawn menu
+// rebuilt while it shows, as for another language, only lists its items.
+func (v *view) menu(m *ui.Menu, press bool) {
 	t := v.t
 	t.mu.Lock()
-	text, selected, alt := "", false, false
+	action := RightClickContextMenu
 	tracking := false
-	if t.term != nil {
+	if press {
+		action = t.opts.RightClick
+		mods := v.c.Modifiers()
+		tracking = t.term != nil && t.term.MouseTracking() && mods&ui.Shift == 0 && !(t.opts.SelectOnDrag && mods&ui.Alt == 0)
+	}
+	text, selected, alt := "", false, false
+	if t.term != nil && !tracking && action == RightClickContextMenu {
 		text, selected = t.selectionTextLocked()
 		alt = t.term.AltScreen()
-		tracking = t.term.MouseTracking() && v.c.Modifiers()&ui.Shift == 0 && !(t.opts.SelectOnDrag && v.c.Modifiers()&ui.Alt == 0)
 	}
 	t.mu.Unlock()
 	if tracking {
@@ -1133,21 +1159,44 @@ func (v *view) menu(m *ui.Menu) {
 		v.input(ptrEvent{kind: ui.PointerRelease, x: x, y: y, button: 1, mods: v.c.Modifiers()})
 		return
 	}
-	if a := t.opts.RightClick; a != RightClickContextMenu {
-		v.rightClicked(a)
+	if action != RightClickContextMenu {
+		v.rightClicked(action)
 		return
 	}
+	v.editMenu(m, text, selected)
+	m.Separator()
+	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
+	// alone would change nothing on the screen.
+	v.menuItem(m, l10n.In(v.c.Locale()).ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
+}
+
+// EditMenu adds the items of the terminal's context menu that edit, Copy,
+// Paste and Select All, to a menu of the app's outside the terminal, as a
+// tab's menu: they act on this terminal, and show the keys bound to their
+// actions. Copy is disabled while nothing is selected, and Paste once the
+// program ended (Done). Call it in the menu's build function.
+func (t *Terminal) EditMenu(m *ui.Menu) {
+	text, selected := t.SelectedText()
+	v := &view{t: t, c: ui.Current()}
+	v.editMenu(m, text, selected)
+}
+
+// editMenu adds Copy, Paste and Select All, which copy text when
+// selected.
+func (v *view) editMenu(m *ui.Menu, text string, selected bool) {
 	tx := l10n.In(v.c.Locale())
 	v.menuItem(m, tx.Copy(), ActionCopy).Disabled(!selected || text == "").OnClick(func() {
 		v.c.Clipboard().SetText(text)
 		v.copied(text, CopyUser)
 	})
-	v.menuItem(m, tx.Paste(), ActionPaste).OnClick(func() { v.paste() })
+	ended := false
+	select {
+	case <-v.t.done:
+		ended = true
+	default:
+	}
+	v.menuItem(m, tx.Paste(), ActionPaste).Disabled(ended).OnClick(func() { v.paste() })
 	v.menuItem(m, tx.SelectAll(), ActionSelectAll).OnClick(v.selectAll)
-	m.Separator()
-	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
-	// alone would change nothing on the screen.
-	v.menuItem(m, tx.ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
 }
 
 // rightClicked does what a secondary click does other than the menu.
@@ -1768,7 +1817,7 @@ func (v *view) selectAll() {
 		v.c.Clipboard().SetText(text)
 		v.copied(text, CopySelect)
 	}
-	v.invalidate()
+	t.redraw()
 }
 
 // cellAt returns the cell under a point of the element, in DIPs, within

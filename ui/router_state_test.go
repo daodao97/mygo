@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 )
@@ -264,5 +265,75 @@ func TestRouterLiveRestoreAndReset(t *testing.T) {
 	r.Reset("/child")
 	if !slices.Equal(r.History(), []string{"/child"}) {
 		t.Fatal("Reset of the current location retained history")
+	}
+}
+
+func TestRouterRestoreKeepsNavigationOptions(t *testing.T) {
+	r := NewRouter("/old")
+	r.MaxKeepAlive, r.HistoryMode, r.BasePath = 2, HistoryPath, "/app"
+	var got NavigationEvent
+	r.BeforeNavigate = func(ev NavigationEvent) bool {
+		got = ev
+		return false
+	}
+	if err := json.Unmarshal([]byte(`["/a","/b"]`), r); err != nil {
+		t.Fatal(err)
+	}
+	if r.MaxKeepAlive != 2 || r.HistoryMode != HistoryPath || r.BasePath != "/app" {
+		t.Fatal("restoring history changed navigation options")
+	}
+	r.Reset("/blocked")
+	if got != (NavigationEvent{From: "/b", To: "/blocked", Kind: NavigateReplace}) || !slices.Equal(r.History(), []string{"/a", "/b"}) {
+		t.Fatalf("blocked reset: event %+v, history %v", got, r.History())
+	}
+}
+
+func TestRouterResetTransition(t *testing.T) {
+	r := NewRouter("/notes")
+	r.Transition = PageSlide
+	tt := transitionTester(r)
+	defer tt.Close()
+	r.Push("/notes/1")
+	tt.Advance(time.Second)
+	r.Reset("/settings")
+	tt.Frame()
+	if !r.Transitioning() || !tt.HasText("Note 1") || shownX(tt, "Settings") <= 0 || r.CanGoBack() {
+		t.Fatalf("reset should slide the new root in over the old page: %q", tt.Texts())
+	}
+	tt.Advance(time.Second)
+	before := r.current()
+	r.Reset("/settings")
+	tt.Frame()
+	if r.current() != before || r.Transitioning() || tt.Animating() {
+		t.Error("reset of the current location replaced or animated it")
+	}
+	r.Transition = PageAuto
+	r.Reset("/notes")
+	tt.Frame()
+	if tt.HasText("Settings") || shownX(tt, "All notes") != 0 {
+		t.Errorf("PageAuto should fade across: %q", tt.Texts())
+	}
+}
+
+func TestRouterDisableBackGesture(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	r := NewRouter("/a")
+	r.Transition = PageSlide
+	r.DisableBackGesture = true
+	tt := swipeTester(r)
+	defer tt.Close()
+	r.Push("/b")
+	tt.Advance(time.Second)
+	swipeFrom(tt, 300)
+	if r.Transitioning() {
+		t.Fatal("disabled swipe previewed the previous page")
+	}
+	tt.FingerUp(Point{300, 200})
+	if r.Path() != "/b" {
+		t.Fatal("disabled swipe went back on release")
+	}
+	tt.Key(0, KeyBack)
+	if r.Path() != "/a" {
+		t.Fatal("disabling swipe blocked the back key")
 	}
 }

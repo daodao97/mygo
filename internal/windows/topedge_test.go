@@ -31,3 +31,30 @@ func TestTopEdgeHit(t *testing.T) {
 		}
 	}
 }
+
+// TestSideEdgeHit checks the codes the side edges of a window without a
+// caption on Windows 10 answer: the corners near their ends, the side
+// between.
+func TestSideEdgeHit(t *testing.T) {
+	const corner, width, height = 32, 800, 600
+	for _, c := range []struct {
+		name string
+		side int
+		x, y int32
+		want uintptr
+	}{
+		{"left, top corner", edgeLeft, 3, corner - 1, htTopLeft},
+		{"left, middle", edgeLeft, 3, corner, htLeft},
+		{"left, bottom corner", edgeLeft, 3, height - corner, htBottomLeft},
+		{"right, top corner", edgeRight, width - 3, 0, htTopRight},
+		{"right, middle", edgeRight, width - 3, 300, htRight},
+		{"right, bottom corner", edgeRight, width - 3, height - 1, htBottomRight},
+		{"bottom, left corner", edgeBottom, corner - 1, height - 3, htBottomLeft},
+		{"bottom, middle", edgeBottom, 400, height - 3, htBottom},
+		{"bottom, right corner", edgeBottom, width - corner, height - 3, htBottomRight},
+	} {
+		if got := sideEdgeHit(c.side, c.x, c.y, width, height, corner); got != c.want {
+			t.Errorf("%s: sideEdgeHit(%d, %d, %d) = %d, want %d", c.name, c.side, c.x, c.y, got, c.want)
+		}
+	}
+}

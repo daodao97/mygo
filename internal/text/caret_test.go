@@ -248,12 +248,12 @@ func TestVisualCaretStopsCoverGraphemes(t *testing.T) {
 			for li, line := range l.Lines {
 				stops := l.visualStops(li)
 				for _, stop := range stops {
-					if _, ok := slices.BinarySearch(offsets, stop.position.Index); !ok {
-						t.Fatalf("%q: caret splits a grapheme at %d", value, stop.position.Index)
+					if _, ok := slices.BinarySearch(offsets, stop.index); !ok {
+						t.Fatalf("%q: caret splits a grapheme at %d", value, stop.index)
 					}
 				}
 				for _, at := range offsets {
-					if at >= line.Start && at <= line.End && !slices.ContainsFunc(stops, func(s caretStop) bool { return s.position.Index == at }) {
+					if at >= line.Start && at <= line.End && !slices.ContainsFunc(stops, func(s caretStop) bool { return s.index == at }) {
 						t.Fatalf("%q: missing caret at %d", value, at)
 					}
 				}
@@ -270,7 +270,7 @@ func TestVisualCaretStopsCoverGraphemes(t *testing.T) {
 // platform fonts or shaping engines.
 func TestVisualStopsMatchesFullScan(t *testing.T) {
 	var long strings.Builder
-	for i := 0; i < 4096; i++ {
+	for i := range 4096 {
 		long.WriteRune('a')
 		if i%7 == 3 {
 			long.WriteRune('\u0301')
@@ -377,7 +377,7 @@ func visualStopsFullScan(l *Layout, li int) []caretStop {
 			if g.RTL {
 				x = x1 - (x1-x0)*float32(k)/float32(g.Runes)
 			}
-			affinity, arrival := Downstream, 0
+			affinity, arrival := Downstream, int8(0)
 			if k == 0 {
 				arrival = -1
 			}
@@ -390,7 +390,7 @@ func visualStopsFullScan(l *Layout, li int) []caretStop {
 			if affinity == Upstream && at >= line.Start && at <= line.End {
 				upstream[at-line.Start] = x
 			}
-			stops = append(stops, caretStop{CaretPosition{at, affinity}, x, arrival})
+			stops = append(stops, caretStop{index: at, x: x, affinity: affinity, arrival: arrival})
 		}
 	}
 	// Keep trimmed spaces and empty lines navigable too.
@@ -398,16 +398,16 @@ func visualStopsFullScan(l *Layout, li int) []caretStop {
 	first, _ := slices.BinarySearch(bounds, line.Start)
 	for k := first; k < len(bounds) && bounds[k] <= line.End; k++ {
 		at := bounds[k]
-		if !slices.ContainsFunc(stops, func(s caretStop) bool { return s.position.Index == at }) {
+		if !slices.ContainsFunc(stops, func(s caretStop) bool { return s.index == at }) {
 			affinity := Downstream
 			if at == line.End && at > line.Start && li+1 < len(l.Lines) && l.Lines[li+1].Start == at {
 				affinity = Upstream
 			}
-			stops = append(stops, caretStop{CaretPosition{at, affinity}, carets[at-line.Start], 0})
+			stops = append(stops, caretStop{index: at, x: carets[at-line.Start], affinity: affinity})
 		}
 	}
 	if len(stops) == 0 {
-		stops = append(stops, caretStop{CaretPosition{line.Start, Downstream}, line.X, 0})
+		stops = append(stops, caretStop{index: line.Start, x: line.X, affinity: Downstream})
 	}
 	slices.SortStableFunc(stops, func(a, b caretStop) int {
 		if a.x < b.x {

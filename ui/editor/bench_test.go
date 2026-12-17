@@ -403,3 +403,29 @@ func BenchmarkCodeEditorTypeReplacements(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkReplaceAll times the command after find has shown the matches.
+func BenchmarkReplaceAll(b *testing.B) {
+	src := strings.Repeat("2026-12-12 15:35:20 INFO request completed\n", 10000)
+	st := &State{Buffer: NewBuffer(src)}
+	tt := newTester(func() { focus(View(st).Style(fillStyle)) }, 800, 600)
+	f := &st.ed.find
+	f.open, f.regex, f.caseSens, f.stale = true, true, true, true
+	f.query, f.replace = `(\d{4})-(\d{2})-(\d{2})`, "$3/$2/$1"
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		tt.Frame()
+		f.search(&st.ed)
+		if len(f.matches) != 10000 {
+			b.Fatal("missing matches")
+		}
+		b.StartTimer()
+		f.replaceAll(&st.ed)
+		b.StopTimer()
+		if !st.Buffer.Undo() {
+			b.Fatal("nothing replaced")
+		}
+		b.StartTimer()
+	}
+}

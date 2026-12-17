@@ -41,7 +41,8 @@ whole picture would show only some of its pixels, which shimmer. For a
 list of thumbnails, `ui.DecodeBitmapScaled(data, maxSide)` keeps no more
 than the thumbnails' pixels. Once a bitmap has shown, `ReleasePixels`
 drops its pixels in memory, which the GPU holds, and makes them again
-when something needs them (see [Drawing](drawing.md)).
+when something needs them; `ReleasePixelsWith(restore)` does so for a
+bitmap the app decodes again itself (see [Drawing](drawing.md)).
 
 `Update` shows another picture in a bitmap, for one that changes as video
 does. Of the same size, it reuses the bitmap's texture and repaints every

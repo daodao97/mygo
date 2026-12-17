@@ -608,10 +608,8 @@ func (m *migration) declTODO(n ast.Node, text string) {
 	if decl == nil {
 		return
 	}
-	for _, t := range m.declTodos[decl] {
-		if t == text {
-			return
-		}
+	if slices.Contains(m.declTodos[decl], text) {
+		return
 	}
 	m.declTodos[decl] = append(m.declTodos[decl], text)
 }
@@ -1076,7 +1074,6 @@ var goneHints = map[string]string{
 	"FocusedValue":        "ui.FocusedValue is gone: el.FocusBind(sig, value) sets the signal as the element takes the focus; read the signal",
 	"Drop":                "ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })",
 	"DragOver":            "ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })",
-	"TextLayout":          "ui.TextLayout is gone: lay text out with ui.ShapeText(s, style, width) (p.ShapeText in a Draw) and paint it with p.Text(l, x, y, color)",
 	"TextLine":            "ui.TextLine is gone: lay text out with ui.ShapeText and read its Lines",
 	"MaskImage":           "ui.MaskImage is gone: a Mask's Image is a Gradient (ui.LinearGradient{…})",
 	"NewTextShadow":       "ui.NewTextShadow(x, y, blur, color) is the attribute ui.TextShadow(x, y, blur, color) in 1.0, given to Style",
@@ -1125,6 +1122,7 @@ var readerMethods = map[string]string{
 
 // changedHints say how names of the old ui that 1.0 has work now.
 var changedHints = map[string]string{
+	"TextLayout":  "a *ui.TextLayout is made by ui.ShapeText(s, style, width) (p.ShapeText in a Draw) and painted with p.Text(l, x, y, color); its Width, Height and Lines are fields, Caret and CaretAt return (x, y, h), IndexAt and PositionAt take (x, y), and its offsets count runes, not UTF-16 units",
 	"ScrollState": "a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)",
 }
 
@@ -1844,8 +1842,8 @@ func (m *migration) partsType(e ast.Expr) string {
 	if t := partsFuncs[name]; t != "" {
 		return t
 	}
-	if strings.HasSuffix(name, "Base") {
-		return strings.TrimSuffix(name, "Base") + "Parts"
+	if before, ok := strings.CutSuffix(name, "Base"); ok {
+		return before + "Parts"
 	}
 	return ""
 }

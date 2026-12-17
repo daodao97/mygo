@@ -2,9 +2,11 @@ package editor
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -218,4 +220,56 @@ func TestHighlighterHearsEditsBeforeLayout(t *testing.T) {
 	if len(h.behind) > 0 {
 		t.Fatalf("asked for the tokens of %q before hearing of the edit", h.behind)
 	}
+}
+
+// A highlighter's invalidate, called from its own goroutine, and edits
+// from another, as editors of their buffer close, race nothing (go test
+// -race, #3756).
+func TestHighlighterInvalidatesAsEditorsClose(t *testing.T) {
+	var invalidate func()
+	lang := &Language{Name: "Background", Tokenizer: HighlighterFunc(func(_ Snapshot, inv func()) Highlighter {
+		invalidate = inv
+		return &recordingHighlighter{}
+	})}
+	buf := NewBuffer("one\ntwo\n")
+	buf.SetLanguage(lang)
+	states := make([]*State, 30)
+	for i := range states {
+		states[i] = &State{Buffer: buf}
+	}
+	tt := newTester(func() {
+		ui.Column().Children(func() {
+			for _, st := range states {
+				View(st).Style(style.Width(style.Fill), style.Height(10))
+			}
+		})
+	}, 400, 300)
+	if invalidate == nil {
+		t.Fatal("no highlighter made")
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				invalidate()
+			}
+		}
+	})
+	wg.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+				buf.Set([]string{"one\ntwo\n", "three\n"}[i%2])
+			}
+		}
+	})
+	tt.Close()
+	close(stop)
+	wg.Wait()
 }

@@ -68,7 +68,11 @@ recognized by the engine:
   etc.) while focused; returns whether the command is enabled, and runs
   it when `run` is true.
 - `PrimarySelectionText() string`: the text Linux's PRIMARY selection
-  offers, which a middle click pastes in other apps. Without it, the
+  offers, which a middle click pastes in other apps and in MyGo's
+  editable inputs (including `TextInputClient`, which receives the
+  pasted text through `IndexForPoint` and `ReplaceText`, where its
+  `PointerCursor`, if it has one, shows the text cursor), unless the
+  desktop turned middle-click paste off. Without it, the
   focused client's `Selection()` range is offered; implement it to offer
   every selection of a multi-caret editor, or to return `""` for text
   that must not leave the app, as a password. The engine reads it after
@@ -77,9 +81,13 @@ recognized by the engine:
 
 Keyboard navigation, pointer selection, clipboard policy and rendering
 belong to your element's `OnKey`, `OnPointer`, `OnScroll` and `Draw`
-handlers. To expose the text and selection to assistive technology,
-attach `Element.Access` (and `Element.AccessChildren` for per-line
-nodes).
+handlers. While assistive technology is reading the window, the engine
+lazily reads the element's accessible value from `TextForRange`,
+converts `Selection()` from UTF-16 code units to runes, and reflects
+`TextInputOptions.ReadOnly()`; pair `TextInputClient` with
+`Element.Role(ui.RoleTextField)`, `Element.Label`, `Element.Placeholder`,
+`Element.Multiline`, and `Element.ReadOnly` as needed, and call
+`Element.Repaint` when the client's text or selection changes.
 
 ## `TextClient`
 

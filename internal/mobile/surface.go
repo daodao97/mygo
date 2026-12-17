@@ -129,6 +129,10 @@ func (s *surface) Insets() platform.Insets {
 	return in
 }
 
+// Reserved is what iOS keeps of the window: the iPhone Duo's fold and
+// camera, and the edge of its bars in a column. Android reports none.
+func (s *surface) Reserved() platform.Reserved { return s.w.reserved }
+
 func (s *surface) RequestFrame() {
 	if s.pending || s.gone {
 		return
@@ -146,29 +150,29 @@ func (s *surface) RefreshRate() float64 { return s.refresh }
 // for it off the main thread and draws once it is (FrameNow), rather than
 // block Go's main thread most of a refresh, while the fingers that move
 // meanwhile wait for it.
-func (s *surface) frame() {
+func (s *surface) frame(at float64) {
 	s.pending = false
-	s.draw(true)
+	s.draw(true, at)
 }
 
 // FrameNow draws a frame at once, for one a refresh left to draw until the
 // renderer had a drawable (platform.PacedSurface).
-func (s *surface) FrameNow() { s.draw(false) }
+func (s *surface) FrameNow() { s.draw(false, 0) }
 
 var _ platform.PacedSurface = (*surface)(nil)
 
-// FrameAhead: on Android, a frame asked for goes through the pipe to the
-// UI thread before Choreographer asks for the next refresh, so the content
-// asks for its next frame as it starts one while it animates
-// (platform.FrameAheadSurface). pending, and the host's own, coalesce the
-// request the frame's end makes. iOS's display link asks at once.
-func (s *surface) FrameAhead() bool { return runtime.GOOS == "android" }
+// FrameAhead: on mobile, a frame request crosses the wire to the UI thread
+// before Choreographer or CADisplayLink schedules the next refresh, so the
+// content requests its next frame as it starts one while animating
+// (platform.FrameAheadSurface). pending, and the host's own flag, coalesce
+// the request the frame's end makes.
+func (s *surface) FrameAhead() bool { return true }
 
 var _ platform.FrameAheadSurface = (*surface)(nil)
 
 // draw sends the content a frame, paced or not, unless there is nothing
 // to draw on.
-func (s *surface) draw(paced bool) {
+func (s *surface) draw(paced bool, at float64) {
 	if s.gone || s.handle == 0 || s.w.width == 0 {
 		return
 	}
@@ -178,7 +182,7 @@ func (s *surface) draw(paced bool) {
 		s.deferred = true
 		return
 	}
-	s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame, Paced: paced})
+	s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame, Paced: paced, FrameTime: at})
 	if s.text.Active {
 		s.syncText()
 	}
@@ -329,10 +333,12 @@ func (s *surface) CanStack() bool { return !s.w.opts.OwnScene && s.w.parent == n
 func (s *surface) StackMoves() bool { return runtime.GOOS == "ios" }
 
 func (s *surface) SetStack(screens []platform.StackScreen) {
-	c := wire.SetStack{ID: s.w.id, Titles: make([]string, len(screens)), Keys: make([]string, len(screens)), HideTabs: make([]bool, len(screens))}
+	c := wire.SetStack{ID: s.w.id, Titles: make([]string, len(screens)), Keys: make([]string, len(screens)),
+		HideTabs: make([]bool, len(screens)), PreventPop: make([]bool, len(screens))}
 	for i, sc := range screens {
 		c.Titles[i], c.Keys[i] = sc.Title, strconv.FormatUint(sc.Key, 10)
 		c.HideTabs[i] = sc.HideTabs
+		c.PreventPop[i] = sc.PreventPop
 	}
 	s.w.b.call(&c, &wire.SetStackReply{})
 }
@@ -449,8 +455,8 @@ func (s *surface) touch(e *wire.TouchEvent) {
 		} else {
 			s.taps = 1
 		}
-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch})
-		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, Time: e.Time * 1000})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 	case "move":
 		if _, ok := s.fingers[e.Pointer]; !ok {
 			return
@@ -464,14 +470,14 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			d := s.spread()
 			if s.pinchDist > 0 && d > 0 {
 				cx, cy := s.center()
-				s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: cx, Y: cy, Touch: true, Pointer: platform.PointerTouch})
+				s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: cx, Y: cy, Touch: true, Pointer: platform.PointerTouch, Time: e.Time * 1000})
 				s.send(platform.SurfaceEvent{Kind: platform.PointerZoom, X: cx, Y: cy, Scale: d / s.pinchDist, Touch: true})
 			}
 			s.pinchDist = d
 			return
 		}
 		if s.touching && e.Pointer == s.primary {
-			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time})
+			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 		}
 	case "up", "cancel":
 		if _, ok := s.fingers[e.Pointer]; ok && len(s.fingers) == 2 && s.two.on {
@@ -491,7 +497,7 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			s.cancel()
 			return
 		}
-		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Clicks: s.taps, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
 		s.lastTapX, s.lastTapY, s.lastTapTime = e.X, e.Y, e.Time
 	}
@@ -581,14 +587,17 @@ func (s *surface) mouse(e *wire.TouchEvent) {
 	switch e.Phase {
 	case "down":
 		s.mouseButton = button
-		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Button: button, Clicks: 1, Pointer: pointer, Pressure: pressure})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Button: button, Clicks: 1, Pointer: pointer, Pressure: pressure,
+			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	case "up":
 		// The one that went down: a release tells of none held any more.
-		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Button: s.mouseButton, Clicks: 1, Pointer: pointer})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Button: s.mouseButton, Clicks: 1, Pointer: pointer,
+			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	case "cancel":
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave})
 	default:
-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Pointer: pointer, Pressure: pressure})
+		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Pointer: pointer, Pressure: pressure,
+			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	}
 }
 
@@ -698,7 +707,7 @@ func (b *Backend) handleSurface(op uint64, r *wire.Reader, w *wire.Writer) bool 
 		var e wire.FrameEvent
 		e.Decode(r)
 		if s := sf(e.ID); s != nil {
-			s.frame()
+			s.frame(e.Time)
 		}
 	case wire.EventSurfaceChanged:
 		var e wire.SurfaceChangedEvent
@@ -765,6 +774,13 @@ func (b *Backend) handleSurface(op uint64, r *wire.Reader, w *wire.Writer) bool 
 		if s := sf(e.ID); s != nil {
 			s.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopped, To: e.Depth})
 		}
+	case wire.EventStackPopAttempt:
+		var e wire.StackPopAttemptEvent
+		e.Decode(r)
+		if s := sf(e.ID); s != nil {
+			key, _ := strconv.ParseUint(e.Key, 10, 64)
+			s.send(platform.SurfaceEvent{Kind: platform.SurfaceStackPopAttempt, ID: key})
+		}
 	case wire.EventStatusBarTapped:
 		if w := b.front(); w != nil && w.s != nil {
 			w.s.send(platform.SurfaceEvent{Kind: platform.SurfaceScrollToTop})
@@ -820,7 +836,7 @@ type twoFingers struct {
 }
 
 func (s *surface) gesture(kind, phase string, x, y, scale, rotation, dx, dy float64) bool {
-	return s.send(platform.SurfaceEvent{Kind: platform.SurfaceGesture, Gesture: kind, Phase: phase, X: x, Y: y, Scale: scale, Rotation: rotation, DX: dx, DY: dy, Touch: true})
+	return s.send(platform.SurfaceEvent{Kind: platform.SurfaceGesture, Gesture: kind, GesturePhase: phase, X: x, Y: y, Scale: scale, Rotation: rotation, DX: dx, DY: dy, Touch: true})
 }
 
 // twoStart asks whether what is under two fingers that landed takes them.

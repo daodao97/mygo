@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo/internal/nativelib"
@@ -33,11 +34,11 @@ func TestNatives(t *testing.T) {
 		"/libx-linux-amd64.so":     []byte("\x7fELF linux"),
 		"/libx-bad.so":             []byte("not what the sum says"),
 	}
-	downloads := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		downloads++
+	var downloads atomic.Int32
+	srv := newDownloadTestServer(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
 		w.Write(files[r.URL.Path])
-	}))
+	})
 	defer srv.Close()
 	entry := func(name, path string, content []byte) string {
 		sum := sha256.Sum256(content)
@@ -87,8 +88,8 @@ func TestNatives(t *testing.T) {
 		t.Errorf("the library is at %s, not in the cache %s", list[0].path, cache)
 	}
 	// It is downloaded once.
-	if _, err := c.natives("linux", "amd64"); err != nil || downloads != 1 {
-		t.Errorf("downloads = %d, %v", downloads, err)
+	if _, err := c.natives("linux", "amd64"); err != nil || downloads.Load() != 1 {
+		t.Errorf("downloads = %d, %v", downloads.Load(), err)
 	}
 
 	natives, err := c.natives("darwin", "universal")
@@ -119,8 +120,8 @@ func TestNatives(t *testing.T) {
 	if err := os.WriteFile(list[0].path, []byte("changed"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.natives("linux", "amd64"); err != nil || downloads != 5 {
-		t.Errorf("downloads = %d, %v", downloads, err)
+	if _, err := c.natives("linux", "amd64"); err != nil || downloads.Load() != 5 {
+		t.Errorf("downloads = %d, %v", downloads.Load(), err)
 	}
 	// Names and sums that would reach outside the cache are refused.
 	for _, f := range []nativelib.File{

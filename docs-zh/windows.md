@@ -54,6 +54,7 @@ mygo.NewWindow(mygo.WindowOptions{Title: "Inspector", Content: ui.View(app.view)
 | `BackgroundColor` | 在页面绘制之前填充窗口，使用 CSS 语法，如 `"#1e1e1e"`，或 `"light-dark(#f5f5f7, #1e1e1e)"` 以跟随外观 |
 | `Opacity` | 0 到 1 之间 |
 | `IgnoreMouseEvents` | 创建窗口时就让鼠标穿透到它背后的内容，如同之后调用 `SetIgnoreMouseEvents(true)`（见[点击穿透窗口](#点击穿透窗口)） |
+| `ContentProtection` | 创建窗口时就将其排除在截图和屏幕录制之外，如同之后调用 `SetContentProtection(true)`，避免在显示前闪入画面（macOS、Windows） |
 | `DisableResize`, `DisableMove`, `DisableMinimize`, `DisableMaximize`, `DisableClose`, `DisableFocus`, `DisableFullScreen`, `DisableShadow` | 去掉相应能力。`DisableFocus` 让窗口在显示或被点击时不获得焦点，也不激活应用，适合 HUD 和屏幕边缘感应区；它从不获得键盘焦点，所以无法接收文本输入（仅限桌面；浮出窗口用 `FlyoutOptions.Focusable`）。在 Wayland 下的 Linux 上，`DisableShadow` 让无边框窗口或隐藏式标题栏去掉 GTK 在它们周围绘制的阴影和边框。在 Windows 上，同时设置 `DisableShadow` 和 `DisableResize`、且没有 `CornerRadius` 的无边框窗口不显示任何系统的东西：它可以是任意大小，小于 Windows 给带标题栏的窗口保留的 136×39 像素，面板也保持直角 |
 | `AlwaysOnTop` | 让窗口保持在其他窗口之上；在 Wayland 下仅限不在任务栏中的无边框窗口，见[点击穿透窗口](#点击穿透窗口) |
 | `SkipTaskbar` | 让窗口不出现在任务栏中（Linux、Windows） |
@@ -701,7 +702,7 @@ mygo.NewWindow(mygo.WindowOptions{
 })
 ```
 
-无论在窗口中还是在 [web view](ui/web-view.md) 中，其定时器都保持原有频率，其进程也保持可见页面的优先级。被覆盖的窗口的页面在 macOS 和 Windows 上也保留动画帧，但隐藏或最小化窗口的页面在 macOS 和 Linux 上仍会变为隐藏（`document.visibilityState`），Windows 上隐藏窗口的 web view 也是如此，那时它不绘制任何东西：必须继续的工作就用定时器来运行。
+无论在窗口中还是在 [web view](ui/web-view.md) 中，其定时器都保持原有频率，其进程也保持可见页面的优先级。被覆盖的窗口的页面在 macOS 和 Windows 上也保留动画帧，但隐藏或最小化窗口的页面在所有平台上仍会变为隐藏（`document.visibilityState`），不绘制任何东西：必须继续的工作就用定时器来运行。在 Windows 上，以 `Hidden` 创建的窗口在首次显示之前仍会绘制其页面，以便显示时立即呈现页面。
 
 | | |
 |---|---|
@@ -753,11 +754,11 @@ page.Resume()
 page.SetMemoryTarget(mygo.MemoryNormal)
 ```
 
-内存目标只是一个提示，在页面导航后仍然保留：页面继续运行。`Suspend` 停止页面的脚本、计时器和动画；它的 `done` 在主线程上运行，页面被暂停后（`IsSuspended`）得到 `nil`，否则得到原因：页面正在显示（窗口可见，包括最小化，或者窗口的原生 UI 正显示该 [web view](ui/web-view.md)）、引擎让它保持唤醒（如同浏览器不让正在播放声音的标签页休眠），或平台不支持（`errors.ErrUnsupported`）。被暂停的页面在其窗口显示时、导航时以及调用 `Resume` 时唤醒；应用在再次需要页面之前（包括运行其脚本，`Eval`）调用 `Resume`。web view 的页面也有这些方法。
+内存目标只是一个提示，在页面导航后仍然保留：页面继续运行。`Suspend` 停止页面的脚本、计时器和动画；它的 `done` 在主线程上运行，页面被暂停后（`IsSuspended`）得到 `nil`，否则得到原因：页面正在显示（窗口可见且未最小化，或者窗口的原生 UI 正显示该 [web view](ui/web-view.md)）、引擎让它保持唤醒（如同浏览器不让正在播放声音的标签页休眠），或平台不支持（`errors.ErrUnsupported`）。被暂停的页面在其窗口显示时、导航时以及调用 `Resume` 时唤醒；应用在再次需要页面之前（包括运行其脚本，`Eval`）调用 `Resume`。web view 的页面也有这些方法。
 
 | | 内存目标 | 暂停 |
 |---|---|---|
-| Windows | WebView2 的 `MemoryUsageTargetLevel`（`ICoreWebView2_19`）；在更旧的运行时上什么也不做 | WebView2 的 `TrySuspend`（`ICoreWebView2_3`），它只暂停不可见的 web view：MyGo 先让隐藏窗口的 web view 不可见，直到窗口显示或调用 `Resume`；在更旧的运行时上为 `errors.ErrUnsupported` |
+| Windows | WebView2 的 `MemoryUsageTargetLevel`（`ICoreWebView2_19`）；在更旧的运行时上什么也不做 | WebView2 的 `TrySuspend`（`ICoreWebView2_3`），它只暂停不可见的 web view：隐藏或最小化窗口的页面就是不可见的（[后台页面](#后台页面)），以 `Hidden` 创建的窗口的页面则由 MyGo 先让其不可见，直到窗口显示或调用 `Resume`；在更旧的运行时上为 `errors.ErrUnsupported` |
 | macOS、Linux | 什么也不做：WebKit 没有针对页面的此类提示 | `errors.ErrUnsupported`：WebKit 没有暂停页面的 API，不过它会自行让隐藏窗口的页面变慢（[后台页面](#后台页面)） |
 
 ### 摄像头和麦克风
@@ -1039,6 +1040,7 @@ if err := mygo.Theme.SetGTKCSS(flatFrame); err != nil {
 ```
 
 - GTK 以用户的优先级（`GTK_STYLE_PROVIDER_PRIORITY_USER`）采用该样式表：其规则胜过主题的、MyGo 自己的以及用户的 `~/.config/gtk-4.0/gtk.css` 的规则。
+- 应用设定浅色或深色（`Theme.SetSource`），而用户的 `gtk.css` 的颜色属于另一种外观时（KDE 的 `colors.css` 就按桌面的配色为 Breeze 重新定义颜色），主题为应用的外观定义的颜色排在其上。外观一致时，桌面的颜色不变。用户的其他规则也不变，应用的样式表仍然优先。
 - 另一次调用会替换该样式表，如同切换应用主题，`""` 会移除它。无法解析的样式表会返回 GTK 的错误，并指出位置，先前设置的样式表会保留。
 - 可以从任何 goroutine 调用，也可以在 `App.Run` 之前调用：其他 goroutine 会等待 Run 加载样式表后再返回；主 goroutine 中设置的样式表则留待 Run 加载，由 Run 记录错误，因为届时原调用已经返回，无法再返回错误。
 - 页面和原生 UI 从不会看到它：MyGo 绘制它们，而页面有自己的 CSS。在 macOS、Windows 和浏览器中，它什么也不做并返回 nil。

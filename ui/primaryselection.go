@@ -6,6 +6,14 @@ import "github.com/egoist/mygo/internal/platform"
 // selection independent of the ordinary clipboard.
 type primarySelectionSurface interface {
 	SetPrimarySelection(text string)
+	ReadPrimarySelection() string
+}
+
+// primaryPasteTarget is implemented by editable inputs that paste the
+// system PRIMARY selection on a middle-button press.
+type primaryPasteTarget interface {
+	canPastePrimary(at Point) bool
+	pastePrimary(at Point, text string)
 }
 
 func (e *engine) primarySelection() primarySelectionSurface {
@@ -59,6 +67,56 @@ func (e *engine) publishPrimary(primary primarySelectionSurface, source Element,
 	}
 	e.primarySource, e.primaryText = source, text
 	primary.SetPrimarySelection(text)
+}
+
+// middlePaste is (*engine).pastePrimary once an editable input is made,
+// so that apps without one keep none of it.
+var middlePaste func(e *engine, target, focus nodeID, p Point, keep bool) bool
+
+// pastePrimary handles a middle-button press on an editable input on
+// systems with a PRIMARY selection, focusing it, placing the caret at p
+// and inserting the PRIMARY text. It reads PRIMARY before moving the
+// caret so pasting a selection from the same input still sees it.
+func (e *engine) pastePrimary(target, focus nodeID, p Point, keep bool) bool {
+	primary := e.primarySelection()
+	if primary == nil || target == 0 {
+		return false
+	}
+	x := e.ext[target]
+	if x == nil {
+		return false
+	}
+	ed, ok := x.widget.(primaryPasteTarget)
+	if !ok {
+		return false
+	}
+	localAt := func() Point {
+		r := e.absRect(target)
+		at := e.unpose(target, p)
+		return Point{X: at.X - r.X, Y: at.Y - r.Y}
+	}
+	var can bool
+	e.handle(func() { can = ed.canPastePrimary(localAt()) })
+	if !can {
+		return false
+	}
+	gen := e.n(target).gen
+	text := primary.ReadPrimarySelection()
+	if text == "" || e.closed || e.n(target).gen != gen || e.n(target).flags&(flagRemoved|flagDisabled) != 0 {
+		return false
+	}
+	if i := e.layerIndex(target); !keep && (i < 0 || e.layers[i].flags&layerKeepFocus == 0) {
+		e.setFocus(focus, false)
+	}
+	e.handle(func() {
+		local := localAt()
+		if !ed.canPastePrimary(local) {
+			return
+		}
+		ed.pastePrimary(local, text)
+	})
+	e.primaryStale = true
+	return true
 }
 
 func (ed *textEdit) primarySelectionText(platform.TextInputState) string {

@@ -1430,12 +1430,43 @@ func TestInputClient(handle uintptr) (selected [2]int, document string) {
 }
 
 var (
-	testDragOnce sync.Once
-	testDragInfo id
-	testDragAt   NSPoint
-	testDragPB   id
-	testDragMask uint = 1
+	testDragOnce   sync.Once
+	testDragInfo   id
+	testDragAt     NSPoint
+	testDragPB     id
+	testDragMask   uint = 1
+	testDragSource id
 )
+
+func initTestDragInfo() {
+	testDragOnce.Do(func() {
+		classDef("MyGoTestDraggingInfo", "NSObject", nil, []objc.MethodDef{
+			method("draggingLocation", func(self id, _ objc.SEL) NSPoint { return testDragAt }),
+			method("draggingPasteboard", func(self id, _ objc.SEL) id { return testDragPB }),
+			method("draggingSourceOperationMask", func(self id, _ objc.SEL) uint { return testDragMask }),
+			// A drag to a page goes on to WebKit, which asks the rest of
+			// NSDraggingInfo (applicationFlagsForDrag): a drag of neither
+			// its pages nor its web views is another application's.
+			method("draggingSource", func(self id, _ objc.SEL) id { return testDragSource }),
+			method("draggingSequenceNumber", func(self id, _ objc.SEL) int { return 0 }),
+			method("draggingFormation", func(self id, _ objc.SEL) int { return 0 }),
+			method("setDraggingFormation:", func(self id, _ objc.SEL, n int) {}),
+			method("animatesToDestination", func(self id, _ objc.SEL) bool { return false }),
+			method("setAnimatesToDestination:", func(self id, _ objc.SEL, b bool) {}),
+			method("numberOfValidItemsForDrop", func(self id, _ objc.SEL) int { return 1 }),
+			method("setNumberOfValidItemsForDrop:", func(self id, _ objc.SEL, n int) {}),
+			method("springLoadingHighlight", func(self id, _ objc.SEL) int { return 0 }),
+			method("draggingImageComponents", func(self id, _ objc.SEL) id { return 0 }),
+			// WebKit asks this from draggingEntered:
+			// (_promisedFileMIMETypes:, on newer systems), and a
+			// dragging info without it aborts the test process.
+			method("enumerateDraggingItemsWithOptions:forView:classes:searchOptions:usingBlock:",
+				func(self id, _ objc.SEL, options uint, view, classes, search id, block uintptr) {}),
+		})
+		testDragInfo = send(send(class("MyGoTestDraggingInfo"), "alloc"), "init")
+		testDragPB = retain(send(class("NSPasteboard"), "pasteboardWithUniqueName"))
+	})
+}
 
 // TestDropFiles drags files over (x, y), in points from the top-left
 // corner of a window's content, and drops them there, as Finder would:
@@ -1466,36 +1497,11 @@ func testDropFiles(handle uintptr, overX, overY, x, y float64, paths []string, r
 	if w == nil || w.surface == nil {
 		return false, false
 	}
-	testDragOnce.Do(func() {
-		classDef("MyGoTestDraggingInfo", "NSObject", nil, []objc.MethodDef{
-			method("draggingLocation", func(self id, _ objc.SEL) NSPoint { return testDragAt }),
-			method("draggingPasteboard", func(self id, _ objc.SEL) id { return testDragPB }),
-			method("draggingSourceOperationMask", func(self id, _ objc.SEL) uint { return testDragMask }),
-			// A drag to a page goes on to WebKit, which asks the rest of
-			// NSDraggingInfo (applicationFlagsForDrag): a drag of neither
-			// its pages nor its web views is another application's.
-			method("draggingSource", func(self id, _ objc.SEL) id { return 0 }),
-			method("draggingSequenceNumber", func(self id, _ objc.SEL) int { return 0 }),
-			method("draggingFormation", func(self id, _ objc.SEL) int { return 0 }),
-			method("setDraggingFormation:", func(self id, _ objc.SEL, n int) {}),
-			method("animatesToDestination", func(self id, _ objc.SEL) bool { return false }),
-			method("setAnimatesToDestination:", func(self id, _ objc.SEL, b bool) {}),
-			method("numberOfValidItemsForDrop", func(self id, _ objc.SEL) int { return 1 }),
-			method("setNumberOfValidItemsForDrop:", func(self id, _ objc.SEL, n int) {}),
-			method("springLoadingHighlight", func(self id, _ objc.SEL) int { return 0 }),
-			method("draggingImageComponents", func(self id, _ objc.SEL) id { return 0 }),
-			// WebKit asks this from draggingEntered:
-			// (_promisedFileMIMETypes:, on newer systems), and a
-			// dragging info without it aborts the test process.
-			method("enumerateDraggingItemsWithOptions:forView:classes:searchOptions:usingBlock:",
-				func(self id, _ objc.SEL, options uint, view, classes, search id, block uintptr) {}),
-		})
-		testDragInfo = send(send(class("MyGoTestDraggingInfo"), "alloc"), "init")
-		testDragPB = retain(send(class("NSPasteboard"), "pasteboardWithUniqueName"))
-	})
+	initTestDragInfo()
 	withPool(func() {
 		content := msgRect(send(w.win, "contentView"), sel("frame"))
 		testDragMask = 1
+		testDragSource = 0
 		testDragAt = NSPoint{x, content.Size.Height - y}
 		send(testDragPB, "clearContents")
 		var urls []id
@@ -1538,10 +1544,12 @@ func TestDropData(handle uintptr, x, y float64, data transfer.Data, operations t
 	TestDropFiles(handle, -1, -1, nil)
 	withPool(func() {
 		testDragMask = macOperations(operations)
+		testDragSource = testDragInfo
 		content := msgRect(send(w.win, "contentView"), sel("frame"))
 		testDragAt = NSPoint{x, content.Size.Height - y}
 		src := &macDataSource{r: platform.DragRequest{Data: data.Snapshot()}}
 		defer func() {
+			testDragSource = 0
 			send(testDragPB, "clearContents")
 			for _, p := range src.providers {
 				delete(macDragProviders, p)

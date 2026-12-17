@@ -8,6 +8,8 @@ import QuartzCore
 
 final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate, UIScribbleInteractionDelegate, UIGestureRecognizerDelegate {
     private var link: CADisplayLink?
+    private var frameWanted = false
+    private var idleTicks = 0
     private var sheetScroll: UIPanGestureRecognizer?
     private var fingers: [ObjectIdentifier: Int] = [:]
     private var nextFinger = 1
@@ -54,7 +56,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         drawHost.frame = bounds
         isMultipleTouchEnabled = true
         backgroundColor = .systemBackground
-        let l = CADisplayLink(target: self, selector: #selector(tick))
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.preferredFrameRateRange = SurfaceWindow.displayRate
         l.isPaused = true
         l.add(to: .main, forMode: .common)
@@ -122,7 +124,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         case .ended, .cancelled, .failed: phase = "cancel"
         default: phase = "move"
         }
-        Go.send(Event.touch(id: id, pointer: 0, phase: phase, kind: "mouse", x: Double(p.x), y: Double(p.y), pressure: 0, buttons: 0, time: CACurrentMediaTime()))
+        Go.send(Event.touch(id: id, pointer: 0, phase: phase, kind: "mouse", x: Double(p.x), y: Double(p.y), pressure: 0, buttons: 0, time: CACurrentMediaTime(), tiltX: 0, tiltY: 0, twist: 0))
     }
 
     private var wheelLast = CGPoint.zero
@@ -181,10 +183,14 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         super.close()
     }
 
-    func requestFrame() { link?.isPaused = false }
+    func requestFrame() {
+        frameWanted = true
+        idleTicks = 0
+        link?.isPaused = false
+    }
 
     /// The link's rate while the content asks for a frame each refresh.
-    private static let displayRate = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+    private static let displayRate = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
 
     /// Has the link tick fps times a second while frames follow each other,
     /// or at the display's rate for 0: a ProMotion display then refreshes as
@@ -194,10 +200,23 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         link?.preferredFrameRateRange = fps > 0 ? CAFrameRateRange(minimum: f, maximum: f, preferred: f) : SurfaceWindow.displayRate
     }
 
-    @objc private func tick() {
-        // One frame per request: Go asks again while it animates.
-        link?.isPaused = true
-        Go.send(Event.frame(id: id))
+    @objc private func tick(_ l: CADisplayLink) {
+        // Keep the link unpaused across consecutive frames so ProMotion stays
+        // locked at 120 Hz while scrolling, dragging, or animating; pause on
+        // the first idle tick once no finger is touching, or after a brief
+        // grace period if a finger rests motionless on screen.
+        if !frameWanted {
+            if !fingers.isEmpty && idleTicks < 6 {
+                idleTicks += 1
+                return
+            }
+            idleTicks = 0
+            l.isPaused = true
+            return
+        }
+        idleTicks = 0
+        frameWanted = false
+        Go.send(Event.frame(id: id, time: l.targetTimestamp))
     }
 
     // The views it holds, as web views: under its layer, whose frames are
@@ -284,27 +303,48 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
 
     // Fingers.
 
+    private func sendOne(_ touch: UITouch, sample: UITouch, _ phase: String) {
+        let key = ObjectIdentifier(touch)
+        var n = fingers[key]
+        if n == nil {
+            n = nextFinger
+            nextFinger += 1
+            fingers[key] = n
+        }
+        let p = sample.location(in: self)
+        let kind: String
+        switch sample.type {
+        case .pencil: kind = "pen"
+        case .indirectPointer: kind = "mouse"
+        default: kind = "touch"
+        }
+        // UITouch's force is up to maximumPossibleForce, the pressure 0 to 1.
+        let pressure = sample.maximumPossibleForce > 0 ? Double(sample.force / sample.maximumPossibleForce) : 0
+        let angles = penAngles(sample)
+        Go.send(Event.touch(id: id, pointer: n!, phase: phase, kind: kind, x: Double(p.x), y: Double(p.y),
+                            pressure: pressure, buttons: 1, time: sample.timestamp, tiltX: angles.tiltX, tiltY: angles.tiltY, twist: angles.twist))
+        if phase == "up" || phase == "cancel" { fingers[key] = nil }
+    }
+
+    // Converts UIKit's altitude and azimuth to the tilt angles of Pointer
+    // Events, and an Apple Pencil Pro's roll to their twist.
+    private func penAngles(_ sample: UITouch) -> (tiltX: Int, tiltY: Int, twist: Int) {
+        guard sample.type == .pencil else { return (0, 0, 0) }
+        let altitude = tan(sample.altitudeAngle)
+        let azimuth = sample.azimuthAngle(in: self)
+        let tiltX = Int((atan2(cos(azimuth), altitude) * 180 / .pi).rounded())
+        let tiltY = Int((atan2(sin(azimuth), altitude) * 180 / .pi).rounded())
+        var twist = 0
+        if #available(iOS 17.5, *) {
+            twist = Int((sample.rollAngle * 180 / .pi).rounded()) % 360
+            if twist < 0 { twist += 360 }
+        }
+        return (tiltX, tiltY, twist)
+    }
+
     private func send(_ touches: Set<UITouch>, _ phase: String) {
         for t in touches {
-            let key = ObjectIdentifier(t)
-            var n = fingers[key]
-            if n == nil {
-                n = nextFinger
-                nextFinger += 1
-                fingers[key] = n
-            }
-            let p = t.location(in: self)
-            let kind: String
-            switch t.type {
-            case .pencil: kind = "pen"
-            case .indirectPointer: kind = "mouse"
-            default: kind = "touch"
-            }
-            // UITouch's force is up to maximumPossibleForce, the pressure 0 to 1.
-            let pressure = t.maximumPossibleForce > 0 ? Double(t.force / t.maximumPossibleForce) : 0
-            Go.send(Event.touch(id: id, pointer: n!, phase: phase, kind: kind, x: Double(p.x), y: Double(p.y),
-                                pressure: pressure, buttons: 1, time: t.timestamp))
-            if phase == "up" || phase == "cancel" { fingers[key] = nil }
+            sendOne(t, sample: t, phase)
         }
     }
 
@@ -314,7 +354,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         if let all = e?.allTouches {
             let live = Set(all.map { ObjectIdentifier($0) })
             for (key, n) in fingers where !live.contains(key) {
-                Go.send(Event.touch(id: id, pointer: n, phase: "cancel", kind: "touch", x: 0, y: 0, pressure: 0, buttons: 0, time: CACurrentMediaTime()))
+                Go.send(Event.touch(id: id, pointer: n, phase: "cancel", kind: "touch", x: 0, y: 0, pressure: 0, buttons: 0, time: CACurrentMediaTime(), tiltX: 0, tiltY: 0, twist: 0))
                 fingers[key] = nil
             }
         }
@@ -322,10 +362,31 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         // views do; one on the menu reaches the menu, not this view.
         hideEditMenu()
         send(t, "down")
+        requestFrame()
     }
-    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { send(t, "move") }
-    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { send(t, "up") }
-    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { send(t, "cancel") }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {
+        for touch in t {
+            if let coalesced = e?.coalescedTouches(for: touch), coalesced.count > 1 {
+                for sample in coalesced {
+                    sendOne(touch, sample: sample, "move")
+                }
+            } else {
+                sendOne(touch, sample: touch, "move")
+            }
+        }
+        // Arm this refresh on the main thread so CADisplayLink.tick queues
+        // Event.frame behind these touches in the same VSync instead of
+        // waiting for Go's async RequestFrame round-trip.
+        requestFrame()
+    }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
+        send(t, "up")
+        requestFrame()
+    }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) {
+        send(t, "cancel")
+        requestFrame()
+    }
 
     // A hardware keyboard's keys.
 

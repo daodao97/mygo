@@ -67,6 +67,38 @@ func TestDeepInlineNesting(t *testing.T) {
 	}
 }
 
+// Release notes come from the update feed, capped at 1 MiB: nesting
+// deeper than a changelog ever goes must flatten, not recurse until
+// the stack overflows (fatal, on the automatic check, every launch).
+func TestDeepNesting(t *testing.T) {
+	quote := HTML(Parse(strings.Repeat(">", 5000) + " x"))
+	if n := strings.Count(quote, "<blockquote>"); n > 32 {
+		t.Errorf("%d nested quotes kept, want at most 32", n)
+	}
+	var list strings.Builder
+	for i := range 200 {
+		list.WriteString(strings.Repeat("  ", i) + "- x\n")
+	}
+	if n := strings.Count(HTML(Parse(list.String())), "<ul>"); n > 32 {
+		t.Errorf("%d nested lists kept, want at most 32", n)
+	}
+}
+
+// A long paragraph collects its text in one builder, not a string grown
+// per character: that was quadratic, and a 1 MiB paragraph in the feed
+// froze the app for most of a minute.
+func TestLongParagraph(t *testing.T) {
+	src := strings.Repeat("a", 1<<16)
+	var got []Block
+	allocs := testing.AllocsPerRun(1, func() { got = Parse(src) })
+	if allocs > 100 {
+		t.Errorf("%v allocations for a paragraph of %d bytes, want at most 100", allocs, len(src))
+	}
+	if len(got) != 1 || len(got[0].Inlines) != 1 || got[0].Inlines[0].Text != src {
+		t.Errorf("Parse of a long paragraph changed its text")
+	}
+}
+
 func TestParse(t *testing.T) {
 	got := Parse("## Fixed\n\n- A **bold [link](https://example.com)** fix\n  1. nested\n\n> `code`")
 	want := []Block{

@@ -40,11 +40,9 @@ func (t *Terminal) restoreSnapshot(data []byte, cols, rows int) {
 	position := readingAt(screen)
 	oldTotal := int(t.term.Scrollbar().Total)
 	oldCols, oldRows := t.size.cols, t.size.rows
-	if cols > 0 && rows > 0 && t.opts.FixedCols > 0 && t.opts.FixedRows > 0 {
-		t.opts.FixedCols, t.opts.FixedRows = cols, rows
-		size := t.size
-		size.cols, size.rows = cols, rows
-		t.resize(size)
+	var onResize func(int, int)
+	if cols > 0 && rows > 0 {
+		onResize = t.resizeFixed(cols, rows)
 	}
 	t.term.Reset()
 	t.term.Write(data)
@@ -62,6 +60,9 @@ func (t *Terminal) restoreSnapshot(data []byte, cols, rows int) {
 		title = t.term.Title()
 	}
 	t.mu.Unlock()
+	if onResize != nil {
+		onResize(cols, rows)
+	}
 	t.fire(ev, title)
 	t.redraw()
 }

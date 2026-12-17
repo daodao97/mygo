@@ -1,4 +1,4 @@
-//go:build (linux && !android && (amd64 || arm64)) || js || android
+//go:build (linux && !android && (amd64 || arm64 || loong64)) || js || android
 
 // Package gl draws scenes with OpenGL 3.3, OpenGL ES 3.0 or WebGL 2 into
 // the framebuffer bound when Render is called: a canvas's (package web),
@@ -868,7 +868,10 @@ func (r *Renderer) drawCanvas(c *scene.Image) error {
 			return err
 		}
 	}
-	if err := r.drawScene(cs, &t.b); err != nil {
+	t.b.ShareMasks(&r.b)
+	err := r.drawScene(cs, &t.b)
+	t.b.ReturnMasks(&r.b)
+	if err != nil {
 		return err
 	}
 	t.ver = c.Version()

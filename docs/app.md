@@ -233,8 +233,36 @@ and calling it with none clears that list. The running instance uses its
 current list for forwarded launches. Declare system file associations in
 `mygo.config.ts` for the file manager to offer the app.
 
+On phones, the Files app offers the app for these files. iOS hands
+`App.OnOpenFile` the document where it is, which the app may read and write;
+Android hands it a copy in the app's cache, and also lists the app in the
+Share sheet for the files' MIME types, one file or many.
+
 Apps whose windows each show a file get this and the rest of what
 document-based apps do from [documents](documents.md).
+
+## Shared text on Android
+
+Set `android.receiveSharedText` to `true` in [the configuration](configuration.md)
+to appear in the Share sheet for plain text and links. This works without
+`fileAssociations`. Register before `Run` to receive the share that starts the app.
+
+```go
+mygo.App.OnOpenShare(func(s mygo.IncomingShare) {
+	fmt.Println(s.Text, s.URL)
+})
+```
+
+MyGo reads `EXTRA_TEXT` (one value or a list) before the items in `ClipData`.
+Within a share, each distinct nonblank text triggers one callback, in order.
+`Text` keeps the original spacing.
+
+`URL` holds an HTTP or HTTPS link. With one text, MyGo pairs it with the
+first valid link in the intent data or `ClipData`. With several texts, it
+keeps links with their own items. A whole URL in `Text` also fills an
+empty `URL`. Any remaining distinct links arrive with empty `Text`.
+Shared links do not trigger `OnOpenURL`. Files still reach `OnOpenFile`
+separately.
 
 ## Recent documents
 

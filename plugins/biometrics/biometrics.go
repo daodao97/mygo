@@ -86,8 +86,8 @@ var codes = map[string]error{
 
 // classify gives the native code's error the error of this package it is.
 func classify(err error) error {
-	var n *mygo.NativeError
-	if !errors.As(err, &n) {
+	n, ok := errors.AsType[*mygo.NativeError](err)
+	if !ok {
 		return err
 	}
 	kind, ok := codes[n.Code]

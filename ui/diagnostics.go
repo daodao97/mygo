@@ -65,15 +65,12 @@ func FrameAverage() time.Duration {
 	frameTiming.Store(true)
 	frameTimes.mu.Lock()
 	defer frameTimes.mu.Unlock()
-	n := int(frameTimes.total)
-	if n > diagFrames {
-		n = diagFrames
-	}
+	n := min(int(frameTimes.total), diagFrames)
 	if n == 0 {
 		return 0
 	}
 	var sum time.Duration
-	for i := 0; i < n; i++ {
+	for i := range n {
 		sum += frameTimes.ring[i]
 	}
 	return sum / time.Duration(n)
@@ -151,17 +148,14 @@ func FrameReading() Reading {
 	frameTiming.Store(true)
 	frameTimes.mu.Lock()
 	defer frameTimes.mu.Unlock()
-	n := int(frameTimes.total)
-	if n > diagFrames {
-		n = diagFrames
-	}
+	n := min(int(frameTimes.total), diagFrames)
 	var r Reading
 	r.Frames, r.Repaints = frameTimes.total, frameTimes.repaints
 	if n == 0 {
 		return r
 	}
 	var sum, worst time.Duration
-	for i := 0; i < n; i++ {
+	for i := range n {
 		d := frameTimes.ring[i]
 		sum += d
 		if d > worst {

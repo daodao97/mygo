@@ -466,6 +466,27 @@ func (w *window) placeEmbedded() {
 	w.putIsVisible()
 }
 
+// syncEmbeddedShown hides the web views of a host minimized, and shows
+// them again once it is restored, the keyboard back in the one that had
+// it.
+func (w *window) syncEmbeddedShown() {
+	for _, v := range w.webViews {
+		if v.controller == 0 || v.closed {
+			continue
+		}
+		if !w.seen() {
+			v.refocus = v.focused
+		}
+		v.putIsVisible()
+		if w.seen() && v.refocus {
+			v.refocus = false
+			if w.IsFocused() {
+				v.focusWebView()
+			}
+		}
+	}
+}
+
 // contentSize returns the pixel size of the content (an IDXGISwapChain1) shown
 // in webVis, or 0 when the content is not a swap chain or cannot be queried.
 func (w *window) contentSize() (int32, int32) {
@@ -549,7 +570,7 @@ func (s *surface) forwardMouse(m uint32, wp, lp uintptr) bool {
 			procTrackMouseEvent.Call(uintptr(unsafe.Pointer(&tme)))
 			s.tracking = true
 		}
-		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: x, Y: y, Mods: mods()})
+		s.mouseMoved(lp)
 	case wmLButtonDown, wmLButtonDblClk, wmRButtonDown, wmRButtonDblClk, wmMButtonDown, wmMButtonDblClk, wmXButtonDown, wmXButtonDblClk:
 		if s.webCapture == nil {
 			s.webCapture = v

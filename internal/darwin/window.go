@@ -67,6 +67,9 @@ type window struct {
 	glass  bool
 	// keepActive is SetActiveAppearance's.
 	keepActive bool
+	// minSize and maxSize are SetMinimumSize's and SetMaximumSize's, 0
+	// meaning no limit.
+	minSize, maxSize platform.Size
 	// tint is the material's tint, which only NSGlassEffectView takes.
 	tint *platform.Color
 	// provisionalURL is the URL of the navigation started last, which a
@@ -270,7 +273,7 @@ func (w *window) create() {
 		send(w.win, "setTitleVisibility:", 1) // NSWindowTitleHidden
 	}
 	if o.Frameless || hiddenTitleBar && o.HideWindowButtons {
-		for i := uintptr(0); i < 3; i++ {
+		for i := range uintptr(3) {
 			send(send(w.win, "standardWindowButton:", i), "setHidden:", 1)
 		}
 	}
@@ -798,10 +801,9 @@ func (k *downloadKeeper) progressed(w *window, download id) {
 	if d, ok := w.downloads[download]; ok && k.watched[download] {
 		progress := send(download, "progress")
 		received := int64(send(progress, "completedUnitCount"))
-		total := int64(send(progress, "totalUnitCount"))
-		if total < 0 {
-			total = 0 // NSProgress counts -1 as unknown
-		}
+		total := max(int64(send(progress, "totalUnitCount")),
+			// NSProgress counts -1 as unknown
+			0)
 		downloadProgress(w.h, d[0], d[1], received, total)
 	}
 }
@@ -1037,11 +1039,23 @@ func (w *window) ContentBounds() platform.Rect {
 	return rectFromMac(msgRectToRect(w.win, sel("contentRectForFrameRect:"), frame))
 }
 
+// SetMinimumSize limits the window's size, or its content's with
+// UseContentSize, as the limits of Electron's windows that use their
+// content size are. A window already smaller grows (keepLimits).
 func (w *window) SetMinimumSize(s platform.Size) {
-	msgSetSize(w.win, sel("setMinSize:"), NSSize{float64(s.Width), float64(s.Height)})
+	w.minSize = s
+	selector := "setMinSize:"
+	if w.opts.UseContentSize {
+		selector = "setContentMinSize:"
+	}
+	msgSetSize(w.win, sel(selector), NSSize{float64(s.Width), float64(s.Height)})
+	w.keepLimits()
 }
 
+// SetMaximumSize limits the window's size as SetMinimumSize does. A window
+// already larger shrinks.
 func (w *window) SetMaximumSize(s platform.Size) {
+	w.maxSize = s
 	max := NSSize{math.MaxFloat32, math.MaxFloat32}
 	if s.Width > 0 {
 		max.Width = float64(s.Width)
@@ -1049,7 +1063,47 @@ func (w *window) SetMaximumSize(s platform.Size) {
 	if s.Height > 0 {
 		max.Height = float64(s.Height)
 	}
-	msgSetSize(w.win, sel("setMaxSize:"), max)
+	selector := "setMaxSize:"
+	if w.opts.UseContentSize {
+		selector = "setContentMaxSize:"
+	}
+	msgSetSize(w.win, sel(selector), max)
+	w.keepLimits()
+}
+
+// keepLimits resizes the window into its limits, keeping its top-left
+// corner, as GTK does and winit on macOS: AppKit holds a window within
+// them only while the user resizes it. A window minimized, zoomed or in
+// full screen keeps its size, and a flyout's is its content's.
+func (w *window) keepLimits() {
+	if w.closed || w.host != nil || w.opts.Flyout != nil || w.popoverBackground != 0 || w.hasStyle(styleFullScreen) ||
+		sendBool(w.win, "isMiniaturized") || sendBool(w.win, "isZoomed") {
+		return
+	}
+	frame := msgRect(w.win, sel("frame"))
+	size := frame.Size
+	if w.opts.UseContentSize {
+		size = msgRectToRect(w.win, sel("contentRectForFrameRect:"), frame).Size
+	}
+	within := func(v float64, min, max int) float64 {
+		if max > 0 && v > float64(max) {
+			v = float64(max)
+		}
+		if min > 0 && v < float64(min) {
+			v = float64(min)
+		}
+		return v
+	}
+	dw := within(size.Width, w.minSize.Width, w.maxSize.Width) - size.Width
+	dh := within(size.Height, w.minSize.Height, w.maxSize.Height) - size.Height
+	if dw == 0 && dh == 0 {
+		return
+	}
+	// AppKit's origin is the bottom-left corner: the top stays where it is.
+	frame.Origin.Y -= dh
+	frame.Size.Width += dw
+	frame.Size.Height += dh
+	msgSetRectBool(w.win, sel("setFrame:display:"), frame, true)
 }
 
 func (w *window) SetAspectRatio(ratio float64) {
@@ -2038,7 +2092,7 @@ func (w *window) layoutTrafficLights() {
 
 	mini := send(w.win, "standardWindowButton:", 1)
 	gap := msgRect(mini, sel("frame")).Origin.X - btnFrame.Origin.X
-	for i := uintptr(0); i < 3; i++ {
+	for i := range uintptr(3) {
 		btn := send(w.win, "standardWindowButton:", i)
 		msgSetPoint(btn, sel("setFrameOrigin:"), NSPoint{float64(p.X) + float64(i)*gap, float64(p.Y)})
 	}

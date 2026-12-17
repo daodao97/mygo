@@ -268,6 +268,24 @@ mygo.Shell.PreviewItem(path)                   // Quick Look, as the space bar d
 mygo.Shell.Beep()
 ```
 
+Use `RevealItem` when you need to report an error selecting a file or
+directory in its parent folder. A relative path starts at the working
+directory. An empty path or a missing item fails before the request reaches
+the file manager.
+
+```go
+if err := mygo.Shell.RevealItem(path); err != nil {
+	log.Printf("Cannot show %q in its folder: %v", path, err)
+}
+```
+
+A nil error means the system accepted the request. Finder and Explorer
+may still be opening their windows. On Linux, if the desktop lacks
+`org.freedesktop.FileManager1.ShowItems`, opening the parent folder
+without a selection counts as success. A refusal from the file manager
+or a failure to open the folder returns an error. On phones and in
+browsers the error matches `errors.ErrUnsupported`.
+
 `TrashItem` fails and leaves the item where it is when it cannot go to
 the trash. On Windows that is an item too big for the recycle bin, or on
 a drive without one, as network shares and many removable drives are,
@@ -339,6 +357,54 @@ Each app has the `Name` the system shows, in the user's language, an
 goroutine, and returns in tens of milliseconds. Drawing icons takes a few
 milliseconds each, on the main thread: draw those that show, and keep
 them.
+
+### Starting a new process
+
+`Shell.LaunchAppWithOptions(app, opts)` behaves like `LaunchApp` when
+`Args` and `Dir` are empty and `Env` is nil. Setting any of them, even
+`Env: []string{}`, requests a new process. To start one by path without
+listing installed apps, use `LaunchExecutable`. It starts a new process
+even with zero options.
+
+```go
+opts := mygo.LaunchOptions{
+	Args: []string{"--open", "meeting notes.txt"},
+	Env:  append(os.Environ(), "EDITOR_MODE=review"),
+	Dir:  projectDir,
+}
+err := mygo.Shell.LaunchExecutable(editorPath, opts)
+```
+
+The executable path is relative to the caller's working directory if
+it isn't absolute. MyGo never searches `PATH`. Each argument goes to the
+program as one value, without shell expansion. Leave off the program
+name and any quoting you would use in a terminal.
+
+`Env` follows Go's `os/exec` rules. A nil slice inherits the environment
+and setting `Dir` then updates `PWD` on macOS and Linux. A non-nil slice
+replaces the environment with the given `KEY=value` pairs, last value
+per key winning. An empty slice inherits nothing. Windows adds
+`SYSTEMROOT` if missing. Choose the executable and the variables you
+pass to it in trusted Go code.
+
+- **macOS** accepts executables and `.app` bundles. A bundle starts through
+  LaunchServices as a new instance, as `open -n` does, and asks for privacy
+  permissions as itself. It starts in `/`, so `Dir` returns an error
+  matching `errors.ErrUnsupported`: launch the executable in
+  `Contents/MacOS` instead. Its `Env` is added to the environment, not
+  replacing it. The call returns once the app has checked in with
+  LaunchServices, without holding the main thread. An executable runs
+  directly and doesn't request focus. Activating a running app can't change
+  its arguments, environment or working directory.
+- **Windows** needs a path to an `.exe`. Go quotes arguments for programs
+  using the usual `CommandLineToArgvW` rules. Start menu items, shortcuts
+  and batch files cannot take these options.
+- **Linux** needs the executable itself. Use `LaunchApp` for a `.desktop`
+  entry. MyGo leaves its `Exec` line and D-Bus activation to GIO.
+
+Unsupported targets return an error matching `errors.ErrUnsupported`.
+The call reports startup errors and returns without waiting for exit.
+The program may itself forward the request to a running instance and quit.
 
 ## Displays
 
@@ -930,16 +996,22 @@ func TestArchive(t *testing.T) {
   does and returns once the app's `OnClick` and `App.OnNotificationClick`
   listeners ran, and an ID the app did not show is one of an earlier run.
   `FailNotifications(mygo.ErrNotificationsDenied)` has them refused.
+- **File manager.** `Revealed` records requests from `Shell.RevealItem`
+  (absolute paths) and `Shell.ShowItemInFolder` (paths as given).
+  `FailReveals(err)` makes `RevealItem` report an error until
+  `FailReveals(nil)` restores normal replies.
+- **App launches.** `Launches` records the path and options without
+  starting anything. `NewProcess` tells whether a new process was requested.
 - **The rest.** `Badge` is the text `App.SetBadgeCount` and
   `App.Dock.SetBadge` put on the icon, `OpenedURLs` the URLs of
   `Shell.OpenExternal`, `Trashed` the paths of `Shell.TrashItem`, which
   stay where they are, and `Windows` the windows the app created, closed
   ones too.
 
-The tests share the app, as they share a process: `Reset` forgets the
-dialogs, the answers left, the URLs, the trashed paths and the windows,
-so that a test reads only its own. The app's state stays: its windows, its
-notifications and its badge. The app keeps running when its last window
+The tests share the app and its process. `Reset` forgets the dialogs, the
+answers left, the URLs, the launches, the revealed and trashed paths and the windows,
+so that a test reads only its own. The app keeps its windows,
+notifications and badge. It keeps running when its last window
 closes, as one with an `App.OnWindowAllClosed` listener does; a test that
 quits it ends it for the tests after it. Views of native UI are tested
 with a [`Tester`](ui/testing.md).

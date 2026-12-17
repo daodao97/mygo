@@ -53,7 +53,7 @@ func TestVTSnapshotKeepsRepeatedLabelsAndHistoryLinkTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.Free()
-	for i := 0; i < 160; i++ {
+	for i := range 160 {
 		url := "https://example.com/" + strings.Repeat("a", i+1) + "?x=1&y=2"
 		source.Write([]byte("\x1b[1;34m\x1b]8;;" + url + "\x1b\\中文🙂 label\x1b]8;;\x1b\\\x1b[0m\r\n"))
 	}
@@ -69,7 +69,7 @@ func TestVTSnapshotKeepsRepeatedLabelsAndHistoryLinkTargets(t *testing.T) {
 	for _, offset := range []int{0, 40, 100} {
 		source.ScrollToRow(offset)
 		clone.ScrollToRow(offset)
-		for row := 0; row < 20; row++ {
+		for row := range 20 {
 			a, okA := source.CellAt(0, row)
 			b, okB := clone.CellAt(0, row)
 			if !okA || !okB || source.Hyperlink(a) == "" || clone.Hyperlink(b) != source.Hyperlink(a) {

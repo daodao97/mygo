@@ -310,13 +310,13 @@ var pathLine = regexp.MustCompile(`:(\d+)(?::(\d+))?$`)
 // matchLink returns the URL, else the file path, of text at column col.
 func matchLink(text []rune, cols []int, col int) linkMatch {
 	if u, x0, x1 := urlAt(text, cols, col); u != "" {
-		return spanMatch(linkMatch{linkTarget: linkTarget{URL: u}, raw: u}, cols, x0, x1)
+		return spanMatch(linkMatch{URL: u, raw: u}, cols, x0, x1)
 	}
 	p, x0, x1 := pathAt(text, cols, col)
 	if p == "" {
 		return linkMatch{}
 	}
-	m := linkMatch{linkTarget: linkTarget{Path: p}, raw: p}
+	m := linkMatch{Path: p, raw: p}
 	if loc := pathLine.FindStringSubmatchIndex(p); loc != nil {
 		m.Path = p[:loc[0]]
 		m.Line, _ = strconv.Atoi(p[loc[2]:loc[3]])

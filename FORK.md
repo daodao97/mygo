@@ -2,11 +2,11 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-12）
+## 快照（2026-12-17）
 
-- fork `main` 已合并 `upstream/main` 到 `007991916`（含 `v1.0.0-beta.11`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
+- fork `main` 已合并 `upstream/main` 到 `36d9452f8`（含 `v1.0.0-beta.13`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- fork 独有 206 个非合并提交，与上游的增删差异约 33,400 行。
+- fork 独有 207 个非合并提交，与上游的增删差异约 33,600 行。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
 - 2026-11-09 同步了上游 39 个提交（到 `6a730f12`）。冲突：`docs/architecture.md` 两边都保留（fork 的 iOS 段落、上游的 `ffi`）；`ui/runtime.go` 两边都保留（fork 的帧计时、上游的 `sweepVideos`）；`ui/layoutcache_test.go` 字段清单取并集；`internal/gpu/gl/load_linux.go` 只取上游新增的 `uploadElement`，`setShaderSource`/`shaderLog`/`programLog`/`infoLog` 在 fork 已移到 `load_common.go`（与 Android 共用）；终端 `urlPattern` 按规则 1 改用上游 #1481（URL 在第一个非 ASCII 字符处结束），fork 的写法删除；shader 二进制取上游后重新 `go generate`。上游 #1476 给 `platform.Clipboard.WriteData` 加了 `concealed` 参数，iOS/Android 后端已跟上签名，但还没有标记机密内容（iOS 的 `UIPasteboard` localOnly、Android 的 `EXTRA_IS_SENSITIVE`）。
   合并后对照上游这批新增（`RowClicked`、`WindowDoubleClicked`、`ui/video` 与 `Bitmap.UpdateYUV`、`Power.KeepRunning`、`App.ChosenLocale`、`ClipboardOptions.Concealed`、`ffi`/native modules、文本框的 `ReadOnly`/`Multiline` 无障碍状态、新的 landmark/tabpanel 角色）检查了 fork 新增代码，没有按规则 1 需要删除的重复实现。容易误判的两处：fork 的 `platform` 文本输入状态里的 `ReadOnly`/`Multiline` 是移动端键盘和原生选区的配置，上游 #1493 的是无障碍状态（`AccessReadOnly`/`AccessMultiline`），两者不同层；`ui/text_input_client.go` 的 `TextInputClient` 是上游的，fork 只在其上加了 UTF-16 适配。`desktopcontrol` 用 `purego.Dlopen` 加载的是系统框架，不属于 `ffi` 规定的应用自带库。iOS 还没有为新的 landmark/tabpanel 角色单独映射（落到默认处理）。
@@ -197,6 +197,19 @@
   - `TestFetchSignedRetry` 和 `TestUpdateEndToEnd` 多计了本地探测请求，前者在干净上游也已复现。三个更新测试共用的服务器先处理 `HEAD /`，避免它消耗预设响应或计入实际下载。下载实现不变。
   - 验证通过的项目包括三桌面无 cgo 构建与 vet、生产标签及 wasm vet、iOS 核心和插件 vet、Android vet、Go 全仓测试、Bun 构建与 311 项测试及类型检查。Miya 已验证桌面构建、语音和移动端测试、iOS 模拟器打包、Android arm64 共享库及其 16 KB 对齐。未做真机录音或 GUI 端到端验证。
   - macOS arm64 发布体积（`-buildvcs=false`）为 counter-native 9,623,330 → 9,728,994 字节（+105,664），hello 10,005,010 → 10,039,122 字节（+34,112）。`-dumpdep` 对比显示两者新增 Darwin 的 `surface.setASCIIInput`、显示链重建等路径。hello 新增 `Window.eval → jsexpr.NotExpression`，原生 UI 另有 `gpu.TexturePixels → ScalePixels`、`engine.updateTextInput → updatePrimary` 等。两者都未链接录音插件。
+- 2026-12-17 同步上游 315 个提交（`007991916..36d9452f8`，含 `v1.0.0-beta.12` 和 `v1.0.0-beta.13`），解决 15 个文件的冲突。
+  - 删除 `PageStack` 和 `prevAt`，采用 #3551 的 `PageSlide` 和 #3571 的 `ReplaceForward`。Miya 的抽屉切页使用前向替换，不再切回 `PageAuto`。保留 `DisableBackGesture`，在侧滑开始前检查，移除 Miya 对应的构建补丁。`Reset` 接入 `BeforeNavigate` 和浏览器历史，跨路径重置保留前向滑动，避免 Miya 从子页切回会话时提前清空会话。补了路由状态恢复、手势与切页回归测试。
+  - macOS 文件拖放采用上游的文件引用 URL 解析、悬停路径和修饰键。保留系统托管窗口的关闭限制和首帧呈现回调，接入上游 `CloseEvent.Quitting`、帧时间与空闲回收。#3794 的 `AfterFrame` 每帧运行，不能代替一次性的 `OnFirstFrame`。
+  - #3627 的滚动阶段用 `SurfaceEvent.Phase`，双指手势改用 `GesturePhase`。iOS 使用上游显示链和合并触点，保留键盘逐帧动画，#3817 的键盘位置校正每次通知只安排一次。#3622 让 iOS 只在令牌变化时触发 `OnToken`，Miya 冷启动也读取 `push.Register` 返回值。终端的固定网格和快照也调用上游 `OnResize`，编辑菜单遵循 `CopyRawText`。
+  - 补齐 fork 的 Linux loong64 构建条件、macOS 测试的 iOS 排除条件和新光标结构的断言，按上游 CI 参数运行 `go fix`。请求日志确认本地 `HEAD /` 探测会影响 `TestNatives`、NSIS 的 `TestDownload`，测试服务器单独处理探测，下载逻辑不变。
+  - 三桌面无 cgo 构建及常规、生产标签 vet，Linux loong64 构建与 vet，iOS、Android 和 js/wasm vet，Go 全仓测试、移动端竞态测试、浏览器路由测试、Bun 构建、315 项测试和类型检查通过。手机协议和 UI 迁移表重新生成后一致。Miya 已验证桌面构建、移动端专项测试、深浅色离屏截图、iOS 模拟器打包及 Android arm64 共享库的 16 KB 对齐。未跑真机或 GUI 端到端测试。
+  - arm64 发布体积（字节，`-buildvcs=false`）如下。链接依赖和符号对比显示，原生 UI 新增 `prepareLinearClip`、`linearClipMask` 等裁剪路径，`scene.same` 增大。两示例都新增 macOS 的 `hoverFiles → macPasteboardFiles`、Linux 的帧缓冲池和拖放读取、Windows 的笔输入历史和窗口边缘布局。Linux hello 的增长落在 ELF 原有对齐空隙。未新增插件、MP3 解码器或反射方法查找。
+
+  | 平台 | counter-native 同步前 → 后 | hello 同步前 → 后 |
+  |---|---:|---:|
+  | macOS | 9,728,994 → 9,830,866（+101,872） | 10,039,122 → 10,072,738（+33,616） |
+  | Linux | 9,437,447 → 9,568,519（+131,072） | 9,634,055 → 9,634,055（不变） |
+  | Windows | 10,009,600 → 10,143,232（+133,632） | 9,934,848 → 9,978,880（+44,032） |
 
 ## 规则
 
@@ -348,6 +361,8 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ### A. 移动端（保留，不提交上游）
 
+以下清单记录合并 #940 之前的实现。当前手机后端使用上游的 `internal/mobile`，迁移情况见「第二阶段进度」和之后的同步记录。
+
 | 范围 | 内容 |
 |---|---|
 | `internal/android`、`android/`、`internal/ios`、`native/ios` | 两个平台的后端、JNI/Objective-C 桥接、宿主工程 |
@@ -381,7 +396,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 |---|---|---|
 | `desktopcontrol` | `plugins/desktopcontrol` | 从 Miya 下沉的 macOS 显示器/窗口、ScreenCaptureKit JPEG、键鼠、AX 对话框与 gamma 遮屏；纯 Go，无网络入口，授权与租约由使用方负责 |
 | `Network.PathStatus` / `OnPathChanged` | `network_path.go` | 通过可选接口 `platform.NetworkPathSource` 扩展上游的 `NetworkModule` |
-| `Router.Reset` / `History` / `Transitioning` / JSON 持久化 | `ui/router*.go` | 上游只有 `Back`/`Forward`/`Go`/`Push`/`Replace`；Miya 使用 `Transitioning` |
+| `Router.Reset` / `History` / `Transitioning` / JSON 持久化 | `ui/router*.go` | Miya 用 `Transitioning` 和 `DisableBackGesture` 协调页面与抽屉，过渡使用上游 `PageSlide` |
 | imagepicker `Recent` / `Export` | `plugins/imagepicker` | iOS 列出相册最近的照片和视频（缩略图），按 ID 导出原文件；需要相册权限（`NSPhotoLibraryUsageDescription`），Android 暂报 NoMethod。**Miya 在用**（手机输入框面板第一排）。通用，可以提交上游 |
 | markdown `Options.Menu` | `ui/markdown/view.go` | 在视图自己的右键菜单（Copy、Select All、Copy as Markdown）后追加菜单项，传入选中内容的 Markdown；**Miya 在用**（回复的「引用」）。通用，可以提交上游 |
 | inline combobox | `ui/combobox.go` | 提交 `0f6c018e`、`bc60b9d5`；上游没有 |
@@ -403,10 +418,10 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ### C. 上游 PR
 
-2026-12-12 核对，当前没有待合并的 fork PR。
+2026-12-17 核对，当前没有待合并的 fork PR。
 
 - #1525（`desktopcontrol`）已关闭，插件及 `RunPrivacy` 仍由 fork 维护。
-- #1571（loading 帧率）已关闭。上游另以 #3251 提供了 `FrameRate`，本次同步已采用。
+- #1571（loading 帧率）已关闭。上游另以 #3251 提供了 `FrameRate`，2026-12-12 同步时已采用。
 
 已被上游合并的 fork 改动：#928（macOS 空闲唤醒）、#1057（CJK 强调）、#1058（链接实线下划线）、#1077（zsh shell integration，上游在其基础上做了修改）、#1305（同步更新在 1 秒后放行，2026-11-06 同步时 `view.go` 取上游，两边的测试都保留）、#1530（macOS 原生 popover 跟随应用外观，2026-11-09 合并；同步时自动合并在 `showPopover` 里留下了 fork 和上游各一份 `setAppearance`，删掉 fork 那份，`popover.go` 与上游一致）、#1302（终端链接识别：Unicode 路径、带引号的路径、`(行,列)` 和 `#L行C列`，2026-11-07 同步时改用上游，见下表）。
 
@@ -467,7 +482,9 @@ go build ./... && go vet . ./ui && go test . ./ui ./internal/text ./plugins/term
 # Shell.TypeIcon）iOS/Android 后端不会自动有，桌面编译也发现不了
 GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$(xcrun --sdk iphoneos -f clang) -isysroot $(xcrun --sdk iphoneos --show-sdk-path) -arch arm64" go vet . ./ui ./internal/mobile/... ./plugins/...
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android29-clang" go vet . ./ui ./internal/mobile/... ./plugins/...   # sync-940 起，手机后端是 #940 的 internal/mobile
-go generate ./ui && git status --short ui/api_gen.go  # 上游新加的 facade 函数要用 fork 的生成器重新生成
+go generate ./internal/mobile/wire  # 手机协议发生变化时重新生成三端消息
+go test ./internal/uimigrate -run '^(TestUIAPI|TestTypedAPI)$' -update  # 按合并后的 UI 接口生成迁移表
+git status --short internal/uimigrate/{uiapi,typedapi}.go
 git push origin main                                # 快进推送，不用 force
 ```
 

@@ -210,10 +210,7 @@ func wordAt(r rope.Text, off int, extra string) (int, int) {
 	line := r.LineOf(off)
 	a, z := r.LineStart(line), r.LineEnd(line)
 	s := r.Slice(a, z)
-	i := off - a
-	if i > len(s) {
-		i = len(s)
-	}
+	i := min(off-a, len(s))
 	// The class of the character at off, or before it at the end of a
 	// word.
 	var cls charClass

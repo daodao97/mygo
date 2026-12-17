@@ -205,12 +205,23 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         w.makeKeyAndVisible()
         window = w
         Host.shared.window = w
-        let urls = options.urlContexts.map { $0.url.absoluteString } + options.userActivities.compactMap { $0.webpageURL?.absoluteString }
+        let urls = Self.openedURLs(options.urlContexts) + options.userActivities.compactMap { $0.webpageURL?.absoluteString }
         if !urls.isEmpty { Go.send(Event.openURLs(urls: urls)) }
     }
 
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
-        Go.send(Event.openURLs(urls: contexts.map { $0.url.absoluteString }))
+        Go.send(Event.openURLs(urls: Self.openedURLs(contexts)))
+    }
+
+    /// The URLs the app is asked to open. A document opened in place (the
+    /// app's file associations) is outside the app's sandbox: the app may
+    /// read and write it once it starts accessing it, which it keeps doing,
+    /// as for the documents of Dialog.Open.
+    static func openedURLs(_ contexts: Set<UIOpenURLContext>) -> [String] {
+        contexts.map { c in
+            if c.url.isFileURL && c.options.openInPlace { _ = c.url.startAccessingSecurityScopedResource() }
+            return c.url.absoluteString
+        }
     }
 
     func scene(_ scene: UIScene, continue activity: NSUserActivity) {
@@ -263,6 +274,12 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     /// UIKit tells a scroll view of a tap on the status bar, the only way it
     /// tells: this one shows nothing, and tells Go.
     private let statusBarTap = UIScrollView()
+    /// A view of no size at the top of the keyboard's layout guide: as the
+    /// guide moves, the view lays out again (keyboardFollowsGuide).
+    private let keyboardTop = UIView()
+    /// Ends the wait for the animation of the keyboard's last notification,
+    /// nil once it's over: the guide lags behind the keyboard till then.
+    private var keyboardSettling: DispatchWorkItem?
     /// What the app asked of the system's bars and the screen's orientation.
     var barStyle = "auto"
     var barsHidden = false
@@ -289,6 +306,16 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
         statusBarTap.contentOffset = CGPoint(x: 0, y: 1)
         statusBarTap.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
         view.addSubview(statusBarTap)
+        keyboardTop.isHidden = true
+        keyboardTop.isUserInteractionEnabled = false
+        keyboardTop.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyboardTop)
+        NSLayoutConstraint.activate([
+            keyboardTop.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboardTop.topAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            keyboardTop.widthAnchor.constraint(equalToConstant: 0),
+            keyboardTop.heightAnchor.constraint(equalToConstant: 0),
+        ])
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         nc.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -314,6 +341,19 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     }
 
     @objc func keyboardChanged(_ n: Notification) {
+        // Wait once per notification, not once per frame of keyboardStep.
+        keyboardSettling?.cancel()
+        let settled = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.keyboardSettling = nil
+            if self.keyboardFollowsGuide() {
+                for w in Host.shared.windows.values { w.reportSize() }
+            }
+        }
+        keyboardSettling = settled
+        let duration = n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
+        DispatchQueue.main.asyncAfter(deadline: .now() + (duration ?? 0.25) + 0.1, execute: settled)
+
         var target: CGRect?
         if n.name != UIResponder.keyboardWillHideNotification {
             target = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
@@ -321,12 +361,11 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
         // A keyboard that ends below the screen is going away.
         if let t = target, t.minY >= screenHeight { target = nil }
         if keyboardLink != nil ? target == keyboardTo : target == keyboardFrame { return }
-        let duration = (n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
         keyboardFrom = keyboardFrame ?? away(target)
         keyboardTo = target
         keyboardLink?.invalidate()
         keyboardLink = nil
-        guard duration > 0, !UIAccessibility.isReduceMotionEnabled, keyboardFrom != nil else {
+        guard let duration, duration > 0, !UIAccessibility.isReduceMotionEnabled, keyboardFrom != nil else {
             setKeyboard(target)
             return
         }
@@ -379,7 +418,25 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        _ = keyboardFollowsGuide()
         for w in Host.shared.windows.values { w.reportSize() }
+    }
+
+    /// Moves the keyboard showing to where its layout guide is, when the
+    /// keyboard moved without UIKit telling: folding an iPhone Duo with the
+    /// keyboard up moves it (half-open it takes the half below the fold), and
+    /// no keyboard notification comes. The guide also stands at the bottom
+    /// of the safe area while the keyboard comes up or floats, which says
+    /// nothing of it: only a guide above that counts, and only once the
+    /// keyboard's own animation is over. It reports whether it moved it.
+    private func keyboardFollowsGuide() -> Bool {
+        guard keyboardSettling == nil, let frame = keyboardFrame, let screen = view.window?.screen else { return false }
+        let guide = view.keyboardLayoutGuide.layoutFrame
+        if guide.minY >= view.bounds.maxY - view.safeAreaInsets.bottom - 0.5 { return false }
+        let top = view.convert(CGPoint(x: 0, y: guide.minY), to: screen.coordinateSpace).y
+        if abs(top - frame.minY) <= 0.5 { return false }
+        keyboardFrame = CGRect(x: frame.minX, y: top, width: frame.width, height: screen.bounds.maxY - top)
+        return true
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -399,11 +456,20 @@ class HostWindow: UIView {
     /// It opens in a scene of its own, on iPad.
     var ownScene = false
     private var lastSize: [Double] = []
+    private var lastReserved = Reserved()
 
     init(id: Int) {
         self.id = id
         super.init(frame: Host.shared.root.view.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // The edge of the vertical bar may change with no layout to follow.
+        #if canImport(UIKit, _version: 9127.1)
+        if #available(iOS 27.1, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) { (w: HostWindow, _) in
+                w.reportSize()
+            }
+        }
+        #endif
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -417,6 +483,37 @@ class HostWindow: UIView {
         return max(0, bounds.maxY - local.minY)
     }
 
+    /// What the system keeps of the window, as Resized tells it.
+    private struct Reserved: Equatable {
+        var divisions: [Double] = []
+        var occlusions: [Double] = []
+        var verticalBar = ""
+    }
+
+    /// The active reserved regions and the edge of the vertical bar, of iOS
+    /// 27.1 and later (the iPhone Duo): none before it, or built with an
+    /// Xcode whose SDK has no such API.
+    private var reserved: Reserved {
+        var r = Reserved()
+        // UIKit 9127.1 is that of the iOS 27.1 SDK, which has them.
+        #if canImport(UIKit, _version: 9127.1)
+        if #available(iOS 27.1, *) {
+            let flat = { (regions: [UIView.ReservedRegion]) in
+                regions.flatMap { [Double($0.frame.minX), Double($0.frame.minY), Double($0.frame.width), Double($0.frame.height)] }
+            }
+            r.divisions = flat(reservedRegions(kind: .division))
+            r.occlusions = flat(reservedRegions(kind: .occlusion))
+            let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            switch traitCollection.verticalBarEdge {
+            case .leading: r.verticalBar = rtl ? "right" : "left"
+            case .trailing: r.verticalBar = rtl ? "left" : "right"
+            default: break
+            }
+        }
+        #endif
+        return r
+    }
+
     /// Tells Go the window's size and what covers it, when they changed.
     func reportSize() {
         var s = holder == nil ? safeAreaInsets : .zero
@@ -426,10 +523,13 @@ class HostWindow: UIView {
         let scale = window?.screen.scale ?? traitCollection.displayScale
         let size = [Double(bounds.width), Double(bounds.height), Double(scale), Double(s.top), Double(s.left),
                     Double(s.bottom), Double(s.right), Double(keyboardCover)]
-        if size == lastSize || bounds.width == 0 { return }
+        let r = holder == nil ? reserved : Reserved()
+        if size == lastSize && r == lastReserved || bounds.width == 0 { return }
         lastSize = size
+        lastReserved = r
         Go.send(Event.resized(id: id, width: size[0], height: size[1], scale: size[2], safeTop: size[3],
-                              safeLeft: size[4], safeBottom: size[5], safeRight: size[6], keyboard: size[7]))
+                              safeLeft: size[4], safeBottom: size[5], safeRight: size[6], keyboard: size[7],
+                              divisions: r.divisions, occlusions: r.occlusions, verticalBar: r.verticalBar))
     }
 
     override func safeAreaInsetsDidChange() {

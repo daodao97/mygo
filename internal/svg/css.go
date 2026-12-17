@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -108,7 +109,7 @@ func cascade(root *elem, sh *sheet, dark bool, rep *report) {
 		if id := e.attrs["id"]; id != "" {
 			match(byID[id])
 		}
-		for _, c := range strings.Fields(e.attrs["class"]) {
+		for c := range strings.FieldsSeq(e.attrs["class"]) {
 			match(byClass[c])
 		}
 		// By specificity, then in order.
@@ -158,12 +159,8 @@ func customProps(inherited map[string]string, decls []decl) map[string]string {
 		return inherited
 	}
 	raw := make(map[string]string, len(inherited)+len(own))
-	for k, v := range inherited {
-		raw[k] = v
-	}
-	for k, v := range own {
-		raw[k] = v
-	}
+	maps.Copy(raw, inherited)
+	maps.Copy(raw, own)
 	// The element's own values may refer to each other: each is
 	// substituted in full, and one that cannot be is left out, as CSS's
 	// guaranteed-invalid value.
@@ -404,7 +401,7 @@ func (sh *sheet) parse(s string, media uint8, rep *report) {
 		end := blockEnd(s, open)
 		body := strings.TrimSuffix(s[open+1:end], "}")
 		decls := parseDecls(stripComments(body), rep)
-		for _, part := range strings.Split(stripComments(s[:open]), ",") {
+		for part := range strings.SplitSeq(stripComments(s[:open]), ",") {
 			part = strings.TrimSpace(part)
 			if sel, ok := parseSelector(part); ok {
 				sh.rules = append(sh.rules, rule{sel, decls, media})
@@ -421,7 +418,7 @@ func (sh *sheet) parse(s string, media uint8, rep *report) {
 // prefers-color-scheme, are false.
 func (sh *sheet) media(q string, rep *report) uint8 {
 	var out uint8
-	for _, query := range strings.Split(q, ",") {
+	for query := range strings.SplitSeq(q, ",") {
 		m := mediaAll
 		f := strings.Fields(strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(query, "(", " ( "), ")", " ) ")))
 		not := len(f) > 0 && f[0] == "not"
@@ -519,7 +516,7 @@ func parseSelector(s string) (selector, bool) {
 	var sel selector
 	s = strings.ReplaceAll(s, ">", " > ")
 	child := false
-	for _, f := range strings.Fields(s) {
+	for f := range strings.FieldsSeq(s) {
 		if f == ">" {
 			if len(sel.parts) == 0 || child {
 				return selector{}, false

@@ -70,7 +70,12 @@ var linkSpan = &lazyStyle{make: func() style.Attr {
 // Its Margin's left and right keep room outside that, between the run
 // and the words beside it, as code in a sentence: none at the start or
 // end of a line, as the spacing CJK typesetting puts between scripts.
-// Its BaselineShift raises it, as a superscript.
+// Its BaselineShift raises it, as a superscript. Its Pose shows its
+// words where it puts them, about their box, turning them in 3D
+// (RotateX, RotateY, Z, Perspective) as it turns an element, and
+// BackfaceHidden hides them while their back is turned; its Opacity
+// fades them and its Blur (Element.Blur) blurs them, all without moving
+// the words around them.
 //
 // A run with OnClick, as a Link, is a link: Tab and Shift+Tab stop at it,
 // the focus ring goes around its words on each line they take, and Enter
@@ -197,6 +202,8 @@ type textNode struct {
 	posed  []posedRun
 	parted bool
 	part   nodeID
+	// blurs says a run has a Blur (richtext_blur.go), as last composed.
+	blurs bool
 
 	// selectable lets the pointer select the text; caret and anchor are
 	// the ends of the selection, unit, from and to what a press selected,
@@ -800,6 +807,9 @@ func (tn *textNode) paintAll(p *Painter, l *text.Layout, x, y float32, ts *textS
 	}
 	if len(tn.spans) > 0 {
 		tn.paintBackgrounds(p, l, x, y)
+	}
+	if tn.e.marks != nil {
+		tn.e.marks.paint(p, tn.id, l, x, y, tn.selParts)
 	}
 	tn.paintSelection(p, l, x, y, ts)
 	if len(tn.spans) == 0 {

@@ -226,6 +226,18 @@ size := c.Size()
 ui.Show(func() bool { return size.Get().Width >= 700 }, sidebar)
 ```
 
+`c.Scale()` returns a `ui.Reader[float32]` for the number of device pixels
+per window DIP. Moving to a display with a different scale updates it.
+`c.SetZoom` leaves it unchanged. To pick a bitmap for a 24 DIP icon,
+include the content zoom in the binding so it follows both changes:
+
+```go
+scale := c.Scale()
+ui.Image(func() ui.ImageSource {
+	return iconForPixels(24 * scale.Get() * c.Zoom())
+}).Style(style.Width(24), style.Height(24))
+```
+
 ## Closing
 
 A handler can close its own window directly. Because an app

@@ -62,7 +62,7 @@ func (e *engine) editor() textEditor {
 // nowhere while the window does not have the keyboard.
 func (e *engine) updateTextInput() {
 	ed := e.editor()
-	if ed == nil || e.unfocused {
+	if ed == nil || e.unfocused || e.spatial != nil && e.spatial.held() {
 		if e.textInput != 0 {
 			e.textInput = 0
 			e.tellTextInput(platform.TextInputState{})

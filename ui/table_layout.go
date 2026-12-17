@@ -772,7 +772,7 @@ func (t *tableCore) edgePointer(j int, ev PointerEvent) {
 			t.fit(j)
 			return
 		}
-		*r = tableResize{on: true, col: j, at: ev.Window.X, was: t.lay.clone()}
+		*r = tableResize{on: true, col: j, at: t.pointerX(ev), was: t.lay.clone()}
 		g := t.geom(t.head.rowW)
 		// The columns before it sharing the room left keep the widths
 		// they have, for the edge to follow the pointer: the room the
@@ -791,7 +791,7 @@ func (t *tableCore) edgePointer(j int, ev PointerEvent) {
 		if !r.on || r.col != j {
 			return
 		}
-		dx := ev.Window.X - r.at
+		dx := t.pointerX(ev) - r.at
 		if t.e.rtlAt(t.head.holder) {
 			// The edge is on the left: dragging it left widens.
 			dx = -dx
@@ -839,6 +839,12 @@ func (t *tableCore) fit(j int) {
 	}
 }
 
+// pointerX returns where the pointer is across the table as its headers
+// are laid out, under the poses around them.
+func (t *tableCore) pointerX(ev PointerEvent) float32 {
+	return t.e.unpose(t.head.holder, ev.Window).X
+}
+
 // headPointer moves column j as its header is dragged past the middle of
 // a neighbor, keeping it under the pointer.
 func (t *tableCore) headPointer(j int, ev PointerEvent) {
@@ -847,13 +853,14 @@ func (t *tableCore) headPointer(j int, ev PointerEvent) {
 	switch ev.Kind {
 	case PointerPress:
 		if ev.Button == 0 && !t.cols[j].Fixed {
-			*m = tableMove{on: true, col: j, at: ev.Window.X}
+			*m = tableMove{on: true, col: j, at: t.pointerX(ev)}
 		}
 	case PointerMove:
 		if !m.on || m.col != j {
 			return
 		}
-		dx := ev.Window.X - m.at - m.shift
+		x := t.pointerX(ev)
+		dx := x - m.at - m.shift
 		if !m.moving {
 			if abs32(dx) <= 4 {
 				return
@@ -881,7 +888,7 @@ func (t *tableCore) headPointer(j int, ev PointerEvent) {
 			m.shift -= sign * g.w[k-1]
 			t.swap(k, k-1)
 		}
-		m.dx = ev.Window.X - m.at - m.shift
+		m.dx = x - m.at - m.shift
 		e.mark(t.head.holder, dirtyWindow|dirtyPaint)
 	case PointerRelease, PointerCancel:
 		if !m.on || m.col != j {

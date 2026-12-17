@@ -79,14 +79,12 @@ func TestProviderTokenSignatureCacheAndValidation(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 10 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			got, _ := c.token(false)
 			if got != token {
 				t.Error("token not cached across concurrent senders")
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	c.issued = time.Now().Add(-51 * time.Minute)

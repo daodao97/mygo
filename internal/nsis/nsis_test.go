@@ -38,6 +38,12 @@ func TestDownload(t *testing.T) {
 	archive := zipArchive(t, "nsis-9.9/", "nsis-9.9/Bin/makensis.exe", "nsis-9.9/Include/MUI2.nsh")
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Local service discovery can probe the port while a download stalls.
+		// Only the archive requests count toward the retries.
+		if r.Method == http.MethodHead && r.URL.Path == "/" {
+			http.NotFound(w, r)
+			return
+		}
 		requests.Add(1)
 		switch r.URL.Path {
 		case "/hangs/nsis-9.9.zip":

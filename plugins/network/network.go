@@ -68,8 +68,7 @@ func Prepare(ctx context.Context, rawURL string) error {
 }
 
 func classify(err error) error {
-	var n *mygo.NativeError
-	if errors.As(err, &n) {
+	if n, ok := errors.AsType[*mygo.NativeError](err); ok {
 		switch n.Code {
 		case "offline", "timeout", "canceled", "failed":
 			return &Error{Kind: n.Code}

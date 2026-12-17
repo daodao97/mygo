@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,9 +123,7 @@ func (a *Application) savePersisted() error {
 		return nil
 	}
 	values := make(map[string]json.RawMessage, len(s.values))
-	for key, value := range s.values {
-		values[key] = value
-	}
+	maps.Copy(values, s.values)
 	for key, capture := range s.bindings {
 		value, err := capture()
 		if err != nil {

@@ -173,9 +173,9 @@ func (r *Reader) Frame(t time.Duration) (*ui.YUVImage, time.Duration, error) {
 // that decode on their own, in order, and the time each starts, until fn
 // returns false or the video ends: pictures across a whole video, as
 // thumbnails want, many times faster than Frame at times across it, as
-// nothing between keyframes decodes. Where the system's decoder does not
-// decode keyframes alone (Windows, Linux), the pictures are Frame's every
-// KeyframeSpacing instead. The pictures are the caller's to keep. fn
+// nothing between keyframes decodes. Where a backend does not decode
+// keyframes alone, the pictures are Frame's every KeyframeSpacing
+// instead. The pictures are the caller's to keep. fn
 // must not use the reader: it holds it until Keyframes returns, after
 // which Frame goes on from where it was.
 func (r *Reader) Keyframes(fn func(img *ui.YUVImage, at time.Duration) bool) error {
@@ -236,30 +236,73 @@ func (r *Reader) Close() error {
 // one covers, for a decoder that does not scale.
 func scaleNV12(src *ui.YUVImage, w, h int) *ui.YUVImage {
 	dst := newNV12(w, h, src.Matrix, src.FullRange)
-	box(dst.Planes[0], dst.Strides[0], w, h, 1, src.Planes[0], src.Strides[0], src.Width, src.Height)
-	box(dst.Planes[1], dst.Strides[1], (w+1)/2, (h+1)/2, 2, src.Planes[1], src.Strides[1], (src.Width+1)/2, (src.Height+1)/2)
+	boxLuma(dst.Planes[0], dst.Strides[0], w, h, src.Planes[0], src.Strides[0], src.Width, src.Height)
+	boxChroma(dst.Planes[1], dst.Strides[1], (w+1)/2, (h+1)/2, src.Planes[1], src.Strides[1], (src.Width+1)/2, (src.Height+1)/2)
 	return dst
 }
 
-// box scales a plane of samples of n bytes each (1 for luma, 2 for NV12's
-// chroma pairs) from sw×sh to dw×dh, each sample the mean of those it
-// covers.
-func box(dst []byte, dstride, dw, dh, n int, src []byte, sstride, sw, sh int) {
+// boxLuma scales a 1-byte-per-sample luma plane from sw×sh to dw×dh.
+// For downscales up to 4× every source sample in each cell is averaged;
+// for larger downscales a uniform sub-grid (at least 4×4 taps per cell)
+// keeps full-cell anti-aliasing while bounding memory traffic.
+func boxLuma(dst []byte, dstride, dw, dh int, src []byte, sstride, sw, sh int) {
+	if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
+		return
+	}
 	for y := range dh {
-		y0, y1 := y*sh/dh, max(y*sh/dh+1, (y+1)*sh/dh)
+		y0 := y * sh / dh
+		y1 := max(y0+1, (y+1)*sh/dh)
+		stepY := max(1, (y1-y0)/4)
+		ny := (y1 - y0 + stepY - 1) / stepY
+		drow := dst[y*dstride : y*dstride+dw]
 		for x := range dw {
-			x0, x1 := x*sw/dw, max(x*sw/dw+1, (x+1)*sw/dw)
-			for c := range n {
-				sum, cnt := 0, 0
-				for sy := y0; sy < y1; sy++ {
-					row := src[sy*sstride:]
-					for sx := x0; sx < x1; sx++ {
-						sum += int(row[sx*n+c])
-						cnt++
-					}
+			x0 := x * sw / dw
+			x1 := max(x0+1, (x+1)*sw/dw)
+			stepX := max(1, (x1-x0)/4)
+			nx := (x1 - x0 + stepX - 1) / stepX
+			sum := 0
+			for sy := y0; sy < y1; sy += stepY {
+				row := src[sy*sstride:]
+				for sx := x0; sx < x1; sx += stepX {
+					sum += int(row[sx])
 				}
-				dst[y*dstride+x*n+c] = byte((sum + cnt/2) / cnt)
 			}
+			cnt := ny * nx
+			drow[x] = byte((sum + cnt/2) / cnt)
+		}
+	}
+}
+
+// boxChroma scales an interleaved 2-byte-per-sample NV12 chroma plane
+// from sw×sh pairs to dw×dh pairs, accumulating U and V in one pass.
+func boxChroma(dst []byte, dstride, dw, dh int, src []byte, sstride, sw, sh int) {
+	if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
+		return
+	}
+	for y := range dh {
+		y0 := y * sh / dh
+		y1 := max(y0+1, (y+1)*sh/dh)
+		stepY := max(1, (y1-y0)/4)
+		ny := (y1 - y0 + stepY - 1) / stepY
+		drow := dst[y*dstride : y*dstride+dw*2]
+		for x := range dw {
+			x0 := x * sw / dw
+			x1 := max(x0+1, (x+1)*sw/dw)
+			stepX := max(1, (x1-x0)/4)
+			nx := (x1 - x0 + stepX - 1) / stepX
+			sumU, sumV := 0, 0
+			for sy := y0; sy < y1; sy += stepY {
+				row := src[sy*sstride:]
+				for sx := x0; sx < x1; sx += stepX {
+					off := sx * 2
+					sumU += int(row[off])
+					sumV += int(row[off+1])
+				}
+			}
+			cnt := ny * nx
+			half := cnt / 2
+			drow[x*2] = byte((sumU + half) / cnt)
+			drow[x*2+1] = byte((sumV + half) / cnt)
 		}
 	}
 }

@@ -385,8 +385,8 @@ func inkBox(t *testing.T, font uintptr, text string, dpi int) (width, height int
 	procGdiFlush.Call()
 	procSelectObject.Call(img.dc, old)
 	top, bottom, left, right := int32(1<<30), int32(-1), int32(1<<30), int32(-1)
-	for y := int32(0); y < h; y++ {
-		for x := int32(0); x < w; x++ {
+	for y := range h {
+		for x := range w {
 			if img.px[y*w+x]&0xFFFFFF != 0xFFFFFF {
 				top, bottom = min(top, y), max(bottom, y)
 				left, right = min(left, x), max(right, x)

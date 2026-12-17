@@ -723,7 +723,7 @@ func (in *inspector) flowKids(id nodeID) int {
 func (in *inspector) attrs(id nodeID) string {
 	e := in.e
 	var b strings.Builder
-	if k := e.nodeKey(id); k != nil {
+	if k := e.namedKey(id); k != nil {
 		fmt.Fprintf(&b, " key=%q", fmt.Sprint(k))
 	}
 	if x := e.ext[id]; x != nil {

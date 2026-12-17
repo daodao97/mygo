@@ -355,6 +355,25 @@ func square(w int, v byte, calls *int) func() (int, int, []byte) {
 	}
 }
 
+// TestMaskDrawUsesSystem: a mask's draw may shape and rasterize text with
+// the system itself, as an SVG with <text> masked for an icon does, so
+// Mask runs it without holding the system's mutex.
+func TestMaskDrawUsesSystem(t *testing.T) {
+	s := newSystem()
+	s.BeginFrame()
+	g := s.Mask(1, func() (int, int, []byte) {
+		l := s.Shape(Params{Text: "Ag", Style: Style{Size: 14}})
+		for _, gl := range l.Lines[0].Glyphs {
+			s.GlyphBitmap(gl.Font, gl.ID, 1, 0, 0)
+		}
+		return 4, 4, make([]byte, 16)
+	})
+	s.EndFrame()
+	if !g.OK {
+		t.Fatalf("mask %+v", g)
+	}
+}
+
 func (s *System) maskPixel(g GlyphImage) byte {
 	return s.MaskAtlas.Pix[int(g.Y)*s.MaskAtlas.W+int(g.X)]
 }
@@ -997,6 +1016,93 @@ func TestEllipsis(t *testing.T) {
 	}
 }
 
+func TestEllipsisInlineObjectSpan(t *testing.T) {
+	s := newSystem()
+	text := "aa \uFFFC bbbbbbbbbbbb"
+	custom := Style{Size: 16, Weight: 700}
+	spans := EncodeSpans([]Span{{End: 3, Size: custom.Size, Weight: custom.Weight}, {End: 4, ObjectWidth: 24, ObjectHeight: 24}})
+	style := Style{Size: 14}
+	prefix := s.Layout(Params{Text: string([]rune(text)[:4]), Style: style, Spans: spans})
+	customMark := s.Layout(Params{Text: "…", Style: custom})
+	mark := customMark.Width
+	customFont := customMark.Lines[0].Glyphs[0].Font
+	width := prefix.Width + mark
+	end := s.Layout(Params{Text: text, Style: style, Spans: spans, Width: width, MaxLines: 1})
+	if end.Lines[0].End != 4 {
+		t.Errorf("end truncation stopped at rune %d, want 4: %+v", end.Lines[0].End, end.Lines[0].Glyphs)
+	}
+	var endObject bool
+	var endMark *Glyph
+	for _, g := range end.Lines[0].Glyphs {
+		if g.Cluster == 3 && g.Object && g.Advance > 23.9 {
+			endObject = true
+		}
+		if g.Runes == 0 {
+			endMark = &g
+		}
+		if g.Runes == 0 && g.Advance > mark+1e-3 {
+			t.Errorf("end ellipsis has advance %v, want at most %v: %+v", g.Advance, mark, end.Lines[0].Glyphs)
+		}
+	}
+	if !endObject {
+		t.Errorf("inline object at rune 3 was not preserved: %+v", end.Lines[0].Glyphs)
+	}
+	if endMark == nil || endMark.Object || endMark.Advance <= 0 || endMark.Size != custom.Size || endMark.Font != customFont {
+		t.Errorf("end ellipsis did not inherit text style: %+v", endMark)
+	}
+	middleText := "a \uFFFC bbbbbbbbbbbb"
+	middleSpans := EncodeSpans([]Span{{End: 2, Size: custom.Size, Weight: custom.Weight}, {End: 3, ObjectWidth: 24, ObjectHeight: 24}})
+	s.UseTruncateMiddle()
+	middleFull := s.Layout(Params{Text: middleText, Style: style, Spans: middleSpans})
+	middleWidth := customMark.Width
+	for _, g := range middleFull.Lines[0].Glyphs {
+		if g.Cluster < 3 || g.Cluster >= len([]rune(middleText))-2 {
+			middleWidth += g.Advance
+		}
+	}
+	middle := s.Layout(Params{Text: middleText, Style: style, Spans: middleSpans, Width: middleWidth, MaxLines: 1, TruncateMiddle: true})
+	var middleMark *Glyph
+	var middleObject *Glyph
+	middleMarkIndex, middleObjectIndex := -1, -1
+	for i := range middle.Lines[0].Glyphs {
+		g := &middle.Lines[0].Glyphs[i]
+		if g.Object && g.Cluster == 2 {
+			middleObject = g
+			middleObjectIndex = i
+		}
+		if g.Runes == 0 {
+			middleMark = g
+			middleMarkIndex = i
+		}
+	}
+	if middleObject == nil || middleObject.Advance <= 23.9 {
+		t.Errorf("inline object at rune 2 was not preserved: %+v", middle.Lines[0].Glyphs)
+	}
+	if middleMark == nil || middleMark.Cluster != 3 || middleObjectIndex >= middleMarkIndex {
+		t.Errorf("middle ellipsis at %v, want 3 after object: %+v", middleMark, middle.Lines[0].Glyphs)
+	} else if middleMark.Advance > mark+1e-3 {
+		t.Errorf("middle ellipsis has advance %v, want at most %v: %+v", middleMark.Advance, mark, middle.Lines[0].Glyphs)
+	}
+	if middleMark == nil || middleMark.Object || middleMark.Advance <= 0 || middleMark.Size != custom.Size || middleMark.Font != customFont {
+		t.Errorf("middle ellipsis did not inherit text style: %+v", middleMark)
+	}
+
+	allObjectText := "\uFFFC bbbbbbbbbbbb"
+	allObjectSpans := EncodeSpans([]Span{{End: 1, ObjectWidth: 24, ObjectHeight: 24}})
+	allObjectPrefix := s.Layout(Params{Text: string([]rune(allObjectText)[:1]), Style: style, Spans: allObjectSpans})
+	allObjectMark := s.Layout(Params{Text: "…", Style: style}).Width
+	allObject := s.Layout(Params{Text: allObjectText, Style: style, Spans: allObjectSpans, Width: allObjectPrefix.Width + allObjectMark, MaxLines: 1})
+	var allObjectEllipsis *Glyph
+	for _, g := range allObject.Lines[0].Glyphs {
+		if g.Runes == 0 {
+			allObjectEllipsis = &g
+		}
+	}
+	if allObjectEllipsis == nil || allObjectEllipsis.Object || allObjectEllipsis.Advance <= 0 {
+		t.Errorf("all-object fallback ellipsis is not text: %+v", allObject.Lines[0].Glyphs)
+	}
+}
+
 func TestEllipsisTooNarrow(t *testing.T) {
 	s := newSystem()
 	s.UseTruncateMiddle()
@@ -1338,7 +1444,7 @@ func TestTruncateStart(t *testing.T) {
 	// The runes it hides, its first too, sit where the text resumes,
 	// after the ellipsis, as those an end cut hides sit before it.
 	at, _, _ := l.Caret(resume)
-	for i := 0; i < resume; i++ {
+	for i := range resume {
 		if x, _, _ := l.Caret(i); x != at {
 			t.Errorf("the caret before hidden rune %d is at %v, not %v", i, x, at)
 		}

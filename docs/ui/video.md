@@ -283,6 +283,24 @@ On other systems these methods do nothing. Pages have their own picture in
 picture, `Page.TogglePictureInPicture`. Android puts a whole activity into
 picture in picture, not a single player.
 
+## The system's player
+
+`NativePlayer` returns the object of the system's media framework that
+plays the video, for what MyGo does not wrap. An app can give it to
+AVKit's AirPlay picker (`AVRoutePickerView.player`), for example, to send
+the video to a TV.
+
+| System        | `NativePlayer` returns               | To keep it, call |
+| ------------- | ------------------------------------ | ---------------- |
+| macOS and iOS | the `AVPlayer`                       | `retain`         |
+| Windows       | the `IMFMediaEngine`                 | `AddRef`         |
+| Linux         | GStreamer's `playbin` (`GstElement`) | `gst_object_ref` |
+
+It returns 0 in browsers, for a decoder's video, and once the player is
+closed. The object is borrowed: `Close` releases it. Route and observe the
+video with it, but play, pause and seek with the `VideoPlayer`, which
+keeps its own state. Call it on the main thread.
+
 ## Reading frames
 
 `video.NewReader` decodes a file's pictures at the times asked for,

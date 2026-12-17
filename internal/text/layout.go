@@ -30,9 +30,9 @@ type Style struct {
 	// LineHeight is the height of a line as a multiple of Size; 0 takes
 	// the font's own line spacing.
 	LineHeight float32
-	// ExactLineHeight keeps every line LineHeight high, or as high as the
-	// style's font's ascent and descent when that is more, with its
-	// baseline where that font puts it: a run in a taller font, as a
+	// ExactLineHeight keeps every line LineHeight high, even under the
+	// style's font's ascent and descent, as CSS's line-height does, with
+	// the font's box centred on the line: a run in a taller font, as a
 	// fallback's or a larger span's, doesn't grow the line, and its ink
 	// may reach past it. Inline objects and spans shifted off the
 	// baseline still grow it. Without it a run in a taller font grows the
@@ -1335,7 +1335,7 @@ func (s *System) MeasureHeight(l *Layout, p Params) (float32, bool) {
 	}
 	lh := max(m.lineHeight, ascent+descent)
 	if p.Style.ExactLineHeight && p.Style.LineHeight > 0 {
-		lh = max(m.lineHeight, m.ascent+m.descent)
+		lh = m.lineHeight
 	}
 	var y float32
 	for range lines {
@@ -2157,6 +2157,15 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 	}
 	size := p.Style.FontSize()
 	exact := p.Style.ExactLineHeight && p.Style.LineHeight > 0
+	// An exact line under its font's ascent and descent centres the font's
+	// box on it, as CSS's line-height does: lead is the room it takes away
+	// above and below, and up and down what an exact line holds of the
+	// font, which objects and shifts grow.
+	var lead float32
+	if exact {
+		lead = min((m.lineHeight-m.ascent-m.descent)/2, 0)
+	}
+	up, down := m.ascent+lead, m.descent+lead
 	x0 := float32(math.MaxFloat32)
 	starts := *buf
 	for _, run := range sl.runs {
@@ -2213,9 +2222,11 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 						g.Object, g.Advance, g.ID = true, sp.ObjectWidth, 0
 						line.Ascent = max(line.Ascent, sp.ObjectHeight+shift)
 						line.Descent = max(line.Descent, sp.ObjectDescent-shift)
+						up, down = max(up, sp.ObjectHeight+shift), max(down, sp.ObjectDescent-shift)
 					case shift != 0 && exact:
 						line.Ascent = max(line.Ascent, m.ascent+shift)
 						line.Descent = max(line.Descent, m.descent-shift)
+						up, down = max(up, m.ascent+lead+shift), max(down, m.descent+lead-shift)
 					case shift != 0 && g.Font != nil:
 						line.Ascent = max(line.Ascent, g.Font.Ascent+shift)
 						line.Descent = max(line.Descent, g.Font.Descent-shift)
@@ -2237,15 +2248,16 @@ func line(p Params, text []rune, sl shapedLine, offset int, rtl bool, m lineMetr
 		x0 = 0
 	}
 	line.Width = max(line.Width, 0)
+	line.Y = *y
 	if exact {
 		// Only what an object or a shift adds to the style's own font
 		// grows an exact line.
-		line.Height = max(m.lineHeight, m.ascent+m.descent) + max(line.Ascent+line.Descent-m.ascent-m.descent, 0)
+		line.Height = m.lineHeight + max(up+down-m.ascent-m.descent-2*lead, 0)
+		line.Baseline = *y + (line.Height-up-down)/2 + up
 	} else {
 		line.Height = max(m.lineHeight, line.Ascent+line.Descent)
+		line.Baseline = *y + (line.Height-line.Ascent-line.Descent)/2 + line.Ascent
 	}
-	line.Y = *y
-	line.Baseline = *y + (line.Height-line.Ascent-line.Descent)/2 + line.Ascent
 	for i := range line.Glyphs {
 		line.Glyphs[i].X -= x0
 		line.Glyphs[i].Y += line.Baseline
@@ -2291,6 +2303,20 @@ func spanIndex(spans []Span, i int) int {
 		return 1
 	})
 	return k
+}
+
+// textSpan returns the last span that styles text rather than an inline
+// object, with its object fields cleared so it can style an ellipsis.
+func textSpan(spans []Span, end int) (Span, bool) {
+	for i := len(spans) - 1; i >= 0; i-- {
+		if spans[i].ObjectWidth == 0 {
+			sp := spans[i]
+			sp.End = end
+			sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent = 0, 0, 0
+			return sp, true
+		}
+	}
+	return Span{End: end}, false
 }
 
 // ellipsis ends text cut short, unless Params.Ellipsis gives another.
@@ -2361,7 +2387,12 @@ func (s *System) ellipsize(text []rune, spans []Span, start int, p Params, width
 		// The ellipsis takes the style of the text it ends.
 		tSpans := spansIn(restSpans, 0, cut)
 		if n := len(tSpans); n > 0 && tSpans[n-1].End == cut {
-			tSpans[n-1].End += len(mark)
+			if tSpans[n-1].ObjectWidth == 0 {
+				tSpans[n-1].End += len(mark)
+			} else {
+				sp, _ := textSpan(tSpans, cut+len(mark))
+				tSpans = append(tSpans, sp)
+			}
 		}
 		for _, l := range e.shape(t, p.Style, tSpans, 0, rtl, false) {
 			for _, run := range l.runs {
@@ -2488,9 +2519,15 @@ func (s *System) ellipsizeInside(text []rune, spans []Span, start int, p Params,
 		tSpans := spansIn(restSpans, 0, cut)
 		after := spansIn(restSpans, resume, len(rest))
 		if k := len(tSpans); k > 0 && tSpans[k-1].End == cut {
-			tSpans[k-1].End = shift
+			if tSpans[k-1].ObjectWidth == 0 {
+				tSpans[k-1].End = shift
+			} else {
+				sp, _ := textSpan(tSpans, shift)
+				tSpans = append(tSpans, sp)
+			}
 		} else if len(after) > 0 && cut > 0 {
-			tSpans = append(tSpans, Span{End: shift})
+			sp, _ := textSpan(tSpans, shift)
+			tSpans = append(tSpans, sp)
 		}
 		for _, sp := range after {
 			sp.End += shift
