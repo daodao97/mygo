@@ -2,7 +2,12 @@
 
 package darwin
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ebitengine/purego"
+	"github.com/egoist/mygo/internal/platform"
+)
 
 func TestTabletTilt(t *testing.T) {
 	for _, c := range []struct {
@@ -33,4 +38,28 @@ func TestNormalizeTabletTwist(t *testing.T) {
 			t.Errorf("normalizeTwist(%v) = %d, want %d", c.degrees, got, c.want)
 		}
 	}
+}
+
+func TestMouseDeviceTrackpadTouchSubtype(t *testing.T) {
+	load()
+	var setField func(uintptr, uint32, int64)
+	purego.RegisterLibFunc(&setField, libCG, "CGEventSetIntegerValueField")
+	withPool(func() {
+		ev := msgMouseEvent(
+			class("NSEvent"),
+			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+			1, // NSEventTypeLeftMouseDown
+			NSPoint{X: 10, Y: 10},
+			0, 0, 0, 0, 0, 1, 1,
+		)
+		cg := uintptr(send(ev, "CGEvent"))
+		setField(cg, 7, 3) // kCGMouseEventSubtype: NSEventSubtypeTouch (indirect trackpad)
+		ev = send(class("NSEvent"), "eventWithCGEvent:", cg)
+		if got := sendInt(ev, "subtype"); got != 3 {
+			t.Fatalf("event subtype = %d, want 3 (NSEventSubtypeTouch)", got)
+		}
+		if kind, pressure := mouseDevice(ev); kind != platform.PointerMouse || pressure != 0 {
+			t.Fatalf("mouseDevice(NSEventSubtypeTouch) = (%v, %v), want (%v, 0)", kind, pressure, platform.PointerMouse)
+		}
+	})
 }
