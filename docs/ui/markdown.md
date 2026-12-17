@@ -123,6 +123,21 @@ selection, completing the emphasis, code and links it cuts through, or the
 whole document when nothing is selected. Text keeps its selection as a
 reply streams in.
 
+Use `Options.Menu` to add actions after Copy as Markdown. The callback
+receives the selected Markdown when the menu opens, or an empty string
+when nothing is selected. For example, a chat can offer to quote the
+selection in a reply without changing the clipboard. A view with
+`ShareSelection` leaves the menu to its container and skips the callback.
+
+```go
+opts.Menu = func(m *ui.Menu, selection string) {
+	if selection != "" {
+		m.Separator()
+		m.Item("Quote").OnClick(func() { quote(selection) })
+	}
+}
+```
+
 `ShareSelection` leaves the selection to a `Selectable` container around
 the view, as one across a chat's messages. A view sharing the selection
 within another, as one a `Code` hook makes of a block of Markdown, shares

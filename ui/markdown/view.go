@@ -58,6 +58,11 @@ type Options struct {
 	// A link it leaves empty keeps the view's menu, as do links to
 	// #a-heading and a link whose destination is still coming.
 	LinkMenu func(m *ui.Menu, url string)
+	// Menu adds items after the view's Copy as Markdown. It receives the
+	// selected Markdown, or an empty string when nothing is selected.
+	// With ShareSelection the surrounding container owns the menu and
+	// Menu is not called.
+	Menu func(m *ui.Menu, selection string)
 	// Preview, when set, returns what shows while the pointer rests on a
 	// link to dest, a mention's or a reference's included: a function
 	// filling the tip, as ui.TooltipBase's does, or nil for the theme's
@@ -408,6 +413,13 @@ func build(c *ui.Context, src func() string, streaming func() bool, o *Options) 
 		root.ContextMenu(func(m *ui.Menu) {
 			m.EditItems()
 			m.Item(l10n.In(c.Locale()).CopyAsMarkdown()).OnClick(copyMarkdown)
+			if o.Menu != nil {
+				var selection string
+				if parts := root.SelectedTexts(); len(parts) > 0 {
+					selection = st.copyMarkdown(parts)
+				}
+				o.Menu(m, selection)
+			}
 		})
 		root.Selectable().CopyData(st.copyData)
 	}

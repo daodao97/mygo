@@ -73,6 +73,17 @@ CommonMark 把段落中的单个换行读作空格，因此逐行写成短句的
 
 视图中的文本是一个跨所有块的选区，如在浏览器中那样。复制会把选中的文本放到剪贴板，段落之间有空行，列表项各占一行，表格单元格以制表符分隔；它会以 HTML 格式复制，以便连同格式粘贴到[富文本编辑器](rich-text-editor.md)、邮件或文字处理软件中；也会以 Markdown 格式复制（`transfer.Markdown`）。上下文菜单中的 Copy as Markdown，以及 Shift+Cmd+C（Linux 和 Windows 上为 Shift+Ctrl+C），会复制选区的源文本，补全它截断的强调、代码和链接；没有选区时则复制整个文稿。回复流入时，文本会保持选区。
 
+用 `Options.Menu` 在 Copy as Markdown 后追加操作。打开菜单时，回调会收到选区的 Markdown，没有选区时收到空字符串。例如，聊天应用可以在回复中引用选中的文字，同时保留剪贴板内容。启用 `ShareSelection` 时，菜单由外层容器提供，视图不会调用这个回调。
+
+```go
+opts.Menu = func(m *ui.Menu, selection string) {
+	if selection != "" {
+		m.Separator()
+		m.Item("Quote").OnClick(func() { quote(selection) })
+	}
+}
+```
+
 `ShareSelection` 把选区交给视图周围的 `Selectable` 容器，例如跨越聊天各条消息的一个选区。在另一个视图中共享选区的视图（例如 `Code` 钩子由一段 Markdown 代码块生成的视图）共享那个视图的选区，那个视图的 Copy as Markdown 会把它的文本复制为它自己源文本的 Markdown。
 
 ### 在视图中查找
