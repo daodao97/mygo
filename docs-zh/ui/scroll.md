@@ -199,7 +199,7 @@ t.ScrollbarStyle = ui.ScrollbarStyle{
 - `Element.Scrollbars(false)` 隐藏它们，`Element.ScrollbarAxes(horizontal, vertical)` 只显示其中一个；容器仍可滚动。
 - `Element.KeepScrollbars(true)` 在内容溢出时一直显示它们，不论指针在哪里。
 
-从右到左时，垂直滚动条沿左边缘。
+从右到左时，垂直滚动条沿左边缘。容器被裁剪得比自身盒子更矮时（例如高出视口的宽表格或代码块），横向滚动条停在可见部分的底部，拖动时仍映射整条轨道。
 
 自己滚动的视图，如代码编辑器或终端，用 `ui.Scrollbar` 和 `Painter.Scrollbar` 画出同样的滚动条：给出滚动条的盒子、视图和内容的长度以及偏移，单位不限。`Scrollbar.Thumb` 和 `OffsetAt` 把对滑块的拖动换算成偏移：
 

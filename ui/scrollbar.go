@@ -498,12 +498,39 @@ type scrollGeometry struct {
 	viewW, viewH, contentW, contentH, offX, offY float32
 }
 
+// barPosed reports whether id or an ancestor is posed or lifted, so
+// layout-space clipOf does not match where the container paints.
+func (e *engine) barPosed(id nodeID) bool {
+	for a := id; a != 0; a = e.n(a).parent {
+		n := e.n(a)
+		if n.lifted {
+			return true
+		}
+		if n.kind == kindGroup || n.flags&(flagPosed|flagMoving) == 0 {
+			continue
+		}
+		if _, ok := e.matrixOf(a, e.absRect(a)); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // barGeometry returns where the bars of the scroll container id, whose box
 // is box, go: those of the axes it scrolls that overflow and show, which
 // leave each other the corner where both overflow. Right to left, the vertical
 // bar is on the left, as in browsers, Flutter and GTK, and the corner at
-// the bottom left.
+// the bottom left. A container taller than the clip around it keeps its
+// horizontal bar at the bottom of what shows, as a sticky footer, while the
+// bar keeps mapping the whole of its own box.
 func (e *engine) barGeometry(id nodeID, box Rect) scrollGeometry {
+	return e.barGeometryAt(id, box, Point{})
+}
+
+// barGeometryAt is barGeometry with shift mapping window coordinates into
+// box's coordinate space (non-zero when painting into an offscreen layer or
+// a drag copy).
+func (e *engine) barGeometryAt(id nodeID, box Rect, shift Point) scrollGeometry {
 	var g scrollGeometry
 	xe := e.ext[id]
 	if xe == nil {
@@ -521,6 +548,17 @@ func (e *engine) barGeometry(id nodeID, box Rect) scrollGeometry {
 	}
 	if hide&barHideAll != 0 {
 		return g
+	}
+	posed := e.barPosed(id)
+	var vis Rect
+	if !posed {
+		clip := e.clipOf(id)
+		clip.X += shift.X
+		clip.Y += shift.Y
+		vis = box.Intersect(clip)
+		if vis.Empty() {
+			return g
+		}
 	}
 	rtl := e.rtlAt(id)
 	in = in.Physical(rtl)
@@ -570,9 +608,15 @@ func (e *engine) barGeometry(id nodeID, box Rect) scrollGeometry {
 		if rtl {
 			x += corner
 		}
-		g.hTrack = Rect{x, box.Y + box.H - bottom - width, track, width}
+		y := box.Y + box.H - bottom - width
+		if !posed {
+			if visBottom := vis.Y + vis.H; visBottom < box.Y+box.H {
+				y = max(visBottom-bottom-width, vis.Y)
+			}
+		}
+		g.hTrack = Rect{x, y, track, width}
 		at, length := scrollThumb(x, track, g.viewW, g.contentW, g.offX, g.style.MinLength, g.style.MaxLengthRatio, g.style.inset())
-		g.h = Rect{at, box.Y + box.H - bottom - width + (width-thumb)/2, length, thumb}
+		g.h = Rect{at, y + (width-thumb)/2, length, thumb}
 	}
 	return g
 }
@@ -625,9 +669,20 @@ func (p *Painter) scrollbars(id nodeID, box Rect, xe *nodeExt, alpha float32) {
 	}
 	// Where fingers are, a mouse or a trackpad over it shows the bars too.
 	touch := e.touch != nil && !shown && flash <= 0
-	g := e.barGeometry(id, box)
+	var shift Point
+	if p.layerOf != 0 || p.copying {
+		abs := e.absRect(id)
+		shift = Point{box.X - abs.X, box.Y - abs.Y}
+	}
+	g := e.barGeometryAt(id, box, shift)
 	if !g.vertical && !g.horizontal {
 		return
+	}
+	if g.horizontal {
+		// The horizontal bar may pin to the clip around the container, so the
+		// container cannot replay or translate its last paint when the clip
+		// or its place in it changes.
+		p.culls++
 	}
 	st := g.style
 	switch {

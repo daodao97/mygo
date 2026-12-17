@@ -357,7 +357,10 @@ A container's own bars:
 - `Element.KeepScrollbars(true)` shows them while the content overflows,
   pointer or not.
 
-Right to left, the vertical bar runs along the left edge.
+Right to left, the vertical bar runs along the left edge. A container
+clipped shorter than its own box, as a wide table or code block taller
+than the viewport, keeps its horizontal bar at the bottom of what shows
+of it, while dragging it still maps the whole track.
 
 A view that scrolls itself, as a code editor or a terminal does, draws
 the same bars with `ui.Scrollbar` and `Painter.Scrollbar`: the bar's box,
