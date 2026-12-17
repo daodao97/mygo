@@ -76,6 +76,12 @@ func TestComboboxInlineFilter(t *testing.T) {
 			if cb.Filter() != "zz" || tt.HasText("Alpha") || tt.HasText("No matches") != empty {
 				t.Fatalf("no matches, filter %q, showing %q", cb.Filter(), tt.Texts())
 			}
+			if empty {
+				if err := tt.Click("No matches"); err != nil {
+					t.Fatal(err)
+				}
+				wantFocus(t, tt, "Search")
+			}
 			tt.Key(Cmd, KeyA)
 			tt.Type("be")
 			tt.Key(0, KeyEnter)
@@ -88,27 +94,58 @@ func TestComboboxInlineFilter(t *testing.T) {
 
 func TestComboboxInlineRemount(t *testing.T) {
 	visible := NewSignal(true)
+	query := NewSignal("")
 	var cb *ComboboxParts
 	tt := NewTester(func() {
-		cb = ComboboxBase(NewSignal(""))
+		cb = ComboboxBase(query)
 		cb.Input.Label("Search").AutoFocus()
 		Show(visible, func() {
 			cb.Inline(func(panel Element) {
-				cb.Item("Alpha").Children(func() { Text("Alpha") })
+				panel.Label("Results").Style(style.Width(200), style.Height(100))
+				For(func() []string { return matching([]string{"Alpha"}, cb.Filter()) },
+					func(v string) string { return v }, func(v string) {
+						cb.Item(v).Label(v).Style(style.Height(24)).Children(func() { Text(v) })
+					})
 			})
 		})
 	}, 300, 200)
 	defer tt.Close()
+	tt.UseScreenReader()
+	// Clicking empty space inside the inline panel leaves the focus in the input.
+	r, ok := tt.Find("Results")
+	if !ok {
+		t.Fatal("inline panel missing")
+	}
+	tt.ClickAt(Point{r.X + r.W/2, r.Y + r.H - 10})
+	wantFocus(t, tt, "Search")
 	tt.Type("a")
 	visible.Set(false)
 	tt.Frame()
 	if _, ok := cb.Highlighted(); ok || cb.Open() || cb.Filtering() {
 		t.Fatal("removed panel kept its highlight, open state or filter")
 	}
+	if in, _ := accessNodeOf(tt, "Search"); in.States&platform.AccessExpanded != 0 || len(in.Controls) != 0 {
+		t.Fatalf("removed panel left input expanded=%v controls=%v", in.States&platform.AccessExpanded != 0, in.Controls)
+	}
+	// Typing while unmounted opens nothing visible; remounting with no matches
+	// still marks the input expanded and controlling the inline list.
+	tt.Type("zz")
+	visible.Set(true)
+	tt.Frame()
+	in, _ := accessNodeOf(tt, "Search")
+	list, ok := accessNodeOf(tt, "Results")
+	if !ok || in.States&platform.AccessExpanded == 0 || !slices.Contains(in.Controls, list.ID) {
+		t.Fatalf("remounted empty panel: expanded=%v controls=%v want %d", in.States&platform.AccessExpanded != 0, in.Controls, list.ID)
+	}
+	visible.Set(false)
+	tt.Frame()
 	visible.Set(true)
 	tt.Frame()
 	if v, ok := cb.Highlighted(); !ok || v != "Alpha" || !cb.Open() {
 		t.Fatalf("remounted panel highlighted %q, open %v", v, cb.Open())
+	}
+	if len(tt.Untracked()) != 0 || len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("untracked %v, writes %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }
 
