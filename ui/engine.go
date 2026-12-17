@@ -36,7 +36,11 @@ type engine struct {
 	paints  uint64
 	free    []nodeID
 	retired []nodeID
-	styles  styleTable
+	// tidyAsked tells that the host was asked to tidy (engine.tidy);
+	// tidyChecked, that a node was retired outside a frame since the
+	// last recycle, which asked whether the window shows.
+	tidyAsked, tidyChecked bool
+	styles                 styleTable
 	// replacing is the group of a Dynamic making its elements anew, in
 	// building, a group aside: the elements it holds besides building
 	// leave once the run went through, which an element made meanwhile
@@ -1156,6 +1160,9 @@ func (e *engine) frame(now time.Time) {
 		// several of them runs once, seeing them all as shown.
 		e.handle(e.afterPresent)
 	}
+	// The frame frees what was retired, a tidy asked out of sight too:
+	// the window idles as a window that showed all along.
+	e.tidyAsked = false
 	e.recycle()
 	e.trimKidsBuf()
 	if !hovered || e.moved != e.hoverMoved || e.hoverLost || reactive.ReadStats().Effects != effects {

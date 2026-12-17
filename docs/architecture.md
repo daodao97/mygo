@@ -4022,7 +4022,10 @@ closed window is retained.
   node (`remove`/`retire`) marks `flagRemoved`, disposes any `x.owner`, runs
   `x.gone`, clears hover/focus/press, and appends it to `retired`;
   `engine.recycle` frees retired slots after the frame presents, bumping `gen`
-  so stale `Element` handles cannot alias recycled nodes.
+  so stale `Element` handles cannot alias recycled nodes. A window out of sight
+  draws no frame, so the first node retired outside a frame asks whether the
+  window shows; if not, the host frees the retired nodes and sweeps the styles
+  once idle (`engine.tidy`, from `windowHost.idle`).
 - **Moves** (`ui/reparent.go`). `Element.ReparentTo` and `ReparentBefore` unlink
   a node and insert it under another parent, or before a sibling there, keeping
   its node, state and bindings; a failed move changes nothing. They check
@@ -5700,7 +5703,8 @@ closed window is retained.
   on a large window, where Metal takes 2 to 3. Every GPU renderer draws
   only what changed (above).
 
-  Two seconds after the last frame (`frameIdle`), the host frees the frame
+  Two seconds after the last frame (`frameIdle`), the host frees what a window
+  out of sight removed since (`engine.tidy`), and the frame
   drawn in memory, as large as the window, which the next frame draws whole,
   and tells the surface it is idle (`platform.IdleSurface`): Linux's frees
   the spare buffers of its frames and calls glibc's `malloc_trim`. Linux

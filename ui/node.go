@@ -698,10 +698,58 @@ func (e *engine) retire(id nodeID) {
 		e.barDrag = barDrag{}
 	}
 	e.retired = append(e.retired, id)
+	if !e.inFrame && !e.tidyChecked {
+		// The first node retired outside a frame since the last
+		// recycle asks once whether the window shows: none comes to
+		// free it while nothing of the window shows (windowHost.holds).
+		e.tidyChecked = true
+		e.askTidy()
+	}
+}
+
+// tidyHost is a host that has the engine tidy (engine.tidy) soon, on
+// the main thread, outside any frame and handler.
+type tidyHost interface{ tidyLater() }
+
+// askTidy has the host tidy what was retired, if nothing of the window
+// shows: a window that shows frees it at its next frame (recycle).
+func (e *engine) askTidy() {
+	if e.tidyAsked || len(e.retired) == 0 || !e.outOfSight() {
+		return
+	}
+	if t, ok := e.host.(tidyHost); ok {
+		e.tidyAsked = true
+		t.tidyLater()
+	}
+}
+
+// tidy frees what a window out of sight let go of since its last frame,
+// as a frame would: the nodes retired, and the styles that only they held,
+// swept at once rather than when due, as the window is idle. A window
+// whose content is made anew out of sight, as an app's state changes
+// behind a locked screen, otherwise keeps every element it made until it
+// shows again. While a handler or a Dynamic's remaking runs (a nested run
+// loop: a modal, a menu), it waits for the next idle.
+func (e *engine) tidy() {
+	if !e.tidyAsked || e.closed {
+		return
+	}
+	if e.inFrame || e.handling > 0 || e.replacing != 0 {
+		if t, ok := e.host.(tidyHost); ok {
+			t.tidyLater()
+		}
+		return
+	}
+	e.tidyAsked = false
+	e.recycle()
+	if e.styles.grown > 0 {
+		e.sweepStyles()
+	}
 }
 
 // recycle frees the nodes retired.
 func (e *engine) recycle() {
+	e.tidyChecked = false
 	if len(e.retired) == 0 {
 		return
 	}
