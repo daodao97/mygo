@@ -241,6 +241,13 @@ type Options struct {
 	// differ from the callback's snapshot. Use OnExit or Done for the end
 	// of the session.
 	OnShellStatus func(status ShellStatus)
+	// OnProgramStatus enables OSC 7501 reports and answers queries from
+	// programs. It receives a copy of ProgramStatuses when the final set
+	// changes after a chunk of output or at session end, empty when the
+	// last record goes away. It runs unlocked as OnShellStatus does.
+	// Calls may nest or overlap, so ProgramStatuses may already differ
+	// from the callback's snapshot.
+	OnProgramStatus func(statuses []ProgramStatus)
 	// OnResize reports changes to the columns or rows returned by Size.
 	// It runs synchronously on the main thread for a view, or in the
 	// caller of Resize or ResizePixels, with the terminal unlocked.
@@ -665,6 +672,9 @@ func New(opts Options) (*Terminal, error) {
 	}
 	opts.Font.Features = append([]string(nil), opts.Font.Features...)
 	t := &Terminal{opts: opts, done: make(chan struct{})}
+	if opts.OnProgramStatus != nil {
+		t.prompt.programs = &programTracker{}
+	}
 	t.binds = keybinds(&opts)
 	t.size = gridSize{80, 24, 8, 16}
 	var err error
@@ -905,6 +915,7 @@ func (t *Terminal) write(p []byte) {
 	var title string
 	var dir string
 	var oldShell, shell ShellStatus
+	var programVersion uint64
 	onDirChange := t.opts.OnDirChange
 	onShellStatus := t.opts.OnShellStatus
 	if t.term != nil {
@@ -912,16 +923,19 @@ func (t *Terminal) write(p []byte) {
 		if runtime.GOOS == "windows" {
 			t.input.track(p)
 		}
-		if t.opts.ShellIntegration || onShellStatus != nil {
+		if t.opts.ShellIntegration || onShellStatus != nil || t.prompt.programs != nil {
 			oldShell = t.prompt.status
 			var resume func(int) bool
 			written := 0
+			writeThrough := func(end int) {
+				t.term.Write(p[written:end])
+				written = end
+			}
 			if t.opts.ShellIntegration && t.opts.Conn != nil {
 				resume = func(end int) bool {
 					// Apply the reset at the mark in the stream. The output
 					// after it can set modes of its own in the same read.
-					t.term.Write(p[written:end])
-					written = end
+					writeThrough(end)
 					if t.term.AltScreen() {
 						return false
 					}
@@ -929,7 +943,15 @@ func (t *Terminal) write(p []byte) {
 					return true
 				}
 			}
-			t.prompt.feed(p, resume)
+			t.prompt.feed(p, resume, func(end int) {
+				// Device attributes and other replies must stay in order
+				// on either side of a program's query.
+				writeThrough(end)
+				t.in.push([]byte(programReply))
+			})
+			if t.prompt.programs != nil {
+				programVersion = t.prompt.programs.changes()
+			}
 			shell = t.prompt.status
 			p = p[written:]
 		}
@@ -953,6 +975,9 @@ func (t *Terminal) write(p []byte) {
 	}
 	if onShellStatus != nil && shell != oldShell {
 		onShellStatus(shell)
+	}
+	if programVersion != 0 {
+		t.notifyProgramStatus(programVersion)
 	}
 	t.redraw()
 }
@@ -1030,6 +1055,15 @@ func (t *Terminal) finish() {
 		if t.shellDir != "" {
 			os.RemoveAll(t.shellDir)
 		}
+		if programs := t.prompt.programs; programs != nil {
+			t.mu.Lock()
+			programs.expire()
+			version := programs.changes()
+			t.mu.Unlock()
+			if version != 0 {
+				t.notifyProgramStatus(version)
+			}
+		}
 		close(t.done)
 		t.in.close()
 		if t.opts.OnExit != nil {
@@ -1056,6 +1090,9 @@ func (t *Terminal) ExitCode() int { return int(t.code.Load()) }
 func (t *Terminal) ShellStatus() ShellStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.opts.ShellIntegration && t.opts.OnShellStatus == nil {
+		return ShellStatus{}
+	}
 	return t.prompt.status
 }
 

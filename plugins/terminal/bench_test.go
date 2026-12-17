@@ -9,10 +9,14 @@ import (
 // BenchmarkOutput measures how fast the terminal takes a program's output:
 // lines of text with some colors.
 func BenchmarkOutput(b *testing.B) {
+	benchmarkOutput(b, Options{Conn: newPipe()})
+}
+
+func benchmarkOutput(b *testing.B, opts Options) {
 	if err := Load(); err != nil {
 		b.Skip(err)
 	}
-	term, err := New(Options{Conn: newPipe()})
+	term, err := New(opts)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -26,6 +30,46 @@ func BenchmarkOutput(b *testing.B) {
 	for b.Loop() {
 		term.write(data)
 	}
+}
+
+// BenchmarkProgramStatus measures observation on ordinary output, an
+// unchanged report, and one job progressing in a full set of records.
+func BenchmarkProgramStatus(b *testing.B) {
+	if err := Load(); err != nil {
+		b.Skip(err)
+	}
+	options := func() Options {
+		return Options{Conn: newPipe(), OnProgramStatus: func([]ProgramStatus) {}}
+	}
+	b.Run("Output", func(b *testing.B) { benchmarkOutput(b, options()) })
+	b.Run("Repeated", func(b *testing.B) {
+		term, err := New(options())
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer term.Close()
+		data := []byte(report7501("state=working:progress=50"))
+		term.Feed(data)
+		for b.Loop() {
+			term.Feed(data)
+		}
+	})
+	b.Run("Progress256", func(b *testing.B) {
+		term, err := New(options())
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer term.Close()
+		for i := range 256 {
+			term.Feed([]byte(report7501(fmt.Sprintf("state=working:id=job%d", i))))
+		}
+		data := []byte(report7501("state=working:id=job0:progress=50"))
+		next := []byte(report7501("state=working:id=job0:progress=51"))
+		for b.Loop() {
+			term.Feed(data)
+			data, next = next, data
+		}
+	})
 }
 
 // BenchmarkFrame measures a frame of a 1600×1000 window whose every row
