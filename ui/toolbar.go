@@ -321,6 +321,17 @@ func (tb *toolbar) flatBase(n nodeID, nd *node) uint32 {
 	return nd.base
 }
 
+// eachStyleID passes keep the base styles the toolbar's look went over,
+// which it gives back (unflatten): the window keeps them.
+func (tb *toolbar) eachStyleID(t *styleTable) {
+	for n, f := range tb.flats {
+		t.keep(&f.base)
+		if t.moving {
+			tb.flats[n] = f
+		}
+	}
+}
+
 // keepFlat remembers the base style n had before the toolbar's look.
 func (tb *toolbar) keepFlat(n nodeID, nd *node, base uint32) {
 	if tb.flats == nil {

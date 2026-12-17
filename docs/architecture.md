@@ -4034,8 +4034,20 @@ closed window is retained.
   `engine.recycle` frees retired slots after the frame presents, bumping `gen`
   so stale `Element` handles cannot alias recycled nodes. A window out of sight
   draws no frame, so the first node retired outside a frame asks whether the
-  window shows; if not, the host frees the retired nodes and sweeps the styles
-  once idle (`engine.tidy`, from `windowHost.idle`).
+  window shows; if not, the host frees the retired nodes once idle
+  (`engine.tidy`, from `windowHost.idle`). At idle, any window then rests its
+  style table (`engine.restStyles`): it sweeps, and where over half of the
+  table is free, packs the styles held low (`compactStyles`), moving the ids
+  their holders keep (`engine.eachStyleID`: elements, their layers, and the
+  widgets and views that keep ids for later, `styleHolder`, as a list's row
+  styles and a toolbar's), and cuts the free end off; never inside a frame,
+  an event's handling or a remaking, nor with layers left to merge (a later
+  idle rests instead), and not while the inspector keeps ids of its edits. The walk
+  passes each id to `styleTable.keep`, a method, so that a frame's sweep
+  allocates nothing. Ids of a slot moved kept elsewhere name no style
+  after: the table takes a new serial, which a bundle's id and a binding's
+  last (`restyled`) carry, and the ping-pong slots start anew where their
+  element holds neither, whatever the slot's generation comes round to.
 - **Moves** (`ui/reparent.go`). `Element.ReparentTo` and `ReparentBefore` unlink
   a node and insert it under another parent, or before a sibling there, keeping
   its node, state and bindings; a failed move changes nothing. They check
@@ -4137,7 +4149,9 @@ closed window is retained.
   (`styleTable.merged`), the compositions of base and app styles
   (`engine.composeStyle`, cleared when the theme's spacing changes) and
   `styleDiff`'s results, so that a thousand rows given one style, or the
-  same binding's value, repeat none of the work. Sweeps clear both. When a
+  same binding's value, repeat none of the work. Sweeps clear both; a
+  sweep never cuts or remakes the table's arrays, which only a window at
+  rest does (`restStyles`, under the node store). When a
   style or state changes, `restyle`
   diffs the old and new resolved styles (`styleDiff`) and marks only the
   required dirty bits: color/background/radius/shadow/opacity/pose changes

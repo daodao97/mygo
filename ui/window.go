@@ -392,6 +392,7 @@ func (h *windowHost) idle() {
 		return
 	}
 	h.e.tidy()
+	h.e.restStyles()
 	h.soft.Release()
 	if h.e.text != nil {
 		h.e.text.ReleaseShaping()

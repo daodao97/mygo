@@ -1355,8 +1355,9 @@ type devTools interface {
 	// made notes where the app makes element id, for the Styles tab.
 	made(id nodeID)
 	// keepStyles keeps the ids of the styles it holds through a sweep
-	// (engine.sweepStyles).
-	keepStyles(keep func(uint32))
+	// (engine.sweepStyles), and keepsStyles reports whether it holds any.
+	keepStyles(t *styleTable)
+	keepsStyles() bool
 }
 
 // setTheme changes the theme the window shows: t, or in a window not

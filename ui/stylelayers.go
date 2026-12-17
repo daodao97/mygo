@@ -198,6 +198,11 @@ func (e *engine) mergeLayers(id nodeID) uint32 {
 	var slot uint32
 	reused := false
 	if usePing {
+		if x.appPing[0] != n.app && x.appPing[1] != n.app {
+			// The element holds neither: they are another's, or will
+			// be, as after a compaction (compactStyles).
+			x.appPing = [2]uint32{}
+		}
 		if x.appPing[0] == n.app {
 			pi = 1
 		}
