@@ -234,8 +234,10 @@ glyph's `X` and paint with `p.Glyphs(glyphs, x, baselineY, color)`.
 painted before them, casts their shadow as `ui.TextShadow` casts text's;
 call it once per shadow, the last first, for several, as CSS's
 `text-shadow`.
-`font.Metrics()` returns `Ascent`, `Descent` and `LineGap`; `p.Scale()`
-returns device pixels per DIP. `ui.Shape` does not cache its output, so
+`font.Metrics()` returns `Ascent`, `Descent` and `LineGap`, and
+`CapHeight` and `XHeight`, how high a capital H and an x reach above the
+baseline (estimated where the font doesn't say); `p.Scale()` returns
+device pixels per DIP. `ui.Shape` does not cache its output, so
 keep the slice when painting across frames.
 
 ## Images and icons

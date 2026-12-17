@@ -132,6 +132,7 @@ var ct struct {
 	fontGetUnderlinePos   func(font uintptr) float64
 	fontGetUnderlineThick func(font uintptr) float64
 	fontGetXHeight        func(font uintptr) float64
+	fontGetCapHeight      func(font uintptr) float64
 	fontGetUnitsPerEm     func(font uintptr) uint32
 	fontCopyTable         func(font uintptr, tag uint32, options uint32) uintptr
 	fontCreatePath        func(font uintptr, glyph uint16, matrix uintptr) uintptr
@@ -238,6 +239,7 @@ func loadCoreText() error {
 	bind(text, &ct.fontGetUnderlinePos, "CTFontGetUnderlinePosition")
 	bind(text, &ct.fontGetUnderlineThick, "CTFontGetUnderlineThickness")
 	bind(text, &ct.fontGetXHeight, "CTFontGetXHeight")
+	bind(text, &ct.fontGetCapHeight, "CTFontGetCapHeight")
 	bind(text, &ct.fontGetUnitsPerEm, "CTFontGetUnitsPerEm")
 	bind(text, &ct.fontCopyTable, "CTFontCopyTable")
 	bind(text, &ct.fontCreatePath, "CTFontCreatePathForGlyph")
@@ -1048,8 +1050,12 @@ func (e *coreText) fontOf(font uintptr) *Font {
 		Ascent:  float32(ct.fontGetAscent(font)),
 		Descent: float32(ct.fontGetDescent(font)),
 		LineGap: float32(ct.fontGetLeading(font)),
-		native:  font,
-		shaded:  e.smooth && !color,
+		// Core Text gives a font's heights, from its OS/2 table or else
+		// its glyphs.
+		CapHeight: float32(ct.fontGetCapHeight(font)),
+		XHeight:   float32(ct.fontGetXHeight(font)),
+		native:    font,
+		shaded:    e.smooth && !color,
 		// Smoothing thickens glyphs, whatever the user's setting.
 		thickens: !color,
 		color:    color,

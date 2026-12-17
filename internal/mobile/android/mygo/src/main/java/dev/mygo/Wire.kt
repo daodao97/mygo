@@ -1153,6 +1153,7 @@ class TextMetricsReply(
     @JvmField var ascent: Double = 0.0,
     @JvmField var descent: Double = 0.0,
     @JvmField var xHeight: Double = 0.0,
+    @JvmField var capHeight: Double = 0.0,
     @JvmField var underlinePosition: Double = 0.0,
     @JvmField var underlineThickness: Double = 0.0,
     @JvmField var strikePosition: Double = 0.0,
@@ -1161,6 +1162,7 @@ class TextMetricsReply(
         w.float(ascent)
         w.float(descent)
         w.float(xHeight)
+        w.float(capHeight)
         w.float(underlinePosition)
         w.float(underlineThickness)
         w.float(strikePosition)
@@ -1579,7 +1581,7 @@ interface HostCalls {
     /** the system's magnifier of what is at a point */
     fun showMagnifier(c: ShowMagnifierCall)
     fun hideMagnifier(c: HideMagnifierCall)
-    /** the metrics of a font (Android's Paint): ascent and descent, x-height, underline and strikethrough */
+    /** the metrics of a font (Android's Paint): ascent and descent, x-height and cap height, underline and strikethrough */
     fun textMetrics(c: TextMetricsCall): TextMetricsReply
     /** how wide each of Texts is in a font, kerned unless NoKern */
     fun measureText(c: MeasureTextCall): MeasureTextReply

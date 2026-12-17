@@ -1709,6 +1709,33 @@ func (s *System) Metrics(style Style) (ascent, descent, lineHeight float32) {
 	return m.ascent, m.descent, m.lineHeight
 }
 
+// Heights returns how high a flat capital letter (H) and a lowercase x
+// of a style's font reach above the baseline, in DIPs: the font's own
+// when its engine knows them, else estimates.
+func (s *System) Heights(style Style) (capHeight, xHeight float32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.takeAppFonts()
+	return fontHeights(s.font(style), style)
+}
+
+// fontHeights returns a font's cap height and x-height, or where its
+// engine doesn't know them, those of a typical Latin font: capitals
+// 0.7 of an em high, an x half an em.
+func fontHeights(f *Font, style Style) (capHeight, xHeight float32) {
+	if f != nil {
+		capHeight, xHeight = f.CapHeight, f.XHeight
+	}
+	size := style.FontSize()
+	if capHeight <= 0 {
+		capHeight = size * 0.7
+	}
+	if xHeight <= 0 {
+		xHeight = size * 0.5
+	}
+	return capHeight, xHeight
+}
+
 // font returns the font of a style.
 func (s *System) font(style Style) *Font {
 	key := Style{Family: style.Family, Size: style.FontSize(), Weight: style.weight(), Italic: style.Italic}

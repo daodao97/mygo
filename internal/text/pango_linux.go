@@ -145,6 +145,8 @@ var pangoLib struct {
 	fontGetHBFont             uintptr
 	hbNominalGlyph            uintptr
 	hbGlyphHAdvance           uintptr
+	hbMetrics                 uintptr
+	hbMetricsExact            bool
 	metricsGetAscent          func(metrics uintptr) int32
 	metricsGetUnderlinePos    func(metrics uintptr) int32
 	metricsGetUnderlineThick  func(metrics uintptr) int32
@@ -381,6 +383,14 @@ func loadPango() error {
 	if hb, err := open("libharfbuzz.so.0"); err == nil {
 		sym(hb, &l.hbNominalGlyph, "hb_font_get_nominal_glyph")
 		sym(hb, &l.hbGlyphHAdvance, "hb_font_get_glyph_h_advance")
+		// A font's cap height and x-height: HarfBuzz 4.0 estimates what
+		// the font lacks; 2.6 only says it lacks them (hbMetricsExact).
+		if p, err := purego.Dlsym(hb, "hb_ot_metrics_get_position_with_fallback"); err == nil && p != 0 {
+			l.hbMetrics = p
+		} else {
+			sym(hb, &l.hbMetrics, "hb_ot_metrics_get_position")
+			l.hbMetricsExact = true
+		}
 	}
 	if ft, err := open("libpangoft2-1.0.so.0"); err == nil {
 		bind(ft, &l.fontMapConfigChanged, "pango_fc_font_map_config_changed")
@@ -787,8 +797,38 @@ func (e *pangoEngine) fontOf(font uintptr) *Font {
 		}
 		l.metricsUnref(m)
 	}
+	f.CapHeight, f.XHeight = e.heights(font)
 	e.fonts[font] = f
 	return f
+}
+
+// heights returns how high a font's flat capitals and its x reach above
+// the baseline, in DIPs, from HarfBuzz: the font's OS/2 table, or else
+// its glyphs. 0 for what HarfBuzz doesn't tell.
+func (e *pangoEngine) heights(font uintptr) (capHeight, xHeight float32) {
+	l := &pangoLib
+	if l.fontGetHBFont == 0 || l.hbMetrics == 0 {
+		return 0, 0
+	}
+	hb, _, _ := purego.SyscallN(l.fontGetHBFont, font)
+	if hb == 0 {
+		return 0, 0
+	}
+	// Pango scales its HarfBuzz fonts to Pango units.
+	get := func(tag uint32) float32 {
+		var pos int32
+		ok, _, _ := purego.SyscallN(l.hbMetrics, hb, uintptr(tag), uintptr(unsafe.Pointer(&pos)))
+		if l.hbMetricsExact && int32(ok) == 0 {
+			return 0
+		}
+		return max(float32(pos)/pangoScale, 0)
+	}
+	return get(hbTag("cpht")), get(hbTag("xhgt"))
+}
+
+// hbTag is HarfBuzz's HB_TAG of four letters.
+func hbTag(s string) uint32 {
+	return uint32(s[0])<<24 | uint32(s[1])<<16 | uint32(s[2])<<8 | uint32(s[3])
 }
 
 func (e *pangoEngine) shape(text []rune, style Style, spans []Span, width float32, rtl, wholeWords bool) []shapedLine {

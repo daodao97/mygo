@@ -147,9 +147,14 @@ func (e *canvasEngine) font(style Style) *Font {
 	// through the middle of an x.
 	thick := max(size/14, 1)
 	f.underlineTop, f.underlineThick = -size/10, thick
+	// Browsers give no cap height or x-height: an H's and an x's ink.
+	if h := e.ctx.Call("measureText", "H").Get("actualBoundingBoxAscent"); h.Type() == js.TypeNumber {
+		f.CapHeight = float32(h.Float())
+	}
 	x := e.ctx.Call("measureText", "x").Get("actualBoundingBoxAscent")
 	if x.Type() == js.TypeNumber {
-		f.strikeTop = float32(x.Float())/2 + thick/2
+		f.XHeight = float32(x.Float())
+		f.strikeTop = f.XHeight/2 + thick/2
 	} else {
 		f.strikeTop = size * 0.3
 	}

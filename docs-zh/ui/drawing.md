@@ -130,7 +130,7 @@ ui.Box().Style(s.Height(24)).Draw(func(p *ui.Painter, r ui.Rect) {
 })
 ```
 
-对于基于网格的文本，例如终端，`ui.Shape(str, font)` 用 `ui.Font`（`Family`、`Size`、`Weight`、`Italic`、`Features`、`Lang`、`Thicken`、`Antialiased`）塑形单行文本，并按视觉顺序返回 `[]ui.Glyph`（`Cluster`、`Runes`、`X`、`Advance`、`RTL`）。调整每个字形的 `X`，然后用 `p.Glyphs(glyphs, x, baselineY, color)` 绘制。在它之前调用 `p.GlyphShadow(glyphs, x, baselineY, color, dx, dy, blur, shadow)` 会像 `ui.TextShadow` 那样投射字形的阴影；有多个阴影时每个调用一次，最后一个最先调用，如同 CSS 的 `text-shadow`。`font.Metrics()` 返回 `Ascent`、`Descent` 和 `LineGap`；`p.Scale()` 返回每 DIP 的设备像素数。`ui.Shape` 不缓存输出，因此跨帧绘制时要保留这个切片。
+对于基于网格的文本，例如终端，`ui.Shape(str, font)` 用 `ui.Font`（`Family`、`Size`、`Weight`、`Italic`、`Features`、`Lang`、`Thicken`、`Antialiased`）塑形单行文本，并按视觉顺序返回 `[]ui.Glyph`（`Cluster`、`Runes`、`X`、`Advance`、`RTL`）。调整每个字形的 `X`，然后用 `p.Glyphs(glyphs, x, baselineY, color)` 绘制。在它之前调用 `p.GlyphShadow(glyphs, x, baselineY, color, dx, dy, blur, shadow)` 会像 `ui.TextShadow` 那样投射字形的阴影；有多个阴影时每个调用一次，最后一个最先调用，如同 CSS 的 `text-shadow`。`font.Metrics()` 返回 `Ascent`、`Descent`、`LineGap`，以及 `CapHeight` 和 `XHeight`，即大写 H 和小写 x 在基线以上的高度（字体未提供时为估计值）；`p.Scale()` 返回每 DIP 的设备像素数。`ui.Shape` 不缓存输出，因此跨帧绘制时要保留这个切片。
 
 ## 图像和图标
 

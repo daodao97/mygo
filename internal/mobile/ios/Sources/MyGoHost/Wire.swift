@@ -1136,6 +1136,7 @@ public struct TextMetricsReply {
     public var ascent: Double = 0
     public var descent: Double = 0
     public var xHeight: Double = 0
+    public var capHeight: Double = 0
     public var underlinePosition: Double = 0
     public var underlineThickness: Double = 0
     public var strikePosition: Double = 0
@@ -1144,6 +1145,7 @@ public struct TextMetricsReply {
         w.float(ascent)
         w.float(descent)
         w.float(xHeight)
+        w.float(capHeight)
         w.float(underlinePosition)
         w.float(underlineThickness)
         w.float(strikePosition)
@@ -1563,7 +1565,7 @@ public protocol HostCalls: AnyObject {
     /// the system's magnifier of what is at a point
     func showMagnifier(_ c: ShowMagnifierCall)
     func hideMagnifier(_ c: HideMagnifierCall)
-    /// the metrics of a font (Android's Paint): ascent and descent, x-height, underline and strikethrough
+    /// the metrics of a font (Android's Paint): ascent and descent, x-height and cap height, underline and strikethrough
     func textMetrics(_ c: TextMetricsCall) -> TextMetricsReply
     /// how wide each of Texts is in a font, kerned unless NoKern
     func measureText(_ c: MeasureTextCall) -> MeasureTextReply
