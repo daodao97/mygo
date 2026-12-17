@@ -1238,6 +1238,23 @@ func (l *lineLayout) dispSpan(a, b int) (int, int) {
 	return da, max(da, db)
 }
 
+// endHints returns the displayed byte after the hints at the end of l,
+// which is before trailing text or a suggestion there, 0 for no hint.
+func (v *view) endHints(l *lineLayout) int {
+	i := len(l.segs)
+	for i > 0 && l.segs[i-1].kind == segInlay && l.segs[i-1].from == len(l.text) {
+		i--
+	}
+	if i == len(l.segs) {
+		return 0
+	}
+	end, inlays := 0, v.inlaysIn(l.start, l.start+len(l.text))
+	for ; i < len(l.segs) && l.segs[i].inlay < len(inlays) && inlays[l.segs[i].inlay].kind == 0; i++ {
+		end = l.segs[i].disp + segLen(l, i)
+	}
+	return end
+}
+
 // toDisp maps a byte of the line to its displayed byte; after places an
 // offset at an inlay after it (or before a ghost inlay), and one inside
 // a replacement after what it shows, else before.

@@ -718,13 +718,18 @@ func (ed *editor) selectionRects(l *lineLayout, ri int, s sel, scratch []ui.Rect
 	}
 	row := &l.rows[ri]
 	a, b := max(s.start()-l.start, 0), min(s.end()-l.start, len(l.text))
+	past := s.end() > l.start+len(l.text)
 	da, db := l.dispSpan(a, b)
-	if s.start() < l.start && b > 0 {
+	if s.start() < l.start && (b > 0 || past) {
 		da = 0
+	}
+	if past && s.start() < l.start+len(l.text) {
+		// The hints at the end of the line are inside the selection.
+		db = max(db, ed.view.endHints(l))
 	}
 	out := ed.view.rangeRects(l, row, da, db, scratch[:0])
 	// Past the end of the line, the newline, on its last row.
-	if s.end() > l.start+len(l.text) && ri == len(l.rows)-1 {
+	if past && ri == len(l.rows)-1 {
 		out = append(out, ui.Rect{X: row.indent + row.width, W: ed.view.charWidth * 0.6, H: l.rowHeight})
 	}
 	return mergeRects(out)

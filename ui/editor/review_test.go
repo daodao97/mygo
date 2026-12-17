@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -1002,5 +1003,50 @@ func TestMultiLineSelectionCoversLineStartHint(t *testing.T) {
 	}
 	if multi[0].X != 0 {
 		t.Errorf("multi-line selection skipped col-0 hint: X=%v, want 0", multi[0].X)
+	}
+}
+
+// A selection going on past a line covers the hints at the line's end, with
+// no gap before the newline, but not trailing text or a suggestion there; one
+// that ends or starts at them does not.
+func TestMultiLineSelectionCoversLineEndHint(t *testing.T) {
+	hint, typ := Inlay{Offset: 3, Text: ": T"}, Inlay{Offset: 3, Text: ": T", Suffix: true}
+	blame := Inlay{Offset: 3, Text: "blame", Trailing: true}
+	for _, c := range []struct {
+		name         string
+		text         string
+		inlays       []Inlay
+		line         int
+		anchor, head int
+		chars        float32 // covered from the line's start, 0 for none
+		newline      bool    // right after what is covered
+	}{
+		{"past a hint", "foo\nbar", []Inlay{hint}, 0, 0, 6, 6, true},
+		{"past a suffix hint", "foo\nbar", []Inlay{typ}, 0, 0, 6, 6, true},
+		{"past a hint and trailing text", "foo\nbar", []Inlay{hint, blame}, 0, 0, 6, 6, false},
+		{"past trailing text", "foo\nbar", []Inlay{blame}, 0, 0, 6, 3, false},
+		{"to a hint", "foo\nbar", []Inlay{hint}, 0, 0, 3, 3, false},
+		{"from a hint", "foo\nbar", []Inlay{hint}, 0, 3, 6, 0, false},
+		{"over an empty line", "fo\n\nbar", []Inlay{hint}, 1, 0, 6, 3, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ct := newEditorTest(t, "", "|"+c.text)
+			ct.st.SetInlays(c.inlays)
+			ct.tt.Frame()
+			ed := &ct.st.ed
+			l, w := ed.view.line(c.line), ed.view.charWidth
+			rects := ed.selectionRects(l, 0, sel{anchor: c.anchor, head: c.head}, nil)
+			covered := float32(0)
+			if len(rects) > 0 && rects[0].X == 0 {
+				covered = rects[0].W
+			}
+			want := c.chars * w
+			if c.newline {
+				want += w * 0.6
+			}
+			if math.Abs(float64(covered-want)) > 0.1 {
+				t.Errorf("covers %v from the line's start, want %v: %+v", covered, want, rects)
+			}
+		})
 	}
 }
