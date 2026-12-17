@@ -35,6 +35,12 @@ on iOS / yield on Android). Unchanged children that move by whole device
 pixels during scrolling replay their painted ops translated rather than
 repainting.
 
+With `ui.ScrollView().AlwaysBounce()`, a finger can pull past either end
+even when the content fits. The content bounces on iOS and stretches on
+Android. You can also call `AlwaysBounce()` on a virtual [list](list.md).
+On systems without overscroll, the option has no effect and a short
+inner view still leaves the drag to its parent.
+
 The keyboard scrolls them as browsers scroll pages: the arrow keys by a
 line (40 DIPs), Page Up, Page Down, Space and Shift+Space by a page less
 a line, Home and End (and Cmd+Up and Cmd+Down on macOS) to the top and

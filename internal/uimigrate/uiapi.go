@@ -211,11 +211,11 @@ var styleNames = set(
 // uiMethods are the methods of package ui's elements: Element and the *…Element types.
 var uiMethods = set(
 	"Accept", "Access", "AccessChildren", "AccessDisabled", "AccessHidden", "AccessMixed",
-	"AccessSelected", "ActiveDescendant", "Alphanumeric", "AtEnd", "AttachedPlacement",
-	"AutoComplete", "AutoFocus", "Autocorrect", "Autofill", "BaseStyle", "Blur", "Bounds",
-	"Browse", "Busy", "Cache", "Capitalize", "CellMenu", "CellSelect", "CellSelected",
-	"CellSize", "CellsStyle", "Checked", "ChildExit", "Children", "Choice", "Collapsed",
-	"ColumnCount", "ColumnIndex", "Columns", "Composing", "ContentHeight",
+	"AccessSelected", "ActiveDescendant", "Alphanumeric", "AlwaysBounce", "AtEnd",
+	"AttachedPlacement", "AutoComplete", "AutoFocus", "Autocorrect", "Autofill", "BaseStyle",
+	"Blur", "Bounds", "Browse", "Busy", "Cache", "Capitalize", "CellMenu", "CellSelect",
+	"CellSelected", "CellSize", "CellsStyle", "Checked", "ChildExit", "Children", "Choice",
+	"Collapsed", "ColumnCount", "ColumnIndex", "Columns", "Composing", "ContentHeight",
 	"ContentTransition", "ContextMenu", "Control", "Controls", "CopyData", "Current",
 	"Debug", "DescribedBy", "Description", "DimDisabled", "Direction", "Disabled",
 	"Dividers", "Drag", "DragAxis", "DragData", "DragDataFrom", "DragFrom", "DragLabel",

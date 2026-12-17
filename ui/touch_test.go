@@ -264,6 +264,59 @@ func TestTouchOverscrolls(t *testing.T) {
 	tt.FingerUp(Point{100, 110})
 }
 
+// A short inner view leaves the drag to its parent unless it can bounce.
+func TestAlwaysBounce(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		kind         overscroll
+		list, always bool
+	}{
+		{"default", overscrollBounce, false, false},
+		{"scroll view", overscrollBounce, false, true},
+		{"virtual list", overscrollStretch, true, true},
+		{"no overscroll", overscrollNone, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withOverscroll(t, tc.kind)
+			var child Element
+			parent := NewScrollState()
+			tt := NewTester(func() {
+				ScrollView().TrackScroll(parent).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					if tc.list {
+						child = List([]int{1}, func(i int) int { return i }, func(i int, _ ListRow) { Textf("item %d", i) }).Element
+					} else {
+						child = ScrollView().Children(func() { Box().Style(style.Height(50)) })
+					}
+					child.Style(style.Width(style.Fill), style.Height(160), style.NoShrink(true))
+					if tc.always {
+						child.AlwaysBounce()
+					}
+					Box().Style(tall)
+				})
+			}, 200, 200)
+			defer tt.Close()
+			tt.FingerDown(Point{100, 120})
+			tt.FingerMove(Point{100, 100})
+			tt.FingerMove(Point{100, 20})
+			over := func() float32 {
+				if o := tt.e.touch.(*fingers).overOf(child.id); o != nil {
+					return o.over[1]
+				}
+				return 0
+			}
+			want := tc.always && tc.kind != overscrollNone
+			if (over() > 0) != want || (parent.Y() > 0) == want {
+				t.Errorf("child overscroll %v, parent scrolled %v, want child to bounce %v", over(), parent.Y(), want)
+			}
+			tt.FingerUp(Point{100, 20})
+			tt.Advance(2 * time.Second)
+			if got := over(); got != 0 {
+				t.Errorf("after release, child still overscrolled by %v", got)
+			}
+		})
+	}
+}
+
 // A virtual list pans, flings and overscrolls as a scroll view does.
 func TestTouchPansList(t *testing.T) {
 	withOverscroll(t, overscrollBounce)

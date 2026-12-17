@@ -109,8 +109,9 @@ type touchExt struct {
 	onLongPress func()
 	// drags is the way its OnPointer follows a finger (DragAxis);
 	// onPinch hears two fingers pinch (OnPinch).
-	drags   panAxes
-	onPinch func(Pinch)
+	drags        panAxes
+	alwaysBounce bool
+	onPinch      func(Pinch)
 	// refreshing and onRefresh are a pull to refresh's (PullToRefresh).
 	refreshing *Signal[bool]
 	onRefresh  func()
@@ -150,6 +151,16 @@ func (el Element) OnLongPress(fn func()) Element {
 		e := el.c.e
 		e.touchOf(id).onLongPress = fn
 		e.n(id).flags |= flagClickable
+	}
+	return el
+}
+
+// AlwaysBounce lets a finger pull a vertical scroll container or List past
+// either end even when the content fits. It bounces on iOS and stretches
+// on Android. It has no effect on systems without overscroll.
+func (el Element) AlwaysBounce() Element {
+	if id := el.node(); id != 0 && overscrollKind != overscrollNone {
+		el.c.e.touchOf(id).alwaysBounce = true
 	}
 	return el
 }
@@ -767,23 +778,20 @@ func (f *fingers) overScroller(x, y float32) bool {
 }
 
 // scrollsAlong reports whether id scrolls down and across: it scrolls that
-// way and its content is larger than its box, or it has a pull to refresh.
+// way and its content overflows, or it allows a pull even when it fits.
 func (f *fingers) scrollsAlong(id nodeID) (v, h bool) {
 	e := f.e
-	n := e.n(id)
-	if n.kind == kindGroup {
+	n, xe := e.n(id), e.ext[id]
+	if n.kind == kindGroup || xe == nil {
 		return false, false
 	}
-	xe := e.ext[id]
-	if xe != nil && xe.virt != nil {
+	pull := xe.touch != nil && (xe.touch.refreshing != nil || xe.touch.alwaysBounce)
+	if xe.virt != nil {
 		_, content, view := xe.virt.bar()
-		return content > view+0.5 || xe.touch != nil && xe.touch.refreshing != nil, false
+		return content > view+0.5 || pull, false
 	}
 	sx, sy := e.style(id).scrolls()
-	if xe == nil || !sx && !sy {
-		return false, false
-	}
-	v = sy && (xe.contentH > n.h+0.5 || xe.touch != nil && xe.touch.refreshing != nil)
+	v = sy && (xe.contentH > n.h+0.5 || pull)
 	h = sx && xe.contentW > n.w+0.5
 	return v, h
 }
