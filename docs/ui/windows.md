@@ -48,7 +48,7 @@ ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 ```
 
 `b.Bottom` is where the controls end from the top edge: the bottom of the
-traffic lights on macOS (which `TrafficLightPosition` moves), and
+traffic lights on macOS (which `TitleBarHeight` centers and `TrafficLightPosition` moves), and
 `b.Height` on Linux and Windows. A sidebar running to the top edge starts
 its content below `b.Bottom`:
 

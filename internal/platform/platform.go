@@ -492,8 +492,8 @@ type WindowOptions struct {
 	// AppKit's traffic lights on macOS, and on Linux and Windows controls
 	// the backend puts over the page (see Window.TitleBar).
 	TitleBarStyle string
-	// TitleBarHeight is the height of a hidden title bar in DIPs (Linux,
-	// Windows); 0 is the backend's own.
+	// TitleBarHeight is the height of a hidden title bar in DIPs; 0 is the
+	// backend's own.
 	TitleBarHeight int
 	// HideWindowButtons hides the window controls of a hidden title bar,
 	// which the page draws itself: TitleBar is then zero.

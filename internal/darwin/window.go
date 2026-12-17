@@ -340,6 +340,13 @@ func (w *window) create() {
 		r.X, r.Y = o.X, o.Y
 		msgSetRectBool(w.win, sel("setFrame:display:"), rectToMac(r), false)
 	}
+	if h := o.TitleBarHeight; h > 0 && w.trafficLights == nil && w.hiddenTitleBar() && !o.HideWindowButtons {
+		if closeBtn := send(w.win, "standardWindowButton:", 0); closeBtn != 0 {
+			// Centered in the title bar, where AppKit puts them across.
+			f := msgRect(closeBtn, sel("frame"))
+			w.trafficLights = &platform.Point{X: int(math.Round(f.Origin.X)), Y: max(0, (h-int(math.Round(f.Size.Height)))/2)}
+		}
+	}
 	if w.trafficLights != nil {
 		w.layoutTrafficLights()
 		// The window's appearance changes with the application's, or when
@@ -1990,9 +1997,9 @@ func (w *window) hiddenTitleBar() bool {
 // TitleBar returns the room the traffic lights take, from the left edge to
 // the right edge of the zoom button (from the left edge of the close
 // button: ControlsLeft) and from the top edge to their bottom
-// edge, in the title bar, which is as tall as the window's own or, with
-// TrafficLightPosition, leaves as much room below them as above. They hide
-// in full screen, and with HideWindowButtons.
+// edge, in the title bar, which leaves as much room below them as above
+// with TrafficLightPosition, else is TitleBarHeight tall or as tall as the
+// window's own. They hide in full screen, and with HideWindowButtons.
 func (w *window) TitleBar() platform.TitleBar {
 	if !w.hiddenTitleBar() || w.closed || w.hasStyle(styleFullScreen) || w.opts.HideWindowButtons {
 		return platform.TitleBar{}
@@ -2006,8 +2013,12 @@ func (w *window) TitleBar() platform.TitleBar {
 	if p := w.trafficLights; p != nil {
 		// Where layoutTrafficLights puts them, which may not have run yet.
 		right := float64(p.X) + z.Origin.X - c.Origin.X + z.Size.Width
+		height := int(math.Round(c.Size.Height + 2*float64(p.Y)))
+		if h := w.opts.TitleBarHeight; h > 0 && w.opts.TrafficLightPosition == nil {
+			height = max(h, int(math.Ceil(c.Size.Height)))
+		}
 		return platform.TitleBar{
-			Height:       int(math.Round(c.Size.Height + 2*float64(p.Y))),
+			Height:       height,
 			Left:         int(math.Ceil(right)),
 			Bottom:       int(math.Ceil(float64(p.Y) + c.Size.Height)),
 			ControlsLeft: int(math.Floor(float64(p.X))),
@@ -2066,9 +2077,10 @@ func (w *window) Close() {
 
 // layoutTrafficLights puts the top-left corner of the close button at the
 // requested position, and the other buttons after it, in a title bar that
-// leaves as much room below them as above. AppKit lays the title bar out
-// again when the window resizes, its title changes or the appearance
-// changes, so this runs after each of them.
+// leaves as much room below them as above, or that is TitleBarHeight tall
+// when they are centered in it. AppKit lays the title bar out again when
+// the window resizes, its title changes or the appearance changes, so this
+// runs after each of them.
 func (w *window) layoutTrafficLights() {
 	p := w.trafficLights
 	if p == nil || w.closed || w.hasStyle(styleFullScreen) {
@@ -2078,12 +2090,16 @@ func (w *window) layoutTrafficLights() {
 	if closeBtn == 0 {
 		return
 	}
-	container := send(send(closeBtn, "superview"), "superview")
+	superview := send(closeBtn, "superview")
+	container := send(superview, "superview")
 	if container == 0 {
 		return
 	}
 	btnFrame := msgRect(closeBtn, sel("frame"))
 	height := btnFrame.Size.Height + 2*float64(p.Y)
+	if h := w.opts.TitleBarHeight; h > 0 && w.opts.TrafficLightPosition == nil {
+		height = max(float64(h), btnFrame.Size.Height)
+	}
 	winFrame := msgRect(w.win, sel("frame"))
 	cf := msgRect(container, sel("frame"))
 	cf.Size.Height = height
@@ -2092,9 +2108,13 @@ func (w *window) layoutTrafficLights() {
 
 	mini := send(w.win, "standardWindowButton:", 1)
 	gap := msgRect(mini, sel("frame")).Origin.X - btnFrame.Origin.X
+	btnY := float64(p.Y)
+	if !sendBool(superview, "isFlipped") {
+		btnY = height - btnFrame.Size.Height - float64(p.Y)
+	}
 	for i := range uintptr(3) {
 		btn := send(w.win, "standardWindowButton:", i)
-		msgSetPoint(btn, sel("setFrameOrigin:"), NSPoint{float64(p.X) + float64(i)*gap, float64(p.Y)})
+		msgSetPoint(btn, sel("setFrameOrigin:"), NSPoint{float64(p.X) + float64(i)*gap, btnY})
 	}
 }
 

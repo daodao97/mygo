@@ -136,10 +136,11 @@ type WindowOptions struct {
 	// goes this far from the top-left corner of the window.
 	TrafficLightPosition *Point
 	// TitleBarHeight is the height of the title bar that the page of a
-	// window with a hidden title bar draws (Linux, Windows): the window
-	// controls fill it on Windows and are centered in it on Linux. Zero is
-	// 32 on Windows, as Windows 11's own title bars, and the height of the
-	// desktop's header bars on Linux.
+	// window with a hidden title bar draws: the window controls fill it on
+	// Windows and are centered in it on Linux and macOS, where
+	// TrafficLightPosition, if set, wins over it. Zero is 32 on Windows, as
+	// Windows 11's own title bars, the height of the desktop's header bars
+	// on Linux, and AppKit's own on macOS.
 	TitleBarHeight int
 	// HideWindowButtons hides the window controls of a window with a hidden
 	// title bar (TitleBarStyle), which keeps the rest of it: the shadow,

@@ -367,8 +367,9 @@ page extends under them and draws the rest of the title bar: set
 the window:
 
 - On macOS, the traffic lights. `mygo.TitleBarHiddenInset` leaves more
-  room around them, and `TrafficLightPosition` moves them: the position of
-  the close button's top-left corner in the window.
+  room around them, `TitleBarHeight` centers them in a title bar that
+  tall, and `TrafficLightPosition` moves them: the position of the close
+  button's top-left corner in the window.
 - On Windows, minimize, maximize or restore, and close at the top-right
   corner, drawn as Windows 11 draws its own. They fill the height of the
   title bar, `TitleBarHeight` (32 by default), and hovering maximize opens
