@@ -443,6 +443,35 @@ func (ed *editor) paintBlock(p *ui.Painter, r ui.Rect, b *block, top float64) {
 	ed.o.decor.paintBlock(p, ed, b, br, top)
 }
 
+// occurrences visits the non-overlapping matches that meet this row and
+// returns where the next row should resume. A match straddling a wrap is
+// visited on both rows. Start at zero even when earlier rows are offscreen:
+// starting at the visible byte could change which overlapping match wins.
+func (l *lineLayout) occurrences(word string, at int, row *rowLayout, visit func(int, int)) int {
+	from, to := row.from, row.to
+	if len(l.segs) != 0 {
+		// Display bytes need not be source bytes. Keep scanning the whole
+		// line and let the painter clip the mapped spans as before.
+		at, from, to = 0, 0, len(l.text)
+	}
+	limit := min(len(l.text), to+len(word)-1)
+	for at < to {
+		i := strings.Index(l.text[at:limit], word)
+		if i < 0 {
+			return to
+		}
+		a := at + i
+		at = a + len(word)
+		if at > from && (isWholeWord(l.text, a, at, "") || !isWordRune(firstRune(word))) {
+			visit(l.dispSpan(a, at))
+		}
+		if at > to {
+			return a
+		}
+	}
+	return at
+}
+
 // paintLine paints the rows of a line.
 func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g lineGeometry) {
 	v := &ed.view
@@ -467,6 +496,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 	// wrapped in thousands of rows, are left out: the row then paints
 	// again as the editor scrolls, rather than replaying what it painted.
 	culled := false
+	nextOccurrence := 0
 	for ri := range l.rows {
 		row := &l.rows[ri]
 		y := r.Y + float32(g.rows-ed.scrollY) + float32(ri)*lh
@@ -520,18 +550,9 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 			ed.fillRange(p, f, l, row, ox, y, da, db, c, 2)
 		}
 		if f.occurrence != "" {
-			for at := 0; ; {
-				i := strings.Index(l.text[at:], f.occurrence)
-				if i < 0 {
-					break
-				}
-				a := at + i
-				at = a + len(f.occurrence)
-				if isWholeWord(l.text, a, at, "") || !isWordRune(firstRune(f.occurrence)) {
-					da, db := l.dispSpan(a, at)
-					ed.fillRange(p, f, l, row, ox, y, da, db, ct.Occurrence, 2)
-				}
-			}
+			nextOccurrence = l.occurrences(f.occurrence, nextOccurrence, row, func(a, b int) {
+				ed.fillRange(p, f, l, row, ox, y, a, b, ct.Occurrence, 2)
+			})
 		}
 		// The selections, with the convex corners of each rounded.
 		selColor := ct.Selection
