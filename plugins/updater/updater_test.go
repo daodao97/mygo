@@ -997,9 +997,9 @@ func TestUnreadableStateIsKept(t *testing.T) {
 	}
 }
 
-// Answering a prompt must not allow a second response to the same prompt
-// before the view transitions to new buttons, even if a caller re-reads
-// Current() and picks up the incremented Prompt counter.
+// Answering a prompt must keep Prompt unchanged until the view transitions
+// to different buttons, and must not allow a second response before then,
+// even if a caller re-reads Current() or a view with the same buttons is set.
 func TestPromptCannotBeAnsweredTwiceBeforeViewChanges(t *testing.T) {
 	h := newHarness(t, Options{})
 	s := newSession(h.u, h.u.text(), false)
@@ -1012,11 +1012,42 @@ func TestPromptCannotBeAnsweredTwiceBeforeViewChanges(t *testing.T) {
 		t.Fatalf("first response = %+v, want actionInstall", got)
 	}
 
-	// Before the next view is set, a second caller reading Current() sees
-	// the same buttons and must not be able to submit another response.
+	// Before the next view is set, Prompt must stay unchanged (so a window
+	// reading Current() still sees the prompt as answered) and a second
+	// response must be rejected.
 	fresh, _ := s.Current()
+	if fresh.Prompt != v.Prompt {
+		t.Fatalf("Prompt changed on Respond: got %d, want %d", fresh.Prompt, v.Prompt)
+	}
 	s.Respond(fresh.Prompt, actionInstall, false)
 	if len(s.responses) != 0 {
 		t.Fatalf("second response to unchanged prompt was accepted (%d queued)", len(s.responses))
+	}
+
+	// A view with the same buttons (e.g. a concurrent recheck) keeps the
+	// prompt answered and its Prompt counter unchanged.
+	s.set(h.u.text().availableView(newRelease("2.1.0", nil), false))
+	sameButtons, _ := s.Current()
+	if sameButtons.Prompt != v.Prompt {
+		t.Fatalf("Prompt changed with same buttons: got %d, want %d", sameButtons.Prompt, v.Prompt)
+	}
+	s.Respond(sameButtons.Prompt, actionSkip, false)
+	if len(s.responses) != 0 {
+		t.Fatalf("second response after same-button view was accepted (%d queued)", len(s.responses))
+	}
+
+	// Transitioning to different buttons advances Prompt and accepts an answer.
+	s.set(h.u.text().readyView(newRelease("2.1.0", nil)))
+	next, _ := s.Current()
+	if next.Prompt == v.Prompt {
+		t.Fatalf("Prompt did not advance on new buttons: still %d", next.Prompt)
+	}
+	s.Respond(v.Prompt, actionRelaunch, false)
+	if len(s.responses) != 0 {
+		t.Fatalf("stale prompt response was accepted (%d queued)", len(s.responses))
+	}
+	s.Respond(next.Prompt, actionRelaunch, false)
+	if got := s.wait(); got.action != actionRelaunch {
+		t.Fatalf("next prompt response = %+v, want actionRelaunch", got)
 	}
 }
