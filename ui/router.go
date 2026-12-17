@@ -136,8 +136,8 @@ type Router struct {
 	// popChanged wakes the stack when a page adds or removes a PreventPop binding.
 	popChanged *reactive.Signal[struct{}]
 	// step is the way the latest page change went in the history, which
-	// PageSlide slides by: forward (Push, Forward, ReplaceForward) above 0,
-	// back below, and 0 in place (Replace).
+	// PageSlide slides by. Push, Forward, ReplaceForward and Reset go
+	// forward (above 0), Back goes back (below 0) and Replace stays at 0.
 	step int
 	// asking is set while BeforeNavigate runs.
 	asking bool
@@ -158,8 +158,8 @@ const (
 	// NavigatePush goes to a page after the one shown: Push, a Link, or an
 	// address typed into a browser.
 	NavigatePush NavigationKind = iota
-	// NavigateReplace shows a page in place of the one shown: Replace and
-	// ReplaceForward, or the address a browser opened the app with.
+	// NavigateReplace shows a page in place of the one shown, as Replace,
+	// ReplaceForward, Reset or a browser opening the app at an address.
 	NavigateReplace
 	// NavigateBack and NavigateForward go through the history.
 	NavigateBack
@@ -197,8 +197,8 @@ const (
 	// PageSlide slides a page in from the right going forward in the
 	// history, whatever the paths, as from "/explore" to "/item/42", and
 	// out to the right going back, as a navigation stack does; a page
-	// replacing another fades in, unless ReplaceForward replaced it, which
-	// slides it in as Push does. Where the desktop asks for less motion,
+	// replacing another fades in with Replace and slides in with
+	// ReplaceForward or Reset. Where the desktop asks for less motion,
 	// they all fade.
 	PageSlide
 	// PageSlideFade goes as PageSlide, but as Android's own activities
@@ -437,6 +437,40 @@ func (r *Router) replace(target string, step int) {
 		r.entries[r.at] = e
 	}
 	r.step = step
+	r.changed()
+	if h := getBrowserHistory(); h != nil {
+		h.moved(r)
+	}
+}
+
+// Reset shows target as ReplaceForward does and forgets the router's
+// entries before and after it, even when target is the location shown.
+// In a browser the tab keeps its other entries.
+func (r *Router) Reset(target string) {
+	loc, p, ok := r.resolve(target)
+	if !ok {
+		return
+	}
+	cur := r.current()
+	e := cur
+	if loc == cur.loc {
+		if len(r.entries) == 1 {
+			return
+		}
+	} else {
+		if !r.allow(loc, NavigateReplace) {
+			return
+		}
+		e = &routeEntry{loc: loc}
+		var samePath bool
+		e.pages, samePath = r.shared(cur, p)
+		if !samePath {
+			r.step = 1
+		}
+	}
+	// Keep the number of the current entry in the browser tab.
+	r.base += r.at
+	r.entries, r.at = []*routeEntry{e}, 0
 	r.changed()
 	if h := getBrowserHistory(); h != nil {
 		h.moved(r)

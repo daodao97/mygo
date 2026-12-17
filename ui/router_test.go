@@ -145,6 +145,62 @@ func TestRouterHistory(t *testing.T) {
 	}
 }
 
+func TestRouterReset(t *testing.T) {
+	r := NewRouter("/start")
+	r.Push("/notes/42")
+	r.Push("/end")
+	r.Back()
+	r.ReplaceForward("43")
+	if !r.CanGoBack() || !r.CanGoForward() {
+		t.Fatal("ReplaceForward lost the surrounding history")
+	}
+	r.Reset("44?tab=info")
+	if r.Location() != "/notes/44?tab=info" || r.CanGoBack() || r.CanGoForward() {
+		t.Fatalf("reset at %q, back %v, forward %v", r.Location(), r.CanGoBack(), r.CanGoForward())
+	}
+	page := r.pageAt(r.current(), 0)
+	r.Push("/more")
+	r.Back()
+	r.Reset("?tab=edit")
+	if r.Query("tab") != "edit" || r.pageAt(r.current(), 0) != page || r.CanGoForward() {
+		t.Error("resetting the query should keep the page alone")
+	}
+}
+
+func TestRouterResetBeforeNavigate(t *testing.T) {
+	r := NewRouter("/start")
+	r.Push("/notes/42")
+	r.Push("/end")
+	r.Back()
+	cur := r.current()
+	var asked []NavigationEvent
+	r.BeforeNavigate = func(ev NavigationEvent) bool {
+		asked = append(asked, ev)
+		return false
+	}
+	r.Reset("/bad%zz")
+	r.Reset("../home")
+	want := []NavigationEvent{{"/notes/42", "/home", NavigateReplace}}
+	if !slices.Equal(asked, want) || r.current() != cur || !r.CanGoBack() || !r.CanGoForward() {
+		t.Fatalf("refused reset at %q, asked %+v", r.Location(), asked)
+	}
+	r.BeforeNavigate = func(NavigationEvent) bool {
+		r.Replace("/login")
+		return true
+	}
+	r.Reset("/home")
+	if r.Location() != "/login" || !r.CanGoBack() || !r.CanGoForward() {
+		t.Fatal("reset overrode a redirect")
+	}
+	// Staying on the page forgets both sides without asking again.
+	cur = r.current()
+	r.BeforeNavigate = func(NavigationEvent) bool { t.Fatal("asked about the current page"); return false }
+	r.Reset("/login")
+	if r.current() != cur || r.CanGoBack() || r.CanGoForward() {
+		t.Fatal("reset to the current location should keep only that entry")
+	}
+}
+
 // backKey and forwardKey go back and forward in a router.
 func backKey() (Modifiers, Key) {
 	if runtime.GOOS == "darwin" {
