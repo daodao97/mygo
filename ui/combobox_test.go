@@ -34,6 +34,45 @@ func comboFixture(text *Signal[string], chosen *[]string) (*Tester, **ComboboxPa
 	return tt, &cb
 }
 
+func TestComboboxCloseAfterRestoringText(t *testing.T) {
+	text := NewSignal("")
+	var cb *ComboboxParts
+	tt := NewTester(func() {
+		cb = ComboboxBase(text)
+		cb.Input.Label("Method").OnKey(func(k KeyEvent) bool {
+			if k.Key != KeyEscape {
+				return false
+			}
+			text.Set("GET")
+			cb.Close()
+			return true
+		})
+		cb.Popup(func(Element) { cb.Item("GET").Children(func() { Text("GET") }) })
+	}, 300, 200)
+	defer tt.Close()
+	tt.Focus("Method")
+	tt.Type("BREW")
+	tt.Key(0, KeyEscape)
+	if text.Peek() != "GET" || cb.Open() || cb.Filtering() {
+		t.Fatalf("after Escape: text %q, open %t, filtering %t", text.Peek(), cb.Open(), cb.Filtering())
+	}
+	tt.Type("S")
+	if !cb.Open() || !cb.Filtering() {
+		t.Fatal("typing after Close did not show the options")
+	}
+	// A later write wins, even if it puts the text back where it started.
+	cb.c.Post(func() {
+		before := text.Peek()
+		text.Set("POST")
+		cb.Close()
+		text.Set(before)
+	})
+	tt.Frame()
+	if !cb.Open() || !cb.Filtering() {
+		t.Fatal("Close swallowed a later edit in the same handler")
+	}
+}
+
 // TestComboboxBaseChoiceContinues: an option completing only part of the
 // text, as a query's key whose values follow, shows the options for what
 // comes next with Suggest in its OnClick: the focus stays in the input,

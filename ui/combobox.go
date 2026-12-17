@@ -34,8 +34,8 @@ type ComboboxParts struct {
 	start  int
 	l      layer
 	panel  nodeID
-	// quiet is the text the combobox set itself, which opens nothing.
-	quiet *string
+	// seen is the text already handled by the watcher, setText or Close.
+	seen string
 	// For the widgets built on it: chose runs as an option is chosen, in
 	// place of setting the text to it; has reports whether there are
 	// options to show, which the panel shows only then; current is the
@@ -101,14 +101,14 @@ func newCombobox(c *Context, text *Signal[string], in *TextInputElement) *Combob
 	in.Role(RoleComboBox)
 	expands(in.Element, func() bool { return cb.shows() && !cb.blank() })
 	id := in.id
-	// What is typed shows the options.
-	Watch(text.Get, func(v, _ string) {
-		if q := cb.quiet; q != nil {
-			cb.quiet = nil
-			if *q == v {
-				return
-			}
+	// Close can run between two writes in one handler. Compare with the
+	// text it saw, even if the second write restores the previous value.
+	cb.seen = text.Peek()
+	WatchFunc(text.Get, func(v, _ string) {
+		if v == cb.seen {
+			return
 		}
+		cb.seen = v
 		if e.focused != id || in.ed.readOnly {
 			return
 		}
@@ -124,7 +124,7 @@ func newCombobox(c *Context, text *Signal[string], in *TextInputElement) *Combob
 		} else {
 			cb.hi.Set(0)
 		}
-	})
+	}, nil)
 	// The highlight follows the options as they come and go.
 	Watch(cb.changes.Get, func(int, int) {
 		if cb.start != 0 {
@@ -310,9 +310,7 @@ func (cb *ComboboxParts) choose(id nodeID) {
 // setText sets the input's text, which opens nothing, the caret at its
 // end: a read-only input takes it too, as a value the app sets.
 func (cb *ComboboxParts) setText(v string) {
-	if v != cb.text.Peek() {
-		cb.quiet = &v
-	}
+	cb.seen = v
 	ed := cb.Input.ed
 	ro := ed.readOnly
 	ed.readOnly = false
@@ -357,8 +355,10 @@ func (cb *ComboboxParts) Suggest() {
 	}
 }
 
-// Close ends filtering and closes the popup. An inline panel stays open.
+// Close ends filtering and closes the popup, including after setting the
+// text in the same handler. An inline panel stays open.
 func (cb *ComboboxParts) Close() {
+	cb.seen = cb.text.Peek()
 	cb.start = 0
 	cb.typed.Set(false)
 	if !cb.inline.Peek() {
