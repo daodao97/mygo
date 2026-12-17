@@ -790,11 +790,11 @@ func (e *engine) focusOrder() []nodeID {
 	return order
 }
 
-// shortcutHeld reports whether the shortcut made in the element at waits:
-// a modal layer holds it, as it is below the layer, or a Router, as it is
-// in a page the Router keeps out of sight or one going away (pageHolds).
+// shortcutHeld reports whether a window shortcut must wait because its
+// element is in an inert subtree, below a modal layer or on a hidden or
+// outgoing page of a Router (pageHolds).
 func (e *engine) shortcutHeld(at nodeID) bool {
-	if e.inert(at) || e.goingAway(at) {
+	if e.inertTree(at) {
 		return true
 	}
 	if m := e.topModal(); m >= 0 && e.layerIndex(at) < m {
@@ -852,6 +852,9 @@ func (e *engine) stopTimers() {
 		t.halt()
 	}
 	e.timers = nil
+	e.barFlashes = nil
+	e.barFlashStop = nil
+	e.barFading = false
 }
 
 // runTimers runs the timers due at now.

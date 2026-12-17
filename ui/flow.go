@@ -354,6 +354,9 @@ func (d *dynamic) run(fn func()) {
 		}()
 		for k := e.n(g).first; k != 0; {
 			next := e.n(k).next
+			// A frame during the build may have painted k under g.
+			// Its paint offsets are relative to g, not to id.
+			e.n(k).painted = false
 			e.unlink(k)
 			e.insert(id, k, 0)
 			k = next

@@ -58,10 +58,10 @@ type Options struct {
 	// A link it leaves empty keeps the view's menu, as do links to
 	// #a-heading and a link whose destination is still coming.
 	LinkMenu func(m *ui.Menu, url string)
-	// Menu, when set, adds items to the context menu of the view's text,
-	// after its own Copy, Select All and Copy as Markdown, given the
-	// Markdown of what is selected ("" when nothing is). A view with
-	// ShareSelection uses its container's menu and does not call Menu.
+	// Menu adds items after the view's Copy as Markdown. It receives the
+	// selected Markdown, or an empty string when nothing is selected.
+	// With ShareSelection the surrounding container owns the menu and
+	// Menu is not called.
 	Menu func(m *ui.Menu, selection string)
 	// Preview, when set, returns what shows while the pointer rests on a
 	// link to dest, a mention's or a reference's included: a function
@@ -414,12 +414,11 @@ func build(c *ui.Context, src func() string, streaming func() bool, o *Options) 
 			m.EditItems()
 			m.Item(l10n.In(c.Locale()).CopyAsMarkdown()).OnClick(copyMarkdown)
 			if o.Menu != nil {
-				sel := ""
+				var selection string
 				if parts := root.SelectedTexts(); len(parts) > 0 {
-					sel = st.copyMarkdown(parts)
+					selection = st.copyMarkdown(parts)
 				}
-				m.Separator()
-				o.Menu(m, sel)
+				o.Menu(m, selection)
 			}
 		})
 		root.Selectable().CopyData(st.copyData)

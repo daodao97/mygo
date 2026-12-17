@@ -106,9 +106,10 @@ ui.Image(illustration).Style(s.Width(240), s.Height(160))
 - 颜色、`currentColor`、线性和径向渐变的填充和描边（及其连接、端点和虚线）、不透明度、裁剪路径和蒙版；
 - 路径、线段、折线和多边形上的标记（`marker-start`、`marker-mid`、`marker-end` 和 `marker`）；
 - 文本（`text`、`tspan` 和 `a`），由与窗口其他部分相同的文本栈排版和光栅化；
-- 样式表和 `style` 属性、自定义属性（`var(...)`），以及跟随窗口主题（`Theme.Dark`）的 `@media (prefers-color-scheme: dark)` 查询。
+- 样式表和 `style` 属性、自定义属性（`var(...)`），以及跟随窗口主题（`Theme.Dark`）的 `@media (prefers-color-scheme: dark)` 查询；
+- `<image>` 可以显示采用 Base64 或 URL 编码的 `data:image/svg+xml`，例如徽章里的标志。内嵌 SVG 使用自己的样式，需要提供 `viewBox` 或正数的 `width` 和 `height`。
 
-MyGo 不绘制嵌入图像、图案、滤镜、混合模式、沿路径的文本、SMIL 动画和 `@font-face`。`Unsupported` 列出 SVG 中 MyGo 不绘制的内容，全部都能绘制时为空：
+`Unsupported` 会列出文档中存在的外部图像、位图、内嵌 SVG 里的图像引用、图案、滤镜、混合模式、沿路径的文本、SMIL 动画和 `@font-face`。
 
 ```go
 svg, err := ui.ParseSVG(data)

@@ -271,6 +271,7 @@ func TestRouterLiveRestoreAndReset(t *testing.T) {
 func TestRouterRestoreKeepsNavigationOptions(t *testing.T) {
 	r := NewRouter("/old")
 	r.MaxKeepAlive, r.HistoryMode, r.BasePath = 2, HistoryPath, "/app"
+	r.DisableEdgeSwipe = true
 	var got NavigationEvent
 	r.BeforeNavigate = func(ev NavigationEvent) bool {
 		got = ev
@@ -279,7 +280,7 @@ func TestRouterRestoreKeepsNavigationOptions(t *testing.T) {
 	if err := json.Unmarshal([]byte(`["/a","/b"]`), r); err != nil {
 		t.Fatal(err)
 	}
-	if r.MaxKeepAlive != 2 || r.HistoryMode != HistoryPath || r.BasePath != "/app" {
+	if r.MaxKeepAlive != 2 || r.HistoryMode != HistoryPath || r.BasePath != "/app" || !r.DisableEdgeSwipe {
 		t.Fatal("restoring history changed navigation options")
 	}
 	r.Reset("/blocked")
@@ -315,11 +316,11 @@ func TestRouterResetTransition(t *testing.T) {
 	}
 }
 
-func TestRouterDisableBackGesture(t *testing.T) {
+func TestRouterDisabledEdgeSwipeDoesNotTransition(t *testing.T) {
 	withOverscroll(t, overscrollBounce)
 	r := NewRouter("/a")
 	r.Transition = PageSlide
-	r.DisableBackGesture = true
+	r.DisableEdgeSwipe = true
 	tt := swipeTester(r)
 	defer tt.Close()
 	r.Push("/b")

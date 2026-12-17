@@ -759,12 +759,12 @@ var cursorSelectors = map[platform.Cursor]string{
 	// implements it: the open hand is the nearest of AppKit's.
 	platform.CursorAllScroll: "openHandCursor",
 	// AppKit's own, which it keeps private, as WebKit uses them.
-	platform.CursorProgress: "busyButClickableCursor",
-	platform.CursorWait:     "_waitCursor",
-	platform.CursorHelp:     "_helpCursor",
-	platform.CursorZoomIn:   "_zoomInCursor",
-	platform.CursorZoomOut:  "_zoomOutCursor",
-	platform.CursorCell:     "_cellCursor",
+	platform.CursorProgress: spiBusyButClickableCursor,
+	platform.CursorWait:     spiWaitCursor,
+	platform.CursorHelp:     spiHelpCursor,
+	platform.CursorZoomIn:   spiZoomInCursor,
+	platform.CursorZoomOut:  spiZoomOutCursor,
+	platform.CursorCell:     spiCellCursor,
 }
 
 // cursorFallbacks are the cursors of older macOS for those it lacks, and
@@ -772,7 +772,7 @@ var cursorSelectors = map[platform.Cursor]string{
 var cursorFallbacks = map[platform.Cursor]string{
 	platform.CursorResizeColumn: "resizeLeftRightCursor",
 	platform.CursorResizeRow:    "resizeUpDownCursor",
-	platform.CursorWait:         "busyButClickableCursor",
+	platform.CursorWait:         spiBusyButClickableCursor,
 	platform.CursorCell:         "crosshairCursor",
 }
 
@@ -795,9 +795,9 @@ func (s *surface) applyCursor() {
 func nsCursor(c platform.Cursor) id {
 	cls := class("NSCursor")
 	if c == platform.CursorResizeNWSE || c == platform.CursorResizeNESW {
-		corner, older := uintptr(1|2), "_windowResizeNorthWestSouthEastCursor" // top left
+		corner, older := uintptr(1|2), spiWindowResizeNorthWestSouthEastCursor // top left
 		if c == platform.CursorResizeNESW {
-			corner, older = 1|8, "_windowResizeNorthEastSouthWestCursor" // top right
+			corner, older = 1|8, spiWindowResizeNorthEastSouthWestCursor // top right
 		}
 		if respondsTo(cls, "frameResizeCursorFromPosition:inDirections:") {
 			if cur := send(cls, "frameResizeCursorFromPosition:inDirections:", corner, 1|2); cur != 0 { // inward and outward

@@ -116,3 +116,35 @@ func TestInvalidStrings(t *testing.T) {
 		t.Error("an invalid plugin became the active one")
 	}
 }
+
+func TestLocalizedStrings(t *testing.T) {
+	if active.Load() != nil {
+		t.Fatal("expected no active updater plugin")
+	}
+
+	if got := LocalizedStrings("de-AT"); got != translations["de"] {
+		t.Errorf("de-AT: got %q, want %q", got.Install, translations["de"].Install)
+	}
+	if got := LocalizedStrings("zh_CN.UTF-8"); got != translations["zh-Hans"] {
+		t.Errorf("zh_CN.UTF-8: got %q, want %q", got.Title, translations["zh-Hans"].Title)
+	}
+	if got := LocalizedStrings("zh-TW"); got != translations["zh-Hant"] {
+		t.Errorf("zh-TW: got %q, want %q", got.Title, translations["zh-Hant"].Title)
+	}
+	if got := LocalizedStrings("pt-PT"); got != translations["pt-BR"] {
+		t.Errorf("pt-PT: got %q, want %q", got.Install, translations["pt-BR"].Install)
+	}
+
+	for _, loc := range []string{"", "C", "xx-YY"} {
+		got := LocalizedStrings(loc)
+		if got != english {
+			t.Errorf("LocalizedStrings(%q) = %+v, want English fallback", loc, got)
+		}
+		v := reflect.ValueOf(got)
+		for i := range v.NumField() {
+			if v.Field(i).String() == "" {
+				t.Errorf("LocalizedStrings(%q).%s is empty", loc, v.Type().Field(i).Name)
+			}
+		}
+	}
+}

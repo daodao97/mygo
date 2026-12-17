@@ -602,6 +602,9 @@ func (m *migration) rootName(e ast.Expr) string {
 				return "Root"
 			}
 			if m.facts.elements[f.Sel.Name] {
+				if id, ok := f.X.(*ast.Ident); ok && id.Obj == nil && m.imported(id.Name) {
+					return ""
+				}
 				if _, ok := f.X.(*ast.CallExpr); !ok {
 					return f.Sel.Name // a method of the package
 				}

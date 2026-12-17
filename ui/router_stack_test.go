@@ -945,3 +945,50 @@ func TestRouterSystemStackBeforeNavigate(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterSystemStackReset(t *testing.T) {
+	s := &stackHost{can: true, moves: true}
+	r := NewRouter("/")
+	r.SystemStack = true
+	tt := phoneTester(s, func() {
+		r.View(func(rt *Route) {
+			switch {
+			case rt.Match("/"):
+				rt.Title("Home")
+			case rt.Match("/notes"):
+				rt.Title("Notes")
+			case rt.Match("/notes/{id}"):
+				rt.Title("Note " + rt.Param("id"))
+				rt.HideTabs(true)
+				rt.PreventPop(true)
+			}
+			Text(rt.Path())
+		})
+	}, 400, 600)
+	defer tt.Close()
+
+	r.Push("/notes")
+	tt.Frame()
+	r.Push("/notes/7")
+	tt.Frame()
+	if last := s.last(); len(last) != 3 || !last[2].HideTabs || !last[2].PreventPop {
+		t.Fatalf("before reset: %+v", last)
+	}
+
+	// Resetting to the current page makes it the sole root screen without HideTabs or PreventPop.
+	noteKey := s.last()[2].Key
+	r.Reset("/notes/7")
+	tt.Frame()
+	if last := s.last(); len(last) != 1 || last[0].Key != noteKey || last[0].Title != "Note 7" || last[0].HideTabs || last[0].PreventPop || r.CanGoBack() {
+		t.Fatalf("reset current in stack: %+v, back=%v", last, r.CanGoBack())
+	}
+
+	// Resetting to another page replaces the stack with a fresh root screen.
+	r.Push("/notes")
+	tt.Frame()
+	r.Reset("/")
+	tt.Frame()
+	if last := s.last(); len(last) != 1 || last[0].Key == noteKey || last[0].Title != "Home" || r.CanGoBack() {
+		t.Fatalf("reset to home in stack: %+v, back=%v", last, r.CanGoBack())
+	}
+}

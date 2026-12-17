@@ -58,6 +58,12 @@ returns the page's column element if you want to style it.
 - `ReplaceForward(target)` replaces it too, but goes forward as `Push`
   does under `ui.PageSlide` and `ui.PageSlideFade`. Use it for the first
   page after a splash or a sign-in. Under other transitions it is `Replace`.
+- `Reset(target)` goes to a page as `ReplaceForward` does and clears the
+  router's back and forward history. For example, call `Reset("/home")`
+  after switching workspaces. Relative paths resolve as for `Push`.
+  A change of location asks `BeforeNavigate` with `NavigateReplace`.
+  Resetting to the current location keeps the page and clears the history
+  without asking.
 - `Back()`, `Forward()` and `Go(n)` move through the history.
 - A [`ui.Link`](link.md) whose target is a path navigates within its
   enclosing router: `ui.Link("Open note", "/notes/42")`.
@@ -149,9 +155,8 @@ a browser opens the app with is.
   slides mirror.
 - `ui.PageSlide` slides a page in from the right going forward in the
   history and out to the right going back, whatever the paths, as from
-  `/explore` to `/item/42`, as a phone's navigation stack does; a page
-  replacing another (`Replace`) fades in, and one `ReplaceForward`
-  brings slides in as `Push`'s.
+  `/explore` to `/item/42`, as a phone's navigation stack does. A page
+  fades in with `Replace` and slides in with `ReplaceForward` or `Reset`.
 - `ui.PageSlideFade` goes as `ui.PageSlide`, but as Android's own
   activities do: the page in front comes in from 96 DIPs away as it fades
   in, the page below moving 96 DIPs the other way, and goes back out the
@@ -174,8 +179,8 @@ in the new page.
 
 In `Router.View`, call `r.Transition(ui.PageSlide)` or `r.Animation(ui.Snappy)`
 to override either setting for one page. The page inherits each setting
-you omit. `Push`, `Forward`, `Replace` and `ReplaceForward` use the
-incoming page’s settings. `Back` uses the outgoing page’s settings.
+you omit. `Push`, `Forward`, `Replace`, `ReplaceForward` and `Reset` use
+the incoming page’s settings. `Back` uses the outgoing page’s settings.
 Even across several entries, `Go(n)` uses the destination for positive
 `n` and the page you leave for negative `n`.
 
@@ -190,6 +195,10 @@ Back, forward and reload open the page in the URL. The router keeps up to
 50 pages of history there, as browsers do, and 100 elsewhere. By default the router
 uses the fragment (`ui.HistoryHash`, as in `#/notes/42`). Set `HistoryMode`
 to `ui.HistoryMemory` before `View` to leave the tab to another router.
+
+When the router follows the tab, `Reset` replaces the current entry in the
+tab. The browser's own Back and Forward buttons can still visit the other
+entries. Use `BeforeNavigate` to check access to those pages.
 
 To use the path and query, set `HistoryMode` to `ui.HistoryPath` before
 `View`. For example, with the app under `/app/`, a link to
@@ -280,6 +289,11 @@ follow the finger; others go back as it lifts. Android's back key, a
 gesture that never moved, goes back as the transition does. The router whose page moves is the one the back key goes back
 in: a router inside a page before the router around it, and nothing
 while something open, as a sheet or a menu, takes the system's back.
+
+To use the leading edge for a drawer, set `r.DisableEdgeSwipe = true`.
+This turns off MyGo's swipe back for that router. The back key,
+`r.BeginBack()`, Android's predictive back and UIKit's own swipe in a
+system stack still work.
 
 Your own gestures take the page back the same way, as a drag from the
 window's edge on a touchscreen laptop or with the mouse, or a swipe on

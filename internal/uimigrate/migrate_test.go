@@ -385,6 +385,13 @@ func TestOtherCode(t *testing.T) {
 			},
 		},
 		{
+			name: "imported function with a local element constructor's name",
+			src: "package app\n\nimport (\n\t\"github.com/egoist/mygo/ui\"\n\tother \"example.org/reports\"\n)\n\n" +
+				"func Label(c *ui.Context) ui.Element { return ui.Text(c, \"title\") }\n" +
+				"func pane(c *ui.Context) {\n\tLabel(c).Fill()\n\tother.Label().Fill()\n}\n",
+			want: []string{"Label().Style(s.Width(s.Fill), s.Height(s.Fill))", "other.Label().Fill()"},
+		},
+		{
 			name: "terminal view and unrelated views",
 			src: "package app\n\nimport (\n\t\"github.com/egoist/mygo/ui\"\n\t\"github.com/egoist/mygo/plugins/terminal\"\n\t\"example.org/other\"\n)\n\n" +
 				"func pane(c *ui.Context, t *terminal.Terminal) {\n\te := terminal.View(c, t)\n\te.Fill()\n\tother.View().Fill()\n}\n\n" +

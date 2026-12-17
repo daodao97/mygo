@@ -843,6 +843,13 @@ func (v *view) update(now time.Time, all bool) {
 			v.overlay.Repaint()
 		}
 	}
+	// A match ends on the first cell of its last character. Now that the
+	// rows are up to date, include the second cell of a wide character.
+	for i, m := range v.matches {
+		if m.x1+1 < cols && v.wideAt(m.y, m.x1) {
+			v.matches[i].x1++
+		}
+	}
 	// The search's matches, the hovered link and the images.
 	if !slices.Equal(oldMatches, v.matches) {
 		for _, m := range oldMatches {
@@ -1168,6 +1175,9 @@ func (v *view) menu(m *ui.Menu, press bool) {
 	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
 	// alone would change nothing on the screen.
 	v.menuItem(m, l10n.In(v.c.Locale()).ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
+	if extend := t.opts.ContextMenu; extend != nil {
+		extend(m)
+	}
 }
 
 // EditMenu adds the items of the terminal's context menu that edit, Copy,

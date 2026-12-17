@@ -328,29 +328,39 @@ func TestRouterRandomNavigation(t *testing.T) {
 					r.Replace(paths[rnd.Intn(len(paths))])
 				case 2:
 					r.Go(rnd.Intn(7) - 4)
+				case 3:
+					r.Reset(paths[rnd.Intn(len(paths))])
 				}
 				return rnd.Intn(2) == 0
 			}
 		}
 		for step := range 60 {
-			switch k := rnd.Intn(10); {
+			switch k := rnd.Intn(11); {
 			case k < 4:
 				r.Push(paths[rnd.Intn(len(paths))])
 			case k < 6:
 				r.Go(rnd.Intn(9) - 5)
 			case k < 7:
 				r.Replace(paths[rnd.Intn(len(paths))])
+			case k < 8:
+				if rnd.Intn(2) == 0 {
+					r.Reset(r.Location())
+				} else {
+					r.Reset(paths[rnd.Intn(len(paths))])
+				}
 			default:
 				g := r.BeginBack()
 				g.Update(rnd.Float32())
 				if tt.Frame(); g != nil && g.moving() && !slices.Contains(pagesAt(tt), r.entries[r.at-1].loc) {
 					t.Fatalf("seed %d, step %d: going back to %s shows %q", seed, step, r.entries[r.at-1].loc, pagesAt(tt))
 				}
-				switch rnd.Intn(4) {
+				switch rnd.Intn(5) {
 				case 0:
 					tt.e.handle(g.Finish)
 				case 1:
 					r.Go(rnd.Intn(7) - 4)
+				case 2:
+					r.Reset(r.Location())
 				}
 				g.Cancel()
 			}
@@ -370,6 +380,9 @@ func TestRouterRandomNavigation(t *testing.T) {
 				pages += len(v.pages)
 				if len(v.pages) > limit+1 {
 					t.Fatalf("seed %d, step %d: %d pages besides the one shown, limit %d", seed, step, len(v.pages)-1, limit)
+				}
+				if len(r.entries) == 1 && len(v.pages) != 1 {
+					t.Fatalf("seed %d, step %d: %d pages mounted with 1 history entry", seed, step, len(v.pages))
 				}
 				for _, pg := range v.pages {
 					if pg.active.Peek() != (pg.current() && (v.parent == nil || v.parent.page.current())) {

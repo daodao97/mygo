@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -130,49 +131,62 @@ typeset -ga precmd_functions
 precmd_functions+=(_mygo_install_marks)
 `
 
-// Track only OSC 133, across read boundaries. Other control strings are
-// opaque and OSC payloads are bounded; a TUI's text must not mark a prompt.
+// Track OSC 133 and optionally OSC 7501 across read boundaries. Keep
+// other control strings opaque and bound the size of each OSC.
 type promptTracker struct {
 	state     byte
 	body      []byte
 	length    int
 	atPrompt  bool
 	inCommand bool
+	program   bool // the current OSC starts with programPrefix
 	status    ShellStatus
+	programs  *programTracker
 }
 
 // feed calls resume at the byte after a new prompt following a command.
 // A resume that returns false leaves the command pending.
-func (p *promptTracker) feed(data []byte, resume func(int) bool) {
-	for i, b := range data {
+// query answers a program status query at its position in the stream.
+func (p *promptTracker) feed(data []byte, resume func(int) bool, query func(int)) {
+	for i := 0; i < len(data); i++ {
+		if p.state == 0 {
+			// Skip ordinary text up to the next escape, as win32InputMode does.
+			n := bytes.IndexByte(data[i:], 0x1b)
+			if n < 0 {
+				return
+			}
+			i += n
+			p.state = 1
+			continue
+		}
+		b := data[i]
 		if b == 0x18 || b == 0x1a { // CAN / SUB
 			p.state, p.length = 0, 0
 			p.body = p.body[:0]
 			continue
 		}
 		switch p.state {
-		case 0:
-			if b == 0x1b {
-				p.state = 1
-			}
 		case 1:
 			p.escape(b)
 		case 2:
-			p.length++
+			p.length = min(p.length+1, maxProgramSequence)
 			switch b {
 			case 7:
-				p.finish(i+1, resume)
+				p.finish(i+1, resume, query)
 				p.state = 0
 			case 0x1b:
 				p.state = 3
 			default:
-				if p.length <= 64 {
+				if p.length <= 64 || p.program && len(p.body) < maxProgramSequence {
 					p.body = append(p.body, b)
+					if p.programs != nil && p.length == len(programPrefix) {
+						p.program = string(p.body) == programPrefix
+					}
 				}
 			}
 		case 3:
 			if b == '\\' {
-				p.finish(i+1, resume)
+				p.finish(i+1, resume, query)
 				p.state = 0
 			} else {
 				p.escape(b) // ESC aborted the previous OSC.
@@ -196,18 +210,40 @@ func (p *promptTracker) escape(b byte) {
 	switch b {
 	case ']':
 		p.state, p.length, p.body = 2, 0, p.body[:0]
+		p.program = false
 	case 'P', '_', '^', 'X': // DCS, APC, PM, SOS
 		p.state = 4
 	case 'c': // RIS
 		p.atPrompt = false
 		p.inCommand = false
 		p.status = ShellStatus{}
+		if p.programs != nil {
+			clear(p.programs.records)
+			p.programs.dirty = true
+		}
 	case 0x1b:
 		p.state = 1
 	}
 }
 
-func (p *promptTracker) finish(end int, resume func(int) bool) {
+func (p *promptTracker) finish(end int, resume func(int) bool, query func(int)) {
+	if p.program {
+		// Count ESC ] and either BEL or the two bytes of ST.
+		size := len(p.body) + 3
+		if p.state == 3 {
+			size++
+		}
+		if size > maxProgramSequence {
+			return
+		}
+		report := string(p.body[len(programPrefix):])
+		if report == "?" {
+			query(end)
+		} else {
+			p.programs.report(report)
+		}
+		return
+	}
 	mark, ok := strings.CutPrefix(string(p.body), "133;")
 	if !ok || mark == "" || len(mark) > 1 && mark[1] != ';' {
 		return
@@ -217,6 +253,9 @@ func (p *promptTracker) finish(end int, resume func(int) bool) {
 	}
 	switch mark[0] {
 	case 'A', 'N':
+		if mark[0] == 'A' && p.programs != nil {
+			p.programs.expire()
+		}
 		p.atPrompt = true
 		if p.inCommand && (resume == nil || resume(end)) {
 			p.inCommand = false

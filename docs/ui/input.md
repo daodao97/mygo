@@ -295,6 +295,9 @@ ui.Shortcut(ui.Cmd, ui.KeyS, save)
   in browsers on a Mac, where Option types.
 - Modal overlays (`ui.Dialog`, `ui.AlertDialog`) hold shortcuts registered
   outside them while open.
+- Shortcuts inside an element wait while it ignores input (`IgnoreInput`)
+  and is hidden from screen readers (`AccessHidden`), for example while
+  an overlay fades out. Either setting alone leaves its shortcuts active.
 - `ui.ShortcutText(mods, key)` formats a shortcut as the platform's menus
   do (`⌘K`, `⇧⌘Z` on macOS; `Ctrl+K`, `Ctrl+Shift+Z` elsewhere).
 - `c.ShortcutRepeated()`, in a shortcut's handler, reports whether the key

@@ -103,7 +103,7 @@ func (s *routerSwipe) edgeRTL() (rtl, ok bool) {
 
 func (s *routerSwipe) skipEdgeSwipe() bool {
 	r := s.backRouter()
-	return r != nil && (r.stackMoves || r.DisableBackGesture)
+	return r != nil && (r.stackMoves || r.DisableEdgeSwipe)
 }
 
 // backRouteView returns the shallowest view whose page going back in r
@@ -136,7 +136,7 @@ func backRouteView(r *Router) (*routeView, *routeEntry) {
 // prevents its pop, or the entry before is the same page with another query.
 func backView(r *Router) (*routeView, *routeEntry) {
 	v, prev := backRouteView(r)
-	if v == nil || r.DisableBackGesture || r.stackMoves || v.c.e.reduceMotion || r.prevents(r.current()) {
+	if v == nil || r.stackMoves || v.c.e.reduceMotion || r.prevents(r.current()) {
 		return nil, nil
 	}
 	switch v.pages[v.shown].pageTransition() {

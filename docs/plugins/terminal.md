@@ -250,6 +250,18 @@ term, err := terminal.New(terminal.Options{
   `EditMenu` adds the context menu's Copy, Paste and Select All to a
   menu of the app's outside the terminal, as a tab's menu:
   `tab.Menu(term.EditMenu)`. Paste is disabled once the program ended.
+- `ContextMenu` lets the app add items after Clear. It runs on the main
+  thread when the terminal builds its own menu. Other right-click actions
+  and clicks sent to a program skip it. A menu drawn in the window calls
+  it again when signals it reads with `Get` change. Add a separator if
+  needed and put the action in `OnClick`.
+
+  ```go
+  ContextMenu: func(m *ui.Menu) {
+      m.Separator()
+      m.Item("Split Right").OnClick(splitRight)
+  },
+  ```
 - `MiddleClickPaste` pastes the clipboard on a middle-button press and
   clears the selection. It follows the same path as the paste keys, with
   `OnPaste` first and bracketed paste when the program requests it.
@@ -360,6 +372,26 @@ term, err := terminal.New(terminal.Options{
   `OnExit` to tell when the whole session ends. A terminal that a
   [mirror](#a-servers-terminal-shown-elsewhere) draws gets the markers of the
   drawing, not the shell's: send it the status of the server's terminal.
+- Set `OnProgramStatus` to follow jobs a program reports through the
+  [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
+  (OSC 7501). The terminal then answers detection queries, with either
+  `Command` or `Conn`. A tab can show that a job needs approval when its
+  `State` is `ProgramBlocked` and its `Kind` is `"permission"`, even while
+  the shell still reports `ShellRunning`. `HasProgress` tells whether
+  `Progress` is a percentage, including zero.
+  `ProgramStatuses()` and the callback each give a copy of all records
+  sorted by `ID`. The root has an empty ID. Each report replaces one
+  record. Children inherit `App` from the nearest ancestor that sets it.
+  Treat the decoded `Title` and `Message` as untrusted plain text.
+  Clearing a record clears its descendants too. A new prompt (OSC 133 A)
+  or session end removes working and blocked jobs, keeping idle, done and
+  error records. A full reset clears all records. The callback runs
+  unlocked after a chunk of output or at session end if the final set
+  changed, including when it becomes empty. If another callback calls
+  `Feed` and reports a newer snapshot first, the older one is skipped.
+  Calls can nest or overlap. Read `ProgramStatuses()` for the current
+  records. Without the callback the terminal keeps no records and leaves
+  queries unanswered.
 - `OpenLink` takes the links Command+click opens, on the main thread,
   and with it file paths printed as text too (`/abs/path`, `~/notes.md`,
   `./a.go`, `src/app.go:12:3`, `main.go:250`, `app.ts(12,3)`,

@@ -1074,6 +1074,15 @@ func TestMaximizedRects(hwnd uintptr) (window, shown, client, monitor, work [4]i
 // from borders outside it.
 func TestSideEdges() bool { return !windows11() }
 
+// TestFrameInset reports the Windows 10 border thickness absorbed into the
+// client area of a captionless window (frameCalcSize), in pixels.
+func TestFrameInset(hwnd uintptr) int32 {
+	if w := theBackend.windows[hwnd]; w != nil {
+		return w.frameInset
+	}
+	return 0
+}
+
 // TestHitTest reports what Windows' hit test answers at a point of a
 // window, in pixels from the top-left of its client area (negative from
 // the right or the bottom): the answer of the topmost visible window

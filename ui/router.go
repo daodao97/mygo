@@ -104,9 +104,10 @@ type Router struct {
 	// Elsewhere, as on desktops and in browsers, it changes nothing.
 	SystemStack bool
 
-	// DisableBackGesture turns off the phone's edge swipe back gesture for
-	// this router (fork extension, FORK.md).
-	DisableBackGesture bool
+	// DisableEdgeSwipe leaves drags from the leading edge to the page,
+	// for example to open a drawer. It turns off only MyGo's swipe back.
+	// The back key, BeginBack and the system's own gestures still work.
+	DisableEdgeSwipe bool
 
 	// BeforeNavigate, when set, is asked before the router goes to another
 	// page, whatever asks for it: Push and the router's other methods,
@@ -140,8 +141,8 @@ type Router struct {
 	// popChanged wakes the stack when a page adds or removes a PreventPop binding.
 	popChanged *reactive.Signal[struct{}]
 	// step is the way the latest page change went in the history, which
-	// PageSlide slides by: forward (Push, Forward, ReplaceForward, Reset) above 0,
-	// back below, and 0 in place (Replace).
+	// PageSlide slides by. Push, Forward, ReplaceForward and Reset go
+	// forward (above 0), Back goes back (below 0) and Replace stays at 0.
 	step int
 	// asking is set while BeforeNavigate runs.
 	asking bool
@@ -162,8 +163,8 @@ const (
 	// NavigatePush goes to a page after the one shown: Push, a Link, or an
 	// address typed into a browser.
 	NavigatePush NavigationKind = iota
-	// NavigateReplace shows a page in place of the one shown: Replace and
-	// ReplaceForward, or the address a browser opened the app with.
+	// NavigateReplace shows a page in place of the one shown, as Replace,
+	// ReplaceForward, Reset or a browser opening the app at an address.
 	NavigateReplace
 	// NavigateBack and NavigateForward go through the history.
 	NavigateBack
@@ -201,8 +202,8 @@ const (
 	// PageSlide slides a page in from the right going forward in the
 	// history, whatever the paths, as from "/explore" to "/item/42", and
 	// out to the right going back, as a navigation stack does; a page
-	// replacing another fades in, unless ReplaceForward replaced it, which
-	// slides it in as Push does. Where the desktop asks for less motion,
+	// replacing another fades in with Replace and slides in with
+	// ReplaceForward or Reset. Where the desktop asks for less motion,
 	// they all fade.
 	PageSlide
 	// PageSlideFade goes as PageSlide, but as Android's own activities
@@ -454,9 +455,9 @@ func (r *Router) replace(target string, step int) {
 	}
 }
 
-// Reset shows target as the only entry, clearing back and forward history.
-// Relative targets resolve against the current location as Push does.
-// A change of location asks BeforeNavigate and moves as ReplaceForward does.
+// Reset shows target as ReplaceForward does and forgets the router's
+// entries before and after it, even when target is the location shown.
+// In a browser the tab keeps its other entries.
 func (r *Router) Reset(target string) {
 	loc, p, ok := r.resolve(target)
 	if !ok {
@@ -464,17 +465,22 @@ func (r *Router) Reset(target string) {
 	}
 	cur := r.current()
 	e := cur
-	if loc != cur.loc {
+	if loc == cur.loc {
+		if len(r.entries) == 1 {
+			return
+		}
+	} else {
 		if !r.allow(loc, NavigateReplace) {
 			return
 		}
-		e = &routeEntry{loc: loc, restoring: cur.restoring}
+		e = &routeEntry{loc: loc}
 		var samePath bool
 		e.pages, samePath = r.shared(cur, p)
 		if !samePath {
 			r.step = 1
 		}
 	}
+	// Keep the number of the current entry in the browser tab.
 	r.base += r.at
 	r.entries, r.at = []*routeEntry{e}, 0
 	r.changed()
@@ -1082,6 +1088,12 @@ func (v *routeView) showPage(parentActive bool) {
 	if pg := v.pages[id]; pg != nil && id == v.shown {
 		pg.active.Set(true)
 		pg.loc.Set(cur.loc)
+		if v.unpeek != nil && (v.peek == nil || r.at == 0 || v.peek.entry != r.entries[r.at-1]) {
+			v.unpeek(true)
+		}
+		if v.peek == nil && len(v.pages) > 1 {
+			v.keep()
+		}
 		return
 	}
 	old := v.pages[v.shown]

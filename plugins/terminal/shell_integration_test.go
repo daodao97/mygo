@@ -178,35 +178,36 @@ func TestShellIntegrationUserStartup(t *testing.T) {
 
 func TestShellIntegrationPromptTracker(t *testing.T) {
 	var p promptTracker
+	feed := func(data string) { p.feed([]byte(data), nil, nil) }
 	for _, part := range []string{"\x1b]13", "3;A;redraw=1\x1b", "\\prompt\x1b]133;B\a"} {
-		p.feed([]byte(part), nil)
+		feed(part)
 	}
 	if !p.atPrompt {
 		t.Fatal("fragmented prompt was missed")
 	}
 	for _, data := range []string{"\x1b]2;title\a", "\x1b]133;Command\a", "\x1bP\x1b]133;C\a\x1b\\"} {
-		p.feed([]byte(data), nil)
+		feed(data)
 		if !p.atPrompt {
 			t.Fatalf("unrelated or opaque control data changed prompt state: %q", data)
 		}
 	}
-	p.feed([]byte("\x1b]133;C\a"), nil)
+	feed("\x1b]133;C\a")
 	if p.atPrompt {
 		t.Fatal("command output was marked as a prompt")
 	}
-	p.feed([]byte("\x1b]133;A;"+strings.Repeat("x", 1024)+"\a"), nil)
+	feed("\x1b]133;A;" + strings.Repeat("x", 1024) + "\a")
 	if p.atPrompt || len(p.body) > 64 {
 		t.Fatal("oversized OSC was retained or accepted")
 	}
-	p.feed([]byte("\x1b]133;A\x18ignored\a"), nil)
+	feed("\x1b]133;A\x18ignored\a")
 	if p.atPrompt {
 		t.Fatal("canceled OSC was accepted")
 	}
-	p.feed([]byte("\x1b]133;A\a\x1bc"), nil)
+	feed("\x1b]133;A\a\x1bc")
 	if p.atPrompt {
 		t.Fatal("terminal reset retained prompt state")
 	}
-	p.feed([]byte("\x1b]133;N\a"), nil)
+	feed("\x1b]133;N\a")
 	if !p.atPrompt {
 		t.Fatal("a new command's prompt was missed")
 	}

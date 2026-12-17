@@ -2,9 +2,8 @@ package ui
 
 import "github.com/egoist/mygo/style"
 
-// ComboboxParts are the parts of a combobox without a look
-// (ComboboxBase): its Input, and its popup of options, which Popup makes
-// with Item.
+// ComboboxParts are the parts of a combobox without a look (ComboboxBase).
+// Build the options for its Input with either Popup or Inline and Item.
 type ComboboxParts struct {
 	// Input is the text input, whose text the options follow: style it,
 	// and name it with Label.
@@ -24,14 +23,14 @@ type ComboboxParts struct {
 	items   map[nodeID]string
 	count   *Signal[int]
 	changes *Signal[int]
-	// empties counts the Empty rows the popup makes, which it shows
+	// empties counts the Empty rows the panel makes, which it shows
 	// without options.
 	empties *Signal[int]
 	// first highlights the first option as the user types, for Enter to
 	// choose (Combobox's); start is where the highlight goes as the
 	// options next show: 1 the first, -1 the last, 0 none.
 	first  bool
-	inline bool
+	inline *Signal[bool]
 	start  int
 	l      layer
 	panel  nodeID
@@ -55,8 +54,9 @@ type ComboboxParts struct {
 // as the user types in it, clicks it or presses Down. The input keeps the
 // focus while the options show: what is typed highlights the first, Up
 // and Down another, Enter or a click chooses it, which sets text to its
-// value and runs its OnClick, and Escape, or the input losing the focus,
-// closes them. An option completing only part of the text, as a query's
+// value and runs its OnClick. Escape or losing focus closes the popup.
+// Use Inline for options that stay in the layout, as in a search panel.
+// An option completing only part of the text, as a query's
 // key whose values follow, shows the options for what comes next with
 // Suggest in its OnClick. While the options are closed, the input's
 // OnTextKey hears Up and Down before they show them, as a search field
@@ -89,7 +89,9 @@ func ComboboxBase(text *Signal[string]) *ComboboxParts {
 func newCombobox(c *Context, text *Signal[string], in *TextInputElement) *ComboboxParts {
 	e := c.e
 	cb := &ComboboxParts{
-		Input: in, c: c, e: e, text: text, open: NewSignal(false).OwnedWrite(), typed: NewSignal(false).OwnedWrite(),
+		Input: in, c: c, e: e, text: text,
+		// Inline opens and closes the panel as it is built and removed.
+		open: NewSignal(false).OwnedWrite(), typed: NewSignal(false).OwnedWrite(), inline: NewSignal(false).OwnedWrite(),
 		// The box writes these as options are made and highlighted.
 		hi: NewSignal[nodeID](0).OwnedWrite(), items: map[nodeID]string{}, count: NewSignal(0).OwnedWrite(),
 		changes: NewSignal(0).OwnedWrite(), empties: NewSignal(0).OwnedWrite(),
@@ -157,7 +159,7 @@ func newCombobox(c *Context, text *Signal[string], in *TextInputElement) *Combob
 	})
 	in.OnFocus(func(on bool) {
 		if !on {
-			if !cb.inline {
+			if !cb.inline.Peek() {
 				cb.Close()
 			}
 			if cb.left != nil {
@@ -178,38 +180,11 @@ func (cb *ComboboxParts) shows() bool {
 // nor a row saying there are none (Empty): it hides, the options still
 // made as the text changes.
 func (cb *ComboboxParts) blank() bool {
-	return cb.has == nil && cb.count.Get() == 0 && cb.empties.Get() == 0
+	return !cb.inline.Get() && cb.has == nil && cb.count.Get() == 0 && cb.empties.Get() == 0
 }
 
 // anchorTo shows the options below el, at least as wide.
 func (cb *ComboboxParts) anchorTo(el Element) { cb.l.anchor = el.id }
-
-// Inline builds an always-visible options panel in the normal layout, as
-// below a search field in a command palette. Style panel and build its
-// options with Item. The first option is highlighted initially and after
-// typing; arrows, clicks and Enter work as for Popup. Escape is left to
-// the containing dialog, and an empty panel stays visible so fn can show
-// an empty-state message.
-func (cb *ComboboxParts) Inline(fn func(panel Element)) Element {
-	c := here()
-	e := cb.e
-	cb.inline = true
-	cb.first = true
-	cb.start = 1
-	cb.open.Set(true)
-	panel := c.add(kindBox).Role(RoleListBox).control()
-	cb.panel = panel.id
-	in := e.x(cb.Input.id)
-	in.controls = []Element{panel}
-	panel.Children(func() { fn(panel) })
-	cb.highlight(cb.start)
-	OnCleanup(func() {
-		cb.panel = 0
-		cb.hi.Set(0)
-		in.controls = nil
-	})
-	return panel
-}
 
 // Popup makes the options while they show: fn gets their panel, to
 // style, and makes them with Item, as the text changes too (For,
@@ -219,26 +194,54 @@ func (cb *ComboboxParts) Popup(fn func(panel Element), place ...Placement) {
 	if len(place) > 0 {
 		cb.l.place = place[0]
 	}
-	e := cb.e
 	cb.c.showLayer(cb.shows, &cb.l, func(panel Element) {
-		cb.panel = panel.id
-		panel.Role(RoleListBox).control().baseStyle(style.MinWidth(e.n(cb.l.anchor).w)).Hidden(cb.blank)
-		// The input controls the options, for assistive technology.
-		in := e.x(cb.Input.id)
-		in.controls = []Element{panel}
-		fn(panel)
-		cb.highlight(cb.start)
-		OnCleanup(func() {
-			cb.panel = 0
-			cb.hi.Set(0)
-			in.controls = nil
-		})
+		panel.baseStyle(style.MinWidth(cb.e.n(cb.l.anchor).w)).Hidden(cb.blank)
+		cb.fillPanel(panel, fn)
+	})
+}
+
+// Inline builds the options in the current layout, as below a search
+// field. Style the panel and fill it with Item and Empty as for Popup.
+// The first available option is highlighted initially and after typing.
+// Choosing an option or leaving the field keeps the panel in place.
+// Escape is left to the enclosing dialog.
+func (cb *ComboboxParts) Inline(fn func(panel Element)) Element {
+	cb.inline.Set(true)
+	cb.start = 1
+	cb.open.Set(true)
+	panel := here().add(kindBox).KeepFocus()
+	panel.Children(func() { cb.fillPanel(panel, fn) })
+	OnCleanup(func() {
+		cb.inline.Set(false)
+		cb.Close()
+	})
+	return panel
+}
+
+func (cb *ComboboxParts) fillPanel(panel Element, fn func(Element)) {
+	cb.panel = panel.id
+	panel.Role(RoleListBox).control()
+	// The input controls the options, for assistive technology.
+	in := cb.e.x(cb.Input.id)
+	in.controls = []Element{panel}
+	if cb.e.n(cb.Input.id).flags&flagRemoved == 0 {
+		cb.e.mark(cb.Input.id, dirtyAccess)
+	}
+	fn(panel)
+	cb.highlight(cb.start)
+	OnCleanup(func() {
+		cb.panel = 0
+		cb.hi.Set(0)
+		in.controls = nil
+		if cb.e.n(cb.Input.id).flags&flagRemoved == 0 {
+			cb.e.mark(cb.Input.id, dirtyAccess)
+		}
 	})
 }
 
 // Item returns an option choosing value, which the app styles and fills:
 // Checked while it is highlighted, by the pointer moving onto it or by Up
-// and Down. Choosing it, by a click or Enter, closes the options, sets
+// and Down. Choosing it, by a click or Enter, closes a popup, sets
 // the text to value, and runs its OnClick.
 func (cb *ComboboxParts) Item(value string) Element {
 	c := here()
@@ -267,7 +270,7 @@ func (cb *ComboboxParts) Item(value string) Element {
 }
 
 // Empty makes what the options' panel shows while it has no options, as
-// a row saying that nothing matches: call it in Popup's function.
+// a row saying that nothing matches. Call it in Popup or Inline.
 // Assistive technology reads its text out as it shows, as the focus
 // stays in the input.
 //
@@ -285,7 +288,7 @@ func (cb *ComboboxParts) Empty(fn func()) {
 	})
 }
 
-// choose chooses option id: the options close and the text becomes its
+// choose chooses option id. The popup closes and the text becomes its
 // value, before its OnClick runs. An input that became read-only with the
 // options open keeps its text.
 func (cb *ComboboxParts) choose(id nodeID) {
@@ -321,7 +324,7 @@ func (cb *ComboboxParts) setText(v string) {
 // follows it.
 func (cb *ComboboxParts) Open() bool { return cb.open.Get() }
 
-// SetOpen shows or closes the options: shown so, they are all there to
+// SetOpen shows or closes the popup. Shown so, the options are all there to
 // choose from, not filtered by the text (Filtering).
 func (cb *ComboboxParts) SetOpen(on bool) {
 	if on == cb.open.Peek() {
@@ -354,11 +357,11 @@ func (cb *ComboboxParts) Suggest() {
 	}
 }
 
-// Close closes the options. Inline panels stay open.
+// Close ends filtering and closes the popup. An inline panel stays open.
 func (cb *ComboboxParts) Close() {
 	cb.start = 0
 	cb.typed.Set(false)
-	if !cb.inline {
+	if !cb.inline.Peek() {
 		cb.open.Set(false)
 	}
 }
@@ -494,7 +497,7 @@ func (cb *ComboboxParts) key(k KeyEvent) bool {
 			return true
 		}
 	case KeyEscape:
-		if open && !cb.inline {
+		if open && !cb.inline.Peek() {
 			// It closes the options, and goes on to what holds the input
 			// (a dialog closing) when none showed: the popup was open
 			// with nothing to show (shows, blank).

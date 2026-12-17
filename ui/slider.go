@@ -41,6 +41,7 @@ func slider(c *Context, value *Signal[float64], lo, hi, step float64) Element {
 	}
 	el := c.add(kindBox).baseStyle(height, style.MinWidth(80), style.Justify(style.Center)).Focusable().Role(RoleSlider).control()
 	id := el.id
+	e.touchOf(id).drags = panX
 	// Held, the knob grows into a lens of glass that the track shows
 	// through, as AppKit's does.
 	held := newTween(0)
@@ -271,6 +272,7 @@ func RangeSlider(low, high *Signal[float64], lo, hi, step float64) Element {
 	}
 	el := c.add(kindBox).baseStyle(style.Height(h), style.MinWidth(100), style.NoShrink(true)).Role(RoleGroup)
 	id := el.id
+	e.touchOf(id).drags = panX
 	keyStep := step
 	if keyStep <= 0 {
 		keyStep = (hi - lo) / 100
@@ -370,6 +372,7 @@ func RangeSlider(low, high *Signal[float64], lo, hi, step float64) Element {
 					return style.InsetStart(style.Percent(fraction(v.Get(), lo, hi) * 100))
 				}))
 				kid := knob.id
+				e.touchOf(kid).drags = panX
 				e.x(kid).widget = rangeKnob{e: e, group: id, step: keyStep}
 				knob.OnPointer(func(ev PointerEvent) {
 					if ev.Button != 0 && (ev.Kind == PointerPress || ev.Kind == PointerMove) {

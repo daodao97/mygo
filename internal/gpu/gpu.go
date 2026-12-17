@@ -180,8 +180,9 @@ const (
 	// ClassFill is the other fills (gradients, stripes, borders, dashes), not
 	// transformed.
 	ClassFill
-	// ClassShadow is shadows, ClassGlyph mask glyphs, ClassSubpixel
-	// subpixel glyphs and ClassImage images and color glyphs, not transformed.
+	// ClassShadow is shadows, ClassGlyph solid mask glyphs, ClassSubpixel
+	// solid subpixel glyphs and ClassImage images and color glyphs, not
+	// transformed.
 	ClassShadow
 	ClassGlyph
 	ClassSubpixel
@@ -214,12 +215,18 @@ func classOf(in *Instance) (Class, bool) {
 	case 1:
 		return ClassShadow, continuous || neg(in.Radii) || neg(in.Inner)
 	case 2:
+		if in.Params[2] > 0.5 {
+			return ClassGeneral, false
+		}
 		return ClassGlyph, continuous
 	case 3:
 		return ClassImage, continuous
 	case 4:
 		return ClassImage, continuous || neg(in.Radii)
 	case 5:
+		if in.Params[2] > 0.5 {
+			return ClassGeneral, false
+		}
 		return ClassSubpixel, continuous
 	}
 	return ClassGeneral, false

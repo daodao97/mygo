@@ -47,6 +47,7 @@ func (app *notesApp) view() {
 - `Push(target)` 在当前条目之后导航到新页面（丢弃前进的历史记录）。相对路径的解析方式与网页链接相同（`Push("?tab=info")`、`Push("edit")`、`Push("../")`）。
 - `Replace(target)` 替换当前历史条目，不添加新条目。
 - `ReplaceForward(target)` 同样替换当前条目，但在 `ui.PageSlide` 和 `ui.PageSlideFade` 下像 `Push` 一样前进，适用于启动画面或登录之后的第一页。在其他过渡下它与 `Replace` 相同。
+- `Reset(target)` 像 `ReplaceForward` 一样前往目标页面，同时清空路由器的后退和前进历史。例如，切换工作区后可以调用 `Reset("/home")`。相对路径的解析方式与 `Push` 相同。位置变化时，路由器会以 `NavigateReplace` 询问 `BeforeNavigate`。重置到当前位置时，路由器保留当前页面并清空历史，无需询问。
 - `Back()`、`Forward()` 和 `Go(n)` 在历史记录中移动。
 - 目标为路径的 [`ui.Link`](link.md) 在其外围的路由器中导航：`ui.Link("Open note", "/notes/42")`。
 
@@ -106,7 +107,7 @@ app.router.BeforeNavigate = func(ev ui.NavigationEvent) bool {
 `Router.Transition` 选择页面如何相互替换：
 
 - `ui.PageAuto`（默认值）在深入时让页面从右侧滑入，例如从 `/notes` 到 `/notes/42`，后退时向右侧滑出，下方的页面朝相反方向稍稍移动；平级的页面，例如从 `/notes` 到 `/settings`，则淡入。在从右到左的界面中，滑动方向镜像。
-- `ui.PageSlide` 在历史中前进时让页面从右侧滑入，后退时向右侧滑出，不论路径如何，例如从 `/explore` 到 `/item/42`，如同手机上的导航栈；替换另一页面（`Replace`）的页面则淡入，`ReplaceForward` 带来的页面则像 `Push` 的一样滑入。
+- `ui.PageSlide` 在历史中前进时让页面从右侧滑入，后退时向右侧滑出，不论路径如何，例如从 `/explore` 到 `/item/42`，如同手机上的导航栈。使用 `Replace` 时页面淡入，使用 `ReplaceForward` 或 `Reset` 时页面滑入。
 - `ui.PageSlideFade` 与 `ui.PageSlide` 一样前进和后退，但动效如同 Android 自己的 activity：前面的页面从 96 DIP 外移入并淡入，下方的页面朝相反方向移动 96 DIP，后退时按原路移出。后退的手势仍像 `ui.PageSlide` 那样滑动。
 - `ui.PageFade` 让页面淡入。
 - `ui.PageNone` 立即显示页面。
@@ -114,13 +115,15 @@ app.router.BeforeNavigate = func(ev ui.NavigationEvent) bool {
 
 设置了 `Router.Animation` 时，它决定页面如何移动：默认情况下，滑动时在 250 ms 内缓出，淡入时为 150 ms，相互淡化时为 300 ms；`ui.PageSlideFade` 与 Android 一样，在 Material 的强调曲线上用 450 ms。桌面要求减少动效时，页面只淡入淡出；`c.DisableAnimations()` 让下一个页面立即显示。页面离开期间，它不接收单击和焦点。在测试中，在新页面中单击之前，先把时钟推进到过渡之后（`tt.Advance(time.Second)`），或者使用 `PageNone`。
 
-在 `Router.View` 中，调用 `r.Transition(ui.PageSlide)` 或 `r.Animation(ui.Snappy)` 可以为单个页面覆盖路由器的过渡或动画设置。未设置的项沿用路由器的设置。`Push`、`Forward`、`Replace` 和 `ReplaceForward` 使用进入页面的设置，`Back` 使用离开页面的设置。即使一次跨过多个历史条目，`Go(n)` 在 `n` 为正时也使用目标页面的设置，在 `n` 为负时使用离开页面的设置。
+在 `Router.View` 中，调用 `r.Transition(ui.PageSlide)` 或 `r.Animation(ui.Snappy)` 可以为单个页面覆盖路由器的过渡或动画设置。未设置的项沿用路由器的设置。`Push`、`Forward`、`Replace`、`ReplaceForward` 和 `Reset` 使用进入页面的设置，`Back` 使用离开页面的设置。即使一次跨过多个历史条目，`Go(n)` 在 `n` 为正时也使用目标页面的设置，在 `n` 为负时使用离开页面的设置。
 
 `r.Transition(ui.PageAuto)` 让路由器根据路径选择过渡。设置 `r.Transition(ui.PageNone)` 后，进入该页面和从该页面后退时都会立即切换。从该页面用 `Push` 前往另一页面时，使用下一页面的设置。
 
 ## 浏览器历史记录
 
 在浏览器中，窗口挂载的第一个路由器会跟随标签页的历史记录。后退、前进和重新加载都会打开 URL 指向的页面。与浏览器一样，路由器在浏览器中最多保留 50 个历史页面，在其他平台上最多 100 个。默认使用 URL 片段（`ui.HistoryHash`，如 `#/notes/42`）。在 `View` 前把 `HistoryMode` 设为 `ui.HistoryMemory`，就可以把标签页的历史记录留给其他路由器。
+
+当路由器跟随标签页的历史记录时，`Reset` 会替换标签页的当前条目。浏览器自身的后退和前进按钮仍可访问其他条目。可以用 `BeforeNavigate` 检查用户是否仍能访问这些页面。
 
 要使用路径和查询参数，在 `View` 前把 `HistoryMode` 设为 `ui.HistoryPath`。例如，应用部署在 `/app/` 下时，访问 `/app/auth/callback?code=abc&state=xyz` 会打开 `/auth/callback`，`router.Query("code")` 返回 `"abc"`。打开 `/app/` 本身则显示传给 `NewRouter` 的页面。
 
@@ -170,6 +173,8 @@ case r.Match("/settings/{section...}"):
 ## 手机
 
 在手机上，手指可以让页面返回。在 iOS 上，从屏幕左边缘（从右到左的界面中是右边缘）滑动，当前页面会从前一页上移开，前一页显示在它下面：滑过一半或滑得快时松手就返回，否则页面滑回原处。Android 的预测性返回会随着手势把页面移动一部分，返回时页面从那里继续滑走。会滑动的页面（`ui.PageAuto`、`ui.PageSlide` 或 `ui.PageSlideFade`，且系统没有要求减少动态效果）跟随手指；其他页面在手指抬起时返回。Android 的返回键是一个从未移动的手势，按页面过渡本身返回。移动的是返回键所返回的那个路由器的页面：页面里的路由器先于它外面的路由器；当打开的东西（例如面板或菜单）接收系统的返回时，页面不动。
+
+如果要从屏幕起始边缘拖出抽屉，可设置 `r.DisableEdgeSwipe = true`，关闭该路由器内置的边缘滑动返回。返回键、`r.BeginBack()`、Android 的预测性返回和系统栈中 UIKit 自带的滑动返回仍然有效。
 
 你自己的手势也能以同样的方式让页面返回，例如在触屏笔记本上或用鼠标从窗口边缘拖动，或在使用三键导航的 Android 上滑动：`r.BeginBack()` 把前一页显示在当前页面下方，`Update(progress)` 把页面从 0 到 1 地移离前一页，`Finish()` 后退一个条目，页面从那里继续滑走，`Cancel()` 让页面滑回原处。页面不滑动时（其他 `Transition`、要求减少动态效果、系统栈），`Update` 不移动任何东西，`Finish` 照样返回；没有前一页时它返回 `nil`，其方法什么也不做：
 

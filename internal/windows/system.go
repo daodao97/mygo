@@ -661,18 +661,21 @@ func (t theme) SetSource(source string) {
 }
 
 const (
-	spiGetHighContrast        = 0x0042
-	spiSetHighContrast        = 0x0043
-	spiGetClientAreaAnimation = 0x1042
-	spiSetClientAreaAnimation = 0x1043
-	hcfHighContrastOn         = 0x1
-	accessibilityKey          = `Software\Microsoft\Accessibility`
-	dwmKey                    = `Software\Microsoft\Windows\DWM`
-	personalizeKey            = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
-	textScaleFactor           = "TextScaleFactor"
-	settingImmersiveColorSet  = "ImmersiveColorSet"
-	settingWindowMetrics      = "WindowMetrics"
-	settingSlateMode          = "ConvertibleSlateMode"
+	spiGetHighContrast           = 0x0042
+	spiSetHighContrast           = 0x0043
+	spiGetClientAreaAnimation    = 0x1042
+	spiSetClientAreaAnimation    = 0x1043
+	hcfHighContrastOn            = 0x1
+	accessibilityKey             = `Software\Microsoft\Accessibility`
+	controlPanelAccessibilityKey = `Control Panel\Accessibility`
+	dwmKey                       = `Software\Microsoft\Windows\DWM`
+	personalizeKey               = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
+	textScaleFactor              = "TextScaleFactor"
+	dynamicScrollbars            = "DynamicScrollbars"
+	settingAccessibility         = "Accessibility"
+	settingImmersiveColorSet     = "ImmersiveColorSet"
+	settingWindowMetrics         = "WindowMetrics"
+	settingSlateMode             = "ConvertibleSlateMode"
 	// settingIntl is the lParam of WM_SETTINGCHANGE when the display
 	// languages or the regional formats changed.
 	settingIntl = "intl"
@@ -710,6 +713,11 @@ func (t theme) Preferences() platform.Preferences {
 		p.ReduceTransparency = v == 0
 	}
 	p.HighContrast = highContrastOn()
+	// Accessibility > Visual effects > Always show scrollbars sets
+	// DynamicScrollbars to 0 (1 hides them automatically).
+	if v, ok := regDWORD(hkeyCurrentUser, controlPanelAccessibilityKey, dynamicScrollbars); ok {
+		p.AlwaysShowScrollbars = v == 0
+	}
 	if v, ok := regDWORD(hkeyCurrentUser, accessibilityKey, textScaleFactor); ok && v >= 100 && v <= 500 {
 		p.TextScale = float64(v) / 100
 	}
@@ -775,7 +783,7 @@ func preferencesChanged(wp, lp uintptr) bool {
 		return false
 	}
 	switch wstr(lp) {
-	case settingImmersiveColorSet, settingWindowMetrics, textScaleFactor, settingSlateMode:
+	case settingImmersiveColorSet, settingWindowMetrics, textScaleFactor, dynamicScrollbars, settingAccessibility, settingSlateMode:
 		return true
 	}
 	return false

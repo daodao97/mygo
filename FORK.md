@@ -4,9 +4,9 @@
 
 ## 快照（2026-12-17）
 
-- fork `main` 已合并 `upstream/main` 到 `36d9452f8`（含 `v1.0.0-beta.13`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
+- fork `main` 已合并 `upstream/main` 到 `c90acd8db`（含 `v1.0.0-beta.13`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- fork 独有 207 个非合并提交，与上游的增删差异约 33,600 行。
+- 本次同步后，fork 比上游多 207 个非合并提交，涉及 316 个文件，新增 28,321 行、删除 4,746 行。两批共[八个 PR](#c-上游-pr) 均已同步。
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
 - 2026-11-09 同步了上游 39 个提交（到 `6a730f12`）。冲突：`docs/architecture.md` 两边都保留（fork 的 iOS 段落、上游的 `ffi`）；`ui/runtime.go` 两边都保留（fork 的帧计时、上游的 `sweepVideos`）；`ui/layoutcache_test.go` 字段清单取并集；`internal/gpu/gl/load_linux.go` 只取上游新增的 `uploadElement`，`setShaderSource`/`shaderLog`/`programLog`/`infoLog` 在 fork 已移到 `load_common.go`（与 Android 共用）；终端 `urlPattern` 按规则 1 改用上游 #1481（URL 在第一个非 ASCII 字符处结束），fork 的写法删除；shader 二进制取上游后重新 `go generate`。上游 #1476 给 `platform.Clipboard.WriteData` 加了 `concealed` 参数，iOS/Android 后端已跟上签名，但还没有标记机密内容（iOS 的 `UIPasteboard` localOnly、Android 的 `EXTRA_IS_SENSITIVE`）。
   合并后对照上游这批新增（`RowClicked`、`WindowDoubleClicked`、`ui/video` 与 `Bitmap.UpdateYUV`、`Power.KeepRunning`、`App.ChosenLocale`、`ClipboardOptions.Concealed`、`ffi`/native modules、文本框的 `ReadOnly`/`Multiline` 无障碍状态、新的 landmark/tabpanel 角色）检查了 fork 新增代码，没有按规则 1 需要删除的重复实现。容易误判的两处：fork 的 `platform` 文本输入状态里的 `ReadOnly`/`Multiline` 是移动端键盘和原生选区的配置，上游 #1493 的是无障碍状态（`AccessReadOnly`/`AccessMultiline`），两者不同层；`ui/text_input_client.go` 的 `TextInputClient` 是上游的，fork 只在其上加了 UTF-16 适配。`desktopcontrol` 用 `purego.Dlopen` 加载的是系统框架，不属于 `ffi` 规定的应用自带库。iOS 还没有为新的 landmark/tabpanel 角色单独映射（落到默认处理）。
@@ -211,6 +211,11 @@
   | Linux | 9,437,447 → 9,568,519（+131,072） | 9,634,055 → 9,634,055（不变） |
   | Windows | 10,009,600 → 10,143,232（+133,632） | 9,934,848 → 9,978,880（+44,032） |
 
+- 2026-12-17 第二次同步上游 30 个提交（`36d9452f8..c90acd8db`），解决 7 个文件的冲突。[两批共八个 PR](#c-上游-pr) 均采用最终合入上游的实现。保留路由 JSON 恢复、`History`、`Transitioning`、`TouchPointer` 和键盘收起逻辑。
+  - Miya 改用 `DisableEdgeSwipe`，在引用菜单回调中添加分隔线，并适配 #3460 的链接拖选逻辑。验证了抽屉导航、引用回复、移动端补丁应用和只读文本的长按选择。
+  - macOS、Linux、Windows 无 cgo 构建，macOS 的 `mygo_appstore` 构建、相关包测试和生产标签 vet，以及 iOS、Android、js/wasm vet 和 Wasm 路由测试通过。Linux 专用 GL 测试已交叉编译，未在 Linux 运行。
+  - macOS arm64 发布构建（`-buildvcs=false`）中，`hello` 保持 10,072,738 字节，`counter-native` 从 9,830,866 增至 9,847,778 字节。链接依赖与符号对比显示新增了上游的滚动条布局与闪现计时逻辑，同期上游原生示例增加 16,944 字节。
+
 ## 规则
 
 1. **同一功能两套实现时，以上游为准。** 删除 fork 的实现，下游改用上游 API。fork 独有的功能（上游没有的）保留。
@@ -396,10 +401,8 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 |---|---|---|
 | `desktopcontrol` | `plugins/desktopcontrol` | 从 Miya 下沉的 macOS 显示器/窗口、ScreenCaptureKit JPEG、键鼠、AX 对话框与 gamma 遮屏；纯 Go，无网络入口，授权与租约由使用方负责 |
 | `Network.PathStatus` / `OnPathChanged` | `network_path.go` | 通过可选接口 `platform.NetworkPathSource` 扩展上游的 `NetworkModule` |
-| `Router.Reset` / `History` / `Transitioning` / JSON 持久化 | `ui/router*.go` | Miya 用 `Transitioning` 和 `DisableBackGesture` 协调页面与抽屉，过渡使用上游 `PageSlide` |
+| `Router.History` / `Transitioning` / JSON 持久化 | `ui/router*.go` | 重置和边缘手势控制已采用上游 API |
 | imagepicker `Recent` / `Export` | `plugins/imagepicker` | iOS 列出相册最近的照片和视频（缩略图），按 ID 导出原文件；需要相册权限（`NSPhotoLibraryUsageDescription`），Android 暂报 NoMethod。**Miya 在用**（手机输入框面板第一排）。通用，可以提交上游 |
-| markdown `Options.Menu` | `ui/markdown/view.go` | 在视图自己的右键菜单（Copy、Select All、Copy as Markdown）后追加菜单项，传入选中内容的 Markdown；**Miya 在用**（回复的「引用」）。通用，可以提交上游 |
-| inline combobox | `ui/combobox.go` | 提交 `0f6c018e`、`bc60b9d5`；上游没有 |
 | `DecodeBitmapSize` | `ui/bitmap.go` | 按显示尺寸解码；依赖上游的 `Bitmap.remake` |
 | `LastInput` | `input.go` | 本应用最后一次输入；不同于上游的系统空闲时间 `Power.IdleTime` |
 | `audiocapture.Options.IOSBuiltInMic` | `plugins/audiocapture` | Miya 的语音输入要求 iOS 内置麦克风，避免蓝牙通话输入 |
@@ -418,7 +421,18 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ### C. 上游 PR
 
-2026-12-17 核对，当前没有待合并的 fork PR。
+2026-12-17，以下八个 PR 已合入上游并同步到 fork。当前没有待合并的 fork PR。
+
+| PR | 上游合并提交 | 同步结果 |
+|---|---|---|
+| [#3913](https://github.com/egoist/mygo/pull/3913) 滑块触摸拖动 | [`a5d5e7cf7`](https://github.com/egoist/mygo/commit/a5d5e7cf7d4ab227c280897cf6ded588640bcd24) | 控件声明拖动方向，保留 fork 的 `TouchPointer`。普通指针监听器不会抢走外层的拖动 |
+| [#3914](https://github.com/egoist/mygo/pull/3914) 终端搜索高亮 | [`d46760a5d`](https://github.com/egoist/mygo/commit/d46760a5d3757bfcd96d9814b74da66663893455) | 匹配末尾的宽字符高亮两格，覆盖行尾和跨行匹配 |
+| [#3915](https://github.com/egoist/mygo/pull/3915) Markdown 选区菜单 | [`5b09f2759`](https://github.com/egoist/mygo/commit/5b09f2759ccd4407e17cb80834416bd934383602) | `Options.Menu` 回调按需添加分隔线。Miya 的“引用回复”在回调中添加分隔线 |
+| [#3916](https://github.com/egoist/mygo/pull/3916) 内联组合框 | [`70cc7a60f`](https://github.com/egoist/mygo/commit/70cc7a60f847c46e30e181d538e3e2c8c8b4ebc6) | 采用 `ComboboxParts.Inline` 及上游的焦点保持、空结果筛选和无障碍状态刷新 |
+| [#3922](https://github.com/egoist/mygo/pull/3922) 浮层让出窗口快捷键 | [`61959f30b`](https://github.com/egoist/mygo/commit/61959f30b023656bf7c206b86cd87b74a503a07b) | `ui.Shortcut` 遵循 `inertTree`。启动页淡出时，进场内容同时设置 `IgnoreInput` 和 `AccessHidden` |
+| [#3924](https://github.com/egoist/mygo/pull/3924) 重置路由历史 | [`3758381fa`](https://github.com/egoist/mygo/commit/3758381fa2830b83d49372086d3db78d95c5a687) | `Router.Reset` 清空应用内前进和后退记录，复用当前页时也清理旧页面、定时器和侧滑预览。浏览器仍可访问其他地址 |
+| [#3925](https://github.com/egoist/mygo/pull/3925) 关闭内置边缘滑动返回 | [`8e7109c4d`](https://github.com/egoist/mygo/commit/8e7109c4df6ab7636eee014a4708c69839beabb6) | `Router.DisableEdgeSwipe` 取代 fork 的 `DisableBackGesture`，保留返回键、`BeginBack`、Android 预测返回及系统栈手势 |
+| [#3926](https://github.com/egoist/mygo/pull/3926) 短内容回弹 | [`3ce7698fc`](https://github.com/egoist/mygo/commit/3ce7698fcf1438ab17cc0684ba38006c64c039fb) | `Element.AlwaysBounce()` 沿容器的滚动方向生效，支持横向、纵向和双向。非滚动 `Placer` 不会再调用空的 `onScroll` |
 
 - #1525（`desktopcontrol`）已关闭，插件及 `RunPrivacy` 仍由 fork 维护。
 - #1571（loading 帧率）已关闭。上游另以 #3251 提供了 `FrameRate`，2026-12-12 同步时已采用。
@@ -450,8 +464,6 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ## 待提交上游的候选（尚未提交）
 
-- 触摸拖动交给自绘控件（`ui/touch.go`）：手指在一个自己拖动数值的控件（如 `SliderBase`）上拖动时，原来会被外层的 `Draggable` 祖先截走（`draggableAlong` 先于 `dragsPress`），而且按压还在 `pressDelay` 等待期间时 `rt.pressed` 为 nil，`dragsPress` 直接判定为平移。修复：`dragTarget` 在没有按压时取命中链上最内层的自拖动控件，`draggableAlong` 遇到它就让出，`drivesAxis` 只让控件接管它所在的长边方向（竖向拖动仍滚动外层容器）。测试 `ui/touch_drag_test.go` 的三个用例在修复前失败。**Miya 在用**（手机强度条）。通用，可以提交上游。
-- 搜索匹配以宽字符结尾时，上游的 `viewportMatches` 少高亮最后一个单元格（fork 原来的 `Highlights` 处理过）。
 - reflow 后上游的搜索保留了匹配，但丢失了选中状态（查找栏显示“0 of 1”）。
 - `fae3d440`：frame-why 诊断和 `LoopFPS`（提交时去掉 `AGENTS.md` 的改动）。
 - Metal 连续阴影捷径：补丁在 `~/.cache/mygo-pr/metal-continuous-shadows.patch`。和上游 #910 的 shader 一起编译后，float16 结果比完整公式差 3 ULP（测试只允许 1 ULP），不是编译器版本造成的，需要调整 shader 写法。

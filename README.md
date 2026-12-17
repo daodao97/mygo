@@ -29,7 +29,7 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 **移动端扩展**
 
 - 保留 `WindowOptions.ExtendIntoSafeArea`、键盘逐帧动画和 `plugins/keyboardbar` 输入附件栏。
-- 在上游的触摸滚动与 `PageSlide` 路由过渡之上，增加双指手势、`TouchPointer` 和 `Router.DisableBackGesture`。
+- 在上游的触摸滚动与 `PageSlide` 路由过渡之上，增加双指手势和 `TouchPointer`。
 - 支持扫码、语音识别、iOS 录音指定内置麦克风、相册最近项目与原文件导出，以及前台通知展示控制。
 - 配套包：`sharedstore`、`generationcache`、`async`、`backgroundtask`、`timeseries`、`ui/chart` 中的 sparkline。
 
@@ -37,8 +37,8 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 
 - `plugins/desktopcontrol`：macOS 显示器/窗口枚举、ScreenCaptureKit 截图、键鼠输入、辅助功能对话框（纯 Go）。
 - 网络路径状态 `Network.PathStatus` / `OnPathChanged`。
-- 路由 `Router.Reset` / `History` / `Transitioning` 与 JSON 持久化。
-- inline combobox、`DecodeBitmapSize`（按显示尺寸解码图片）、`LastInput`。
+- 路由 `Router.History` / `Transitioning` 与 JSON 持久化。
+- `DecodeBitmapSize`（按显示尺寸解码图片）、`LastInput`。
 - 应用状态持久化 `PersistState`、`OnFirstFrame`、`ui.Startup`。
 - 诊断：`FrameReading` / `FrameAverage` / `HeapReadingNow`、`MYGO_FRAME_WHY` 帧原因追踪、`LoopFPS`、`internal/probe` 性能探针。
 - 终端插件：`AdaptiveColors`、`SelectOnDrag`、`SelectedText` / `SelectAll` / `CopyRawText`、远程固定网格（`FixedCols`、`ReadScreen` 等）、TUI 硬换行路径识别。
@@ -85,6 +85,16 @@ MyGo Mobile 是 [egoist/mygo](https://github.com/egoist/mygo) 的 fork（仓库 
 | [#1305](https://github.com/egoist/mygo/pull/1305) | 终端同步更新 1 秒后放行 | 已合并 |
 | [#1525](https://github.com/egoist/mygo/pull/1525) | `plugins/desktopcontrol` 官方插件 | 已关闭，由 fork 维护 |
 | [#1530](https://github.com/egoist/mygo/pull/1530) | macOS 原生 popover 跟随应用外观 | 已合并 |
+| [#3913](https://github.com/egoist/mygo/pull/3913) | 嵌套在可拖动行内的滑块优先响应横向拖动 | 已合并 |
+| [#3914](https://github.com/egoist/mygo/pull/3914) | 补全终端搜索结果末尾宽字符的高亮 | 已合并 |
+| [#3915](https://github.com/egoist/mygo/pull/3915) | 在 Markdown 选区菜单追加操作 | 已合并 |
+| [#3916](https://github.com/egoist/mygo/pull/3916) | 让组合框选项常驻在布局中 | 已合并 |
+| [#3922](https://github.com/egoist/mygo/pull/3922) | 退出中的浮层让出窗口快捷键 | 已合并 |
+| [#3924](https://github.com/egoist/mygo/pull/3924) | `Router.Reset` 清空路由器的前进和后退历史 | 已合并 |
+| [#3925](https://github.com/egoist/mygo/pull/3925) | `Router.DisableEdgeSwipe` 允许抽屉页面关闭内置边缘滑动返回 | 已合并 |
+| [#3926](https://github.com/egoist/mygo/pull/3926) | `Element.AlwaysBounce()` 让短内容沿容器滚动方向回弹或拉伸 | 已合并 |
+
+以上两批共八个 PR 已于 2026-12-17 合入上游并同步到 fork。详见[合并结果和 API 变更](FORK.md#c-上游-pr)。
 
 ## 使用本 fork
 

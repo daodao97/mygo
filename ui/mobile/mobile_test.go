@@ -1061,3 +1061,63 @@ func TestSwitchRightToLeft(t *testing.T) {
 		}
 	}
 }
+
+// Material rows add an Ink OnPointer listener for press ripples without
+// claiming drags: swiping a SwipeRow or dismissing a Sheet starting on one
+// still drags the container, while a Slider inside a SwipeRow keeps its
+// horizontal drag.
+func TestMaterialInkDoesNotBlockSwipes(t *testing.T) {
+	prev := Current()
+	SetLook(Material)
+	defer SetLook(prev)
+
+	t.Run("SwipeRow over ListRow", func(t *testing.T) {
+		var s SwipeState
+		tt := ui.NewTester(func() {
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				SwipeRow(&s, SwipeOptions{Trailing: []SwipeAction{{Label: "Delete", Destructive: true}}}, func() {
+					ListRow(RowOptions{Title: "Item"}).OnClick(func() {})
+				})
+				ui.Box().Style(style.Height(1000), style.NoShrink(true))
+			})
+		}, 300, 200)
+		swipe(tt, ui.Point{X: 280, Y: 25}, ui.Point{X: 160, Y: 25})
+		if !ui.Untrack(s.Open) {
+			t.Errorf("Material SwipeRow over ListRow stayed closed")
+		}
+	})
+
+	t.Run("Sheet over ListRow", func(t *testing.T) {
+		open := ui.NewSignal(true)
+		tt := ui.NewTester(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill))
+			Sheet(open, SheetOptions{Detents: []float32{0.5}}, func() {
+				ListRow(RowOptions{Title: "Item"}).OnClick(func() {})
+			})
+		}, 400, 800)
+		advance(tt, 2*time.Second)
+		swipe(tt, ui.Point{X: 200, Y: 440}, ui.Point{X: 200, Y: 790})
+		if open.Peek() {
+			t.Errorf("Material Sheet over ListRow stayed open")
+		}
+	})
+
+	t.Run("Slider inside SwipeRow", func(t *testing.T) {
+		var s SwipeState
+		val := ui.NewSignal(0.0)
+		tt := ui.NewTester(func() {
+			SwipeRow(&s, SwipeOptions{Trailing: []SwipeAction{{Label: "Delete", Destructive: true}}}, func() {
+				ui.Box().Style(style.Padding(10)).Children(func() {
+					ui.Slider(val, 0, 100).Style(style.Width(260))
+				})
+			})
+		}, 300, 100)
+		tt.FingerDown(ui.Point{X: 200, Y: 20})
+		tt.FingerMove(ui.Point{X: 80, Y: 20})
+		tt.FingerUp(ui.Point{X: 80, Y: 20})
+		advance(tt, time.Second)
+		if ui.Untrack(s.Open) || val.Peek() >= 40 {
+			t.Errorf("Slider inside SwipeRow: open %v, val %v", ui.Untrack(s.Open), val.Peek())
+		}
+	})
+}

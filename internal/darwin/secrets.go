@@ -98,6 +98,11 @@ func (secrets) SetSecret(service, account string, secret []byte) (err error) {
 	}
 	withPool(func() {
 		data := nsData(secret)
+		add := k.adder(service, account, data)
+		if len(secret) == 0 {
+			err = k.setEmpty(service, account, add)
+			return
+		}
 		update := send(class("NSMutableDictionary"), "dictionary")
 		send(update, "setObject:forKey:", uintptr(data), uintptr(k.valueData))
 		r, _, _ := purego.SyscallN(k.update, uintptr(k.query(service, account)), uintptr(update))
@@ -105,11 +110,7 @@ func (secrets) SetSecret(service, account string, secret []byte) (err error) {
 			err = k.status("update", s)
 			return
 		}
-		add := k.query(service, account)
-		send(add, "setObject:forKey:", uintptr(data), uintptr(k.valueData))
-		send(add, "setObject:forKey:", uintptr(nsString(service)), uintptr(k.label))
-		r, _, _ = purego.SyscallN(k.add, uintptr(add), 0)
-		if s := osStatus(r); s == errSecDuplicateItem {
+		if s := add(); s == errSecDuplicateItem {
 			// Added by another thread or process since the update.
 			r, _, _ = purego.SyscallN(k.update, uintptr(k.query(service, account)), uintptr(update))
 			err = k.status("update", osStatus(r))
@@ -118,6 +119,42 @@ func (secrets) SetSecret(service, account string, secret []byte) (err error) {
 		}
 	})
 	return err
+}
+
+// adder returns a function that adds the item of service and account with
+// data, labeled with the service as keytar does, and returns the status.
+func (k *keychainAPI) adder(service, account string, data id) func() int32 {
+	return func() int32 {
+		q := k.query(service, account)
+		send(q, "setObject:forKey:", uintptr(data), uintptr(k.valueData))
+		send(q, "setObject:forKey:", uintptr(nsString(service)), uintptr(k.label))
+		r, _, _ := purego.SyscallN(k.add, uintptr(q), 0)
+		return osStatus(r)
+	}
+}
+
+// setEmpty stores an empty secret with add. The file-based keychain keeps
+// an item's data when an update gives it none, and says it succeeded, so
+// it replaces the item: deleted, from every keychain of the search list,
+// then added again, to the default one. The new item is the app's alone,
+// as one Set adds, with no attributes but its service, account and
+// label: an app the old one let read it is asked again. A read between
+// the delete and the add finds none, and if the add fails, the key is
+// left without a secret.
+func (k *keychainAPI) setEmpty(service, account string, add func() int32) error {
+	for range 2 {
+		r, _, _ := purego.SyscallN(k.delete, uintptr(k.query(service, account)))
+		if s := osStatus(r); s != 0 && s != errSecItemNotFound {
+			return k.status("delete", s)
+		}
+		if s := add(); s != errSecDuplicateItem {
+			return k.status("add", s)
+		}
+		// Added by another thread or process since the delete, or kept
+		// where the delete doesn't look: delete it again once, as the
+		// update after a duplicate does for other values.
+	}
+	return k.status("add", errSecDuplicateItem)
 }
 
 func (secrets) Secret(service, account string) (secret []byte, err error) {

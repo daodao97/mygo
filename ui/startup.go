@@ -1,10 +1,8 @@
 package ui
 
 import (
-	"slices"
 	"time"
 
-	"github.com/egoist/mygo/internal/reactive"
 	"github.com/egoist/mygo/style"
 )
 
@@ -126,24 +124,11 @@ func (s *Startup) View(splash, content func()) Element {
 	stage := Box().Style(style.Width(style.Fill), style.Height(style.Fill))
 	stage.Children(func() {
 		Show(started, func() {
-			col := Column().Style(
+			fading := func() bool { return !finished.Get() }
+			Column().Style(
 				fillOverlay,
 				style.Opacity(func() float64 { return 1 - float64(opacity.Get()) }),
-			).Disabled(func() bool { return !finished.Get() })
-			id := col.id
-			Effect(func() {
-				done := finished.Get()
-				has := slices.Contains(e.inertRoots, id)
-				if !done && !has {
-					e.inertRoots = append(e.inertRoots, id)
-				} else if done && has {
-					e.inertRoots = slices.DeleteFunc(e.inertRoots, func(x nodeID) bool { return x == id })
-				}
-			})
-			reactive.OnCleanup(func() {
-				e.inertRoots = slices.DeleteFunc(e.inertRoots, func(x nodeID) bool { return x == id })
-			})
-			col.Children(content)
+			).Disabled(fading).IgnoreInput(fading).AccessHidden(fading).Children(content)
 		})
 		Show(func() bool { return !finished.Get() }, func() {
 			Column().Style(
