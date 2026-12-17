@@ -102,6 +102,7 @@ const (
 	CallReleasePictureInPicture  = 96
 	CallTogglePictureInPicture   = 97
 	CallPictureInPictureRestored = 98
+	CallSetAppBadge              = 99
 )
 
 // Numbers of events.
@@ -2050,6 +2051,19 @@ func (m *PictureInPictureRestored) Encode(w *Writer) {
 
 // Wait reports whether the caller waits for the host to run it.
 func (*PictureInPictureRestored) Wait() bool { return false }
+
+// SetAppBadge is the count on the app's icon (iOS) or launcher (Android); zero clears it. Not shown unless the person allows badges.
+type SetAppBadge struct {
+	Count int
+}
+
+func (m *SetAppBadge) Encode(w *Writer) {
+	w.Uvarint(CallSetAppBadge)
+	w.Int(m.Count)
+}
+
+// Wait reports whether the caller waits for the host to run it.
+func (*SetAppBadge) Wait() bool { return false }
 
 // ReadyEvent is the app finished launching.
 type ReadyEvent struct {

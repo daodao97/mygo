@@ -329,6 +329,74 @@ func TestMessageBox(t *testing.T) {
 	}
 }
 
+// The app's badge reaches the host, which sets the icon, and is what Badge
+// reports; text that is not a non-negative count leaves it as it was.
+func TestAppBadge(t *testing.T) {
+	t.Run("sets and clears", func(t *testing.T) {
+		b, h := startBackend(t)
+		var mu sync.Mutex
+		var counts []int
+		h.answer = func(op uint64, r *wire.Reader) []byte {
+			if op == wire.CallSetAppBadge {
+				mu.Lock()
+				counts = append(counts, r.Int())
+				mu.Unlock()
+			}
+			return nil
+		}
+		badge := func(label string) string {
+			got := make(chan string, 1)
+			onMain(b, func() {
+				b.App().SetBadge(label)
+				got <- b.App().Badge()
+			})
+			return wait.For(t, "the badge", got)
+		}
+		if got := badge("3"); got != "3" {
+			t.Errorf("Badge = %q, want 3", got)
+		}
+		if got := badge("new"); got != "3" {
+			t.Errorf("Badge after text = %q, want 3", got)
+		}
+		if got := badge("-1"); got != "3" {
+			t.Errorf("Badge after negative = %q, want 3", got)
+		}
+		if got := badge(""); got != "" {
+			t.Errorf("Badge after clearing = %q, want none", got)
+		}
+		if got := badge("5"); got != "5" {
+			t.Errorf("Badge = %q, want 5", got)
+		}
+		if got := badge("0"); got != "" {
+			t.Errorf("Badge after zero = %q, want none", got)
+		}
+		// Leave a non-zero badge to check the next backend starts clean.
+		if got := badge("7"); got != "7" {
+			t.Errorf("Badge = %q, want 7", got)
+		}
+		wait.Until(t, "the host to receive badge calls", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(counts) >= 5
+		})
+		mu.Lock()
+		gotCounts := slices.Clone(counts)
+		mu.Unlock()
+		wantCounts := []int{3, 0, 5, 0, 7}
+		if !slices.Equal(gotCounts, wantCounts) {
+			t.Errorf("SetAppBadge counts = %v, want %v", gotCounts, wantCounts)
+		}
+	})
+	t.Run("isolated per backend", func(t *testing.T) {
+		b, _ := startBackend(t)
+		got := make(chan string, 1)
+		onMain(b, func() { got <- b.App().Badge() })
+		if v := wait.For(t, "initial badge", got); v != "" {
+			t.Errorf("initial Badge = %q, want none", v)
+		}
+	})
+}
+
 // A plugin view the host refuses (no view of that type in this app,
 // the Swift host's error reply) must not stay registered as a child
 // of its parent: every retried creation would otherwise leave

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/internal/mobile/wire"
@@ -18,6 +19,30 @@ type appController struct {
 }
 
 func (a appController) IsActive() bool { return a.b.front() != nil }
+
+// SetBadge shows the count label holds on the app's icon; "" clears it.
+// The icon shows only numbers: other text is ignored. A push's badge sets
+// the same number, so this also corrects one a missed push left behind.
+func (a appController) SetBadge(label string) {
+	n := 0
+	if label != "" {
+		v, err := strconv.Atoi(label)
+		if err != nil || v < 0 {
+			return
+		}
+		n = v
+	}
+	a.b.badge = n
+	a.b.call(&wire.SetAppBadge{Count: n}, nil)
+}
+
+// Badge returns the label SetBadge last showed.
+func (a appController) Badge() string {
+	if a.b.badge > 0 {
+		return strconv.Itoa(a.b.badge)
+	}
+	return ""
+}
 
 func (a appController) PreferredLanguages() []string {
 	if l := a.b.appInfo().Languages; len(l) > 0 {
