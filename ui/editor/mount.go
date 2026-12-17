@@ -176,9 +176,9 @@ func (ed *editor) followBuffer(c *ui.Context, edit bool) {
 			return
 		}
 		if !edit {
-			// The highlighter found tokens anew: brackets may be in
-			// strings now, or out of them.
-			ed.view.depths = bracketDepths{}
+			// The highlighter found tokens anew: cached lines may have
+			// new tokens and brackets may be in strings now, or out.
+			ed.view.syncHLRev()
 		}
 		ed.update()
 	})

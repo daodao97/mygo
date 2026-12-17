@@ -395,7 +395,7 @@ func (b *Buffer) highlighter() Highlighter {
 	}
 	b.mu.Unlock()
 	if s.h == nil {
-		s.h = newHighlighter(lang, s.text, b.invalidate)
+		s.h = newHighlighter(lang, s.text, b.invalidateHighlighter)
 	}
 	entries, version, ok := b.entriesSince(s.text.version)
 	if !ok {
@@ -403,7 +403,7 @@ func (b *Buffer) highlighter() Highlighter {
 		b.mu.Lock()
 		s.text = b.snapshotLocked()
 		b.mu.Unlock()
-		s.h = newHighlighter(lang, s.text, b.invalidate)
+		s.h = newHighlighter(lang, s.text, b.invalidateHighlighter)
 		return s.h
 	}
 	for _, e := range entries {

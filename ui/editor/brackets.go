@@ -210,7 +210,7 @@ func (ed *editor) scanBracket(off, dir int, same, want byte) (int, bool) {
 // line starting outside strings and comments without the characters
 // that start them is, without tokenizing it.
 func (v *view) lineTokens(i int, s string) []Token {
-	if l, ok := v.lines.m[i]; ok {
+	if l, ok := v.lines.m[i]; ok && l.exact {
 		return l.toks
 	}
 	if v.hl == nil || len(s) > maxTokenize {
