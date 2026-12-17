@@ -101,9 +101,9 @@ func (s *routerSwipe) edgeRTL() (rtl, ok bool) {
 	return false, false
 }
 
-func (s *routerSwipe) stackMoves() bool {
+func (s *routerSwipe) skipEdgeSwipe() bool {
 	r := s.backRouter()
-	return r != nil && r.stackMoves
+	return r != nil && (r.stackMoves || r.DisableEdgeSwipe)
 }
 
 // backRouteView returns the shallowest view whose page going back in r

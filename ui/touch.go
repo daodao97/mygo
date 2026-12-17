@@ -1664,8 +1664,8 @@ func (f *fingers) edgeSwipeRTL() bool {
 // one or right to left the right, where the content goes back: the page
 // shown follows the finger, over the page before, where a Router's pages
 // slide (router_swipe.go); the finger goes back as it lifts past half the
-// window or quickly. A Router shown as the system's stack leaves it to
-// the system's own.
+// window or quickly. A Router can leave the edge to the page
+// (DisableEdgeSwipe) or to the system (SystemStack).
 func (f *fingers) startEdgeSwipe(dx float32) bool {
 	t, e := &f.t, f.e
 	if overscrollKind != overscrollBounce || !e.takesKey(KeyBack) {
@@ -1679,7 +1679,7 @@ func (f *fingers) startEdgeSwipe(dx float32) bool {
 	} else if t.x0 > edgeReach || dx <= 0 {
 		return false
 	}
-	if f.back != nil && f.back.stackMoves() {
+	if f.back != nil && f.back.skipEdgeSwipe() {
 		return false
 	}
 	if t.waiting {
