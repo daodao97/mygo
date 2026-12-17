@@ -716,6 +716,7 @@ type toucher interface {
 	// no touch, not to link it.
 	stretch(id nodeID, box Rect) (scene.Affine, bool)
 	paintStretched(p *Painter, id nodeID, st *cstyle, box, inner Rect, ox, oy, sx, sy float32, m scene.Affine, clips bool) bool
+	invalidateStretch(id nodeID)
 	// paintTop paints over all the window shows: a text's handles.
 	// typed hears keys typed and commands, which hide them.
 	paintTop(p *Painter)

@@ -329,6 +329,7 @@ type effectState struct {
 	ring   bool
 	theme  *Theme
 	drawn  bool
+	stale  bool // content changed in a frame that did not draw the layer
 	// atlases are the generations of the glyph atlases its glyphs are
 	// in: atlases that made room since moved them, or left them out.
 	atlases [2]uint64
@@ -544,6 +545,7 @@ func (p *Painter) copyLayer(st *effectState) *effectState {
 		c = &effectState{}
 		p.copies[st] = c
 	}
+	c.stale = c.stale || st.stale
 	c.fx, c.cache, c.slide, c.freeze, c.blur, c.group = st.fx, st.cache, st.slide, st.freeze, st.blur, st.group
 	return c
 }
@@ -614,7 +616,7 @@ func (p *Painter) paintLayer(id nodeID, st *effectState, x, y float32) (inLayer 
 	redraw := !st.drawn || st.atlases != atlases || st.bmp.w != w || st.bmp.h != h || st.x0 != fx || st.y0 != fy || st.scale != s ||
 		!st.look.equal(&look) || st.ring != ring || st.theme != e.theme
 	if !redraw && !st.freeze {
-		redraw = n.dirty&(dirtyPaint|dirtyPaint<<16) != 0
+		redraw = st.stale || n.dirty&(dirtyPaint|dirtyPaint<<16) != 0
 	}
 	if redraw {
 		switch img := st.img; {
@@ -660,6 +662,7 @@ func (p *Painter) paintLayer(id nodeID, st *effectState, x, y float32) (inLayer 
 			p.flatten(id, st)
 			return false
 		}
+		st.stale = false
 		st.img.Changed()
 		p.s.Canvases = append(p.s.Canvases, st.img)
 		st.x0, st.y0, st.scale, st.look, st.ring, st.theme, st.drawn = fx, fy, s, look, ring, e.theme, true

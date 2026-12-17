@@ -1920,6 +1920,12 @@ func (f *fingers) stretchLayer(id nodeID) *stretchLayer {
 	return o.layer
 }
 
+func (f *fingers) invalidateStretch(id nodeID) {
+	if o := f.overOf(id); o != nil && o.layer != nil {
+		o.layer.drawn = false
+	}
+}
+
 func (f *fingers) paintStretched(p *Painter, id nodeID, st *cstyle, box, inner Rect, ox, oy, sx, sy float32, m scene.Affine, clips bool) bool {
 	return p.paintStretchLayer(id, st, box, inner, ox, oy, sx, sy, m, f.stretchLayer(id), clips)
 }
