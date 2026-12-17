@@ -326,7 +326,7 @@ func (ed *editor) Place(w, h float32) {
 		ed.find.update(ed)
 	}
 	if ed.blinkAgain {
-		ed.blinkStart, ed.blinkAgain = ed.frameNow, false
+		ed.blinkAgain = false
 		ed.caretsOn = true
 		ed.startBlink()
 	}
@@ -1056,7 +1056,6 @@ func (ed *editor) onFocus(on bool) {
 	if ed.focusHook != nil {
 		ed.focusHook(on)
 	}
-	ed.blinkStart = ed.now()
 	if on {
 		ed.caretsOn = true
 		ed.startBlink()
@@ -1103,13 +1102,19 @@ func (ed *editor) now() time.Time {
 // blinkInterval is how long the caret shows and hides, as Zed's.
 const blinkInterval = 500 * time.Millisecond
 
-// startBlink shows the carets, and blinks them from now on while the
-// editor has the keyboard.
+// blinkFor is how long the carets blink after a key typed, a move of the
+// caret or the focus coming: then they stay shown, and the window sleeps.
+const blinkFor = 30 * time.Second
+
+// startBlink shows the carets, and blinks them from now on for blinkFor
+// while the editor has the keyboard, then leaves them shown so the window
+// sleeps.
 func (ed *editor) startBlink() {
 	ed.stopBlink()
 	if ed.c == nil || !ed.focused || ed.o.cursorShape == CursorNone {
 		return
 	}
+	ed.blinkStart = ed.now()
 	ed.blinkGen++
 	gen := ed.blinkGen
 	var tick func()
@@ -1117,14 +1122,29 @@ func (ed *editor) startBlink() {
 		if gen != ed.blinkGen || ed.c == nil {
 			return
 		}
-		if ed.gesture.active {
-			ed.caretsOn = true
-		} else {
-			ed.caretsOn = !ed.caretsOn
+		ed.blinkCancel = nil
+		if !ed.focused || ed.o.cursorShape == CursorNone {
+			return
 		}
-		ed.overlayPainted = 0
-		if ed.overlay.Valid() {
-			ed.overlay.Repaint()
+		if ed.now().Sub(ed.blinkStart) >= blinkFor {
+			// It has blinked long enough: the carets stay shown, asking
+			// for no frames until a key or a move starts them again.
+			if !ed.caretsOn {
+				ed.caretsOn = true
+				ed.overlayPainted = 0
+				if ed.overlay.Valid() {
+					ed.overlay.Repaint()
+				}
+			}
+			return
+		}
+		on := ed.gesture.active || !ed.caretsOn
+		if on != ed.caretsOn {
+			ed.caretsOn = on
+			ed.overlayPainted = 0
+			if ed.overlay.Valid() {
+				ed.overlay.Repaint()
+			}
 		}
 		ed.blinkCancel = ed.c.After(blinkInterval, tick)
 	}
