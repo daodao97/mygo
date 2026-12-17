@@ -3,6 +3,7 @@ package ui
 import (
 	"time"
 
+	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/style"
 )
 
@@ -165,7 +166,14 @@ func (el Element) tipPlace(fn func(tp *tipPlace)) Element {
 
 // truncated reports whether the last layout cut the text of id, or of the
 // texts shown inside it.
-func (e *engine) truncated(id nodeID) bool {
+func (e *engine) truncated(id nodeID) bool { return e.cutText(id, false) }
+
+// truncatedDrawn is truncated from what the last frame shaped alone,
+// between frames: a text changed since, which the frame after shapes,
+// counts as not cut, rather than shaped now, at its old width.
+func (e *engine) truncatedDrawn(id nodeID) bool { return e.cutText(id, true) }
+
+func (e *engine) cutText(id nodeID, drawn bool) bool {
 	n := e.n(id)
 	if !n.laid || n.flags&(flagHidden|flagRemoved|flagExiting) != 0 {
 		return false
@@ -174,7 +182,12 @@ func (e *engine) truncated(id nodeID) bool {
 		s := e.style(id)
 		l, _, r, _ := s.edges()
 		w := max(n.w-l-r, 0)
-		tl := e.shape(id, w)
+		var tl *text.Layout
+		if !drawn {
+			tl = e.shape(id, w)
+		} else if tc := &e.tcache[id]; tc.fits(w) {
+			tl = tc.l
+		}
 		if tl == nil || tl.Truncated {
 			return tl != nil
 		}
@@ -201,7 +214,7 @@ func (e *engine) truncated(id nodeID) bool {
 		return false
 	}
 	for c := n.first; c != 0; c = e.n(c).next {
-		if e.truncated(c) {
+		if e.cutText(c, drawn) {
 			return true
 		}
 	}
