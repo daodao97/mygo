@@ -104,6 +104,11 @@ type Router struct {
 	// Elsewhere, as on desktops and in browsers, it changes nothing.
 	SystemStack bool
 
+	// DisableEdgeSwipe leaves drags from the leading edge to the page,
+	// for example to open a drawer. It turns off only MyGo's swipe back.
+	// The back key, BeginBack and the system's own gestures still work.
+	DisableEdgeSwipe bool
+
 	// BeforeNavigate, when set, is asked before the router goes to another
 	// page, whatever asks for it: Push and the router's other methods,
 	// Links, BackButton and ForwardButton, the keys, a swipe back, the

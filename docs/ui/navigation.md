@@ -281,6 +281,11 @@ gesture that never moved, goes back as the transition does. The router whose pag
 in: a router inside a page before the router around it, and nothing
 while something open, as a sheet or a menu, takes the system's back.
 
+To use the leading edge for a drawer, set `r.DisableEdgeSwipe = true`.
+This turns off MyGo's swipe back for that router. The back key,
+`r.BeginBack()`, Android's predictive back and UIKit's own swipe in a
+system stack still work.
+
 Your own gestures take the page back the same way, as a drag from the
 window's edge on a touchscreen laptop or with the mouse, or a swipe on
 Android with three-button navigation: `r.BeginBack()` shows the page

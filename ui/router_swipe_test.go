@@ -90,6 +90,47 @@ func TestRouterSwipeBack(t *testing.T) {
 	}
 }
 
+// Disabling the edge swipe leaves other ways of going back alone.
+func TestRouterDisableEdgeSwipe(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	r := NewRouter("/a")
+	tt := swipeTester(r)
+	defer tt.Close()
+	r.Push("/a/b")
+	tt.Advance(time.Second)
+
+	r.DisableEdgeSwipe = true
+	swipeFrom(tt, 300)
+	if tt.HasExactText("page /a") || shownX(tt, "page /a/b") != 0 {
+		t.Error("the page followed a drag from the edge")
+	}
+	tt.FingerUp(Point{300, 200})
+	if r.Path() != "/a/b" {
+		t.Fatalf("edge swipe went back to %s", r.Path())
+	}
+
+	back := r.BeginBack()
+	back.Update(0.5)
+	tt.Frame()
+	if !tt.HasExactText("page /a") {
+		t.Error("BeginBack did not show the previous page")
+	}
+	back.Cancel()
+	tt.Advance(time.Second)
+
+	tt.send(platform.SurfaceEvent{Kind: platform.SurfaceBackGesture, Text: "started"})
+	tt.send(platform.SurfaceEvent{Kind: platform.SurfaceBackGesture, Text: "progress", Scale: 0.5})
+	if !tt.HasExactText("page /a") {
+		t.Error("predictive back did not show the previous page")
+	}
+	tt.send(platform.SurfaceEvent{Kind: platform.SurfaceBackGesture, Text: "cancelled"})
+	tt.Advance(time.Second)
+	tt.Key(0, KeyBack)
+	if r.Path() != "/a" {
+		t.Errorf("after the back key: at %s", r.Path())
+	}
+}
+
 // A quick swipe goes back however short.
 func TestRouterSwipeThrown(t *testing.T) {
 	withOverscroll(t, overscrollBounce)
