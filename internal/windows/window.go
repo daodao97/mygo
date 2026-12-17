@@ -74,7 +74,7 @@ type window struct {
 	topEdge                uintptr     // the window over the top resize border of one without a caption (topedge.go), or 0
 	sideEdges              [3]uintptr  // the windows over its left, right and bottom borders on Windows 10 (topedge.go), or 0
 	noRedirect             bool        // no redirection bitmap, for a material behind the page
-	frameInset             int32       // how wide the borders of one without a caption were on Windows 10, which frameCalcSize gives to the client area (sideBorders), and its side edges are
+	frameInset             int32       // how wide the borders of one without a caption were on Windows 10, which frameCalcSize gives to the client area (sideBorders); the side edges take half
 	fullScreen             bool
 	fullByApp              bool     // the app asked for the full screen; the page's own does not end it
 	pageFull               bool     // the page has an element full screen (webview.go)
@@ -1231,7 +1231,7 @@ func (w *window) frameCalcSize(wp, lp uintptr) uintptr {
 // active, whatever the content: it showed as a frame around it (#916,
 // #3197, #3528). There the borders go to the client area, where the
 // content covers them, and side edges resize the window (topedge.go):
-// windows above the content as wide as the borders were, as no message of
+// windows above the content half as wide as the borders were, as no message of
 // the window could answer for a webview's window, WebView2's, of another
 // process. With no borders left, the frame SetHasShadow extends a pixel
 // into the client area brings DWM's shadow back. Flyouts, which never

@@ -67,6 +67,12 @@ func TestCaptionlessTopEdge(t *testing.T) {
 			}
 			sides := win.TestSideEdges()
 			if sides {
+				var inset int32
+				mygo.RunOnMain(func() { inset = win.TestFrameInset(w.NativeHandle()) })
+				band := inset / 2
+				if band < 1 {
+					t.Fatalf("side edge band = %d (frameInset=%d), want >= 1", band, inset)
+				}
 				for _, e := range []struct {
 					name string
 					x, y int32
@@ -77,6 +83,9 @@ func TestCaptionlessTopEdge(t *testing.T) {
 					{"bottom", 210, -2, htBottom},
 					{"bottom-left corner", 1, -2, htBottomLeft},
 					{"bottom-right corner", -2, -2, htBottomRight},
+					{"inside left band", band, 150, htClient},
+					{"inside right band", -(band + 1), 150, htClient},
+					{"inside bottom band", 210, -(band + 1), htClient},
 				} {
 					if h := hit(e.x, e.y); h != e.want {
 						t.Errorf("%s edge: hit test = %d, want %d", e.name, h, e.want)
