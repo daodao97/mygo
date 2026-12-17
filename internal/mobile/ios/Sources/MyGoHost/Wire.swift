@@ -1408,6 +1408,14 @@ public struct PictureInPictureRestoredCall {
     }
 }
 
+public struct SetAppBadgeCall {
+    public var count: Int = 0
+    public init() {}
+    init(_ r: inout WireReader) {
+        count = r.int()
+    }
+}
+
 /// The calls Go makes of the host, on the main thread.
 public protocol HostCalls: AnyObject {
     /// the app's bundle and the system's settings, asked once at start
@@ -1567,6 +1575,8 @@ public protocol HostCalls: AnyObject {
     func togglePictureInPicture(_ c: TogglePictureInPictureCall)
     /// the app shows Player's video again: the system may finish restoring it
     func pictureInPictureRestored(_ c: PictureInPictureRestoredCall)
+    /// the count on the app's icon (iOS) or launcher (Android); zero clears it. Not shown unless the person allows badges
+    func setAppBadge(_ c: SetAppBadgeCall)
 }
 
 /// Runs a call on h and encodes its reply, nil for a call not waited for.
@@ -1867,6 +1877,9 @@ public func dispatchCall(_ h: HostCalls, _ buf: UnsafeRawBufferPointer) -> [UInt
         return nil
     case 98:
         h.pictureInPictureRestored(PictureInPictureRestoredCall(&r))
+        return nil
+    case 99:
+        h.setAppBadge(SetAppBadgeCall(&r))
         return nil
     default:
         return nil

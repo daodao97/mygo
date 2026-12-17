@@ -1424,6 +1424,14 @@ class PictureInPictureRestoredCall(
     }
 }
 
+class SetAppBadgeCall(
+    @JvmField var count: Long = 0L,
+) {
+    constructor(r: WireReader) : this() {
+        count = r.int()
+    }
+}
+
 /** The calls Go makes of the host, on the UI thread. */
 interface HostCalls {
     /** the app's bundle and the system's settings, asked once at start */
@@ -1583,6 +1591,8 @@ interface HostCalls {
     fun togglePictureInPicture(c: TogglePictureInPictureCall)
     /** the app shows Player's video again: the system may finish restoring it */
     fun pictureInPictureRestored(c: PictureInPictureRestoredCall)
+    /** the count on the app's icon (iOS) or launcher (Android); zero clears it. Not shown unless the person allows badges */
+    fun setAppBadge(c: SetAppBadgeCall)
 }
 
 /** Runs a call on h and encodes its reply, null for a call not waited for. */
@@ -1688,6 +1698,7 @@ fun dispatchCall(h: HostCalls, buf: ByteArray): ByteArray? {
         96 -> { h.releasePictureInPicture(ReleasePictureInPictureCall(r)).encode(w); return w.toByteArray() }
         97 -> h.togglePictureInPicture(TogglePictureInPictureCall(r))
         98 -> h.pictureInPictureRestored(PictureInPictureRestoredCall(r))
+        99 -> h.setAppBadge(SetAppBadgeCall(r))
     }
     return null
 }
