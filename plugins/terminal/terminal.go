@@ -169,6 +169,10 @@ type Options struct {
 	// takes the mouse gets the click instead, unless Shift is held.
 	// SetRightClick changes it.
 	RightClick RightClickAction
+	// ContextMenu lets the app add items after the terminal's own.
+	// It runs on the main thread when the terminal builds its context
+	// menu, after Clear. The app can add a separator with m.Separator().
+	ContextMenu func(m *ui.Menu)
 	// MiddleClickPaste pastes the clipboard on a middle-button press
 	// through the same path as the paste keys and clears the selection.
 	// A program that takes the mouse gets the click unless Shift is held.
@@ -450,7 +454,7 @@ type RightClickAction int
 
 const (
 	// RightClickContextMenu shows the context menu: Copy, Paste, Select
-	// All and Clear.
+	// All, Clear and any items added by Options.ContextMenu.
 	RightClickContextMenu RightClickAction = iota
 	// RightClickPaste lets go of the selection and pastes.
 	RightClickPaste

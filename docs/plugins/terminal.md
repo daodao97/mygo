@@ -250,6 +250,18 @@ term, err := terminal.New(terminal.Options{
   `EditMenu` adds the context menu's Copy, Paste and Select All to a
   menu of the app's outside the terminal, as a tab's menu:
   `tab.Menu(term.EditMenu)`. Paste is disabled once the program ended.
+- `ContextMenu` lets the app add items after Clear. It runs on the main
+  thread when the terminal builds its own menu. Other right-click actions
+  and clicks sent to a program skip it. A menu drawn in the window calls
+  it again when signals it reads with `Get` change. Add a separator if
+  needed and put the action in `OnClick`.
+
+  ```go
+  ContextMenu: func(m *ui.Menu) {
+      m.Separator()
+      m.Item("Split Right").OnClick(splitRight)
+  },
+  ```
 - `MiddleClickPaste` pastes the clipboard on a middle-button press and
   clears the selection. It follows the same path as the paste keys, with
   `OnPaste` first and bracketed paste when the program requests it.

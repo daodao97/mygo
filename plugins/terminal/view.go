@@ -1106,6 +1106,9 @@ func (v *view) menu(m *ui.Menu, press bool) {
 	// Clear clears as ⌘K does, as Ghostty's: clearing the scrollback
 	// alone would change nothing on the screen.
 	v.menuItem(m, l10n.In(v.c.Locale()).ClearTerminal(), ActionClearScreen).Disabled(alt).OnClick(func() { v.clearScreen() })
+	if extend := t.opts.ContextMenu; extend != nil {
+		extend(m)
+	}
 }
 
 // EditMenu adds the items of the terminal's context menu that edit, Copy,

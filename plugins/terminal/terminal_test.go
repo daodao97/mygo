@@ -1220,6 +1220,115 @@ func TestSetCopyOnSelect(t *testing.T) {
 	}
 }
 
+func TestTerminalContextMenu(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	var builds, splits int
+	term, err := New(Options{Conn: conn, ContextMenu: func(m *ui.Menu) {
+		builds++
+		if splits == 0 {
+			m.Separator()
+			m.Item("Split Right").OnClick(func() { splits++ })
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	defer tt.Close()
+	x, y := cellCenter(term, 1, 0)
+	for _, action := range []RightClickAction{RightClickIgnore, RightClickCopy, RightClickPaste, RightClickCopyOrPaste} {
+		term.SetRightClick(action)
+		tt.RightClickAt(x, y)
+		if got := tt.Menu(); got != nil || builds != 0 {
+			t.Fatalf("right-click action %d built the menu %d times, menu = %q", action, builds, got)
+		}
+	}
+
+	term.SetRightClick(RightClickContextMenu)
+	tt.RightClickAt(x, y)
+	builtins := []string{"Copy", "Paste", "Select All", "-", "Clear"}
+	if got, want := tt.Menu(), append(builtins, "-", "Split Right"); !slices.Equal(got, want) {
+		t.Fatalf("context menu = %q, want %q", got, want)
+	}
+	if splits != 0 {
+		t.Fatal("building the menu ran Split Right")
+	}
+	if err := tt.ChooseMenuItem("Split Right"); err != nil {
+		t.Fatal(err)
+	}
+	if splits != 1 {
+		t.Fatalf("Split Right ran %d times, want 1", splits)
+	}
+
+	// A program taking the mouse gets the click. Shift opens the menu
+	// again, now with no extra items or trailing separator.
+	term.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	tt.Frame()
+	p := pt(x, y)
+	before := builds
+	tt.PressButton(p, 1, 1)
+	tt.ReleaseButton(p, 1)
+	if got := tt.Menu(); got != nil || builds != before {
+		t.Fatalf("built a menu during mouse reporting: %q", got)
+	}
+	if got := conn.take(term); got != "\x1b[<2;2;1M\x1b[<2;2;1m" {
+		t.Fatalf("a secondary click sent %q, want a press and a release", got)
+	}
+	tt.HoldModifiers(ui.Shift)
+	tt.PressButton(p, 1, 1)
+	tt.ReleaseButton(p, 1)
+	if got := tt.Menu(); !slices.Equal(got, builtins) || builds == before {
+		t.Fatalf("Shift and a secondary click built the menu %d times, got %q, want %q", builds-before, got, builtins)
+	}
+	tt.SetClipboard("again")
+	if err := tt.ChooseMenuItem("Paste"); err != nil {
+		t.Fatal(err)
+	}
+	if got := conn.take(term); got != "again" {
+		t.Errorf("the menu's Paste sent %q, want again", got)
+	}
+}
+
+func TestTerminalContextMenuRefresh(t *testing.T) {
+	loadLib(t)
+	conn := newPipe()
+	canSplit := ui.NewSignal(false)
+	splits := 0
+	term, err := New(Options{Conn: conn, ContextMenu: func(m *ui.Menu) {
+		if canSplit.Get() {
+			m.Item("Split Right").OnClick(func() { splits++ })
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	defer tt.Close()
+	tt.SetSystemMenus(false)
+	tt.RightClickAt(cellCenter(term, 1, 0))
+	if !tt.HasText("Clear") || tt.HasText("Split Right") {
+		t.Fatalf("initial menu %q", tt.Texts())
+	}
+
+	// The program starts taking the mouse while the menu is open.
+	term.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	tt.Frame()
+	canSplit.Set(true)
+	tt.Frame()
+	if got := conn.take(term); got != "" {
+		t.Errorf("updating the menu sent %q", got)
+	}
+	if err := tt.Click("Split Right"); err != nil {
+		t.Fatal(err)
+	}
+	if splits != 1 {
+		t.Errorf("Split Right ran %d times, want 1", splits)
+	}
+}
+
 func TestSetRightClick(t *testing.T) {
 	loadLib(t)
 	conn := newPipe()
