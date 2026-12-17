@@ -868,11 +868,17 @@ func TestRouterJSRandom(t *testing.T) {
 				}
 				far := func() int { return rnd.IntN(2*tc.far+1) - tc.far }
 				move := func() {
-					switch page++; rnd.IntN(4) {
+					switch page++; rnd.IntN(5) {
 					case 0, 1:
 						r.Push(fmt.Sprintf("/%d", page))
 					case 2:
 						r.Replace(fmt.Sprintf("/%d", page))
+					case 3:
+						if rnd.IntN(2) == 0 {
+							r.Reset(r.Location())
+						} else {
+							r.Reset(fmt.Sprintf("/%d", page))
+						}
 					default:
 						r.Go(far())
 					}

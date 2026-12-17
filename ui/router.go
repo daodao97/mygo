@@ -1048,6 +1048,12 @@ func (v *routeView) showPage(parentActive bool) {
 	if pg := v.pages[id]; pg != nil && id == v.shown {
 		pg.active.Set(true)
 		pg.loc.Set(cur.loc)
+		if v.unpeek != nil && (v.peek == nil || r.at == 0 || v.peek.entry != r.entries[r.at-1]) {
+			v.unpeek(true)
+		}
+		if v.peek == nil && len(v.pages) > 1 {
+			v.keep()
+		}
 		return
 	}
 	old := v.pages[v.shown]
