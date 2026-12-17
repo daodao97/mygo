@@ -317,7 +317,13 @@ func (r *renderer) render(dst *Image, s *scene.Scene, area image.Rectangle, boun
 		return
 	}
 	if from == 0 && !r.over {
-		r.clear(s.Clear)
+		clearColor := s.Clear
+		if to > 0 && px == nil && bounds[0].Overlaps(r.area) &&
+			fullOpaqueFill(&s.Ops[0], dst.W, dst.H) {
+			clearColor = s.Ops[0].Color
+			from = 1
+		}
+		r.clear(clearColor)
 	}
 	r.updateBounds()
 	for i := range s.Ops[:to] {
@@ -412,6 +418,15 @@ func (r *renderer) render(dst *Image, s *scene.Scene, area image.Rectangle, boun
 			}
 		}
 	}
+}
+
+// fullOpaqueFill identifies an initial fill that overwrites every pixel,
+// so the clear can write that fill's color instead.
+func fullOpaqueFill(op *scene.Op, w, h int) bool {
+	return op.Kind == scene.OpFill && op.Paint == scene.PaintSolid && !op.Transform.Set &&
+		op.Color.A == 255 && (op.Opacity == 0 || op.Opacity == 1) &&
+		!op.BorderPaint && op.Radii == [4]float32{} && op.Border == [4]float32{} &&
+		w <= 1<<24 && h <= 1<<24 && op.Rect == (scene.Rect{W: float32(w), H: float32(h)})
 }
 
 func (r *renderer) clear(c scene.Color) {
