@@ -67,6 +67,7 @@ func initSystemCallbacks() {
 	connect(settings, "notify::gtk-decoration-layout", cbDecorationLayout, 0)
 	connect(settings, "notify::gtk-application-prefer-dark-theme", cbThemeChanged, 0)
 	connect(settings, "notify::gtk-enable-animations", cbThemeChanged, 0) // Theme.Preferences
+	connect(settings, "notify::gtk-overlay-scrolling", cbThemeChanged, 0) // Theme.Preferences
 	watchPortalSettings()
 	if d := gdkDisplayGetDefault(); d != 0 {
 		connect(gdkDisplayGetMonitors(d), "items-changed", cbMonitorsChanged, 0)
@@ -463,6 +464,9 @@ func (t theme) Preferences() platform.Preferences {
 	animations := int32(1)
 	gObjectGetPtr(settings, cs("gtk-enable-animations"), unsafe.Pointer(&animations), 0)
 	p.ReduceMotion = animations == 0
+	overlay := int32(1)
+	gObjectGetPtr(settings, cs("gtk-overlay-scrolling"), unsafe.Pointer(&overlay), 0)
+	p.AlwaysShowScrollbars = overlay == 0
 	var name ptr
 	gObjectGetPtr(settings, cs("gtk-theme-name"), unsafe.Pointer(&name), 0)
 	p.HighContrast = strings.Contains(strings.ToLower(takeStr(name)), "highcontrast")
@@ -473,6 +477,7 @@ func (t theme) Preferences() platform.Preferences {
 	defer gVariantUnref(all)
 	// KDE's Instant animation speed reaches the portal, not GTK.
 	p.ReduceMotion = p.ReduceMotion || portalReducesMotion(all)
+	p.AlwaysShowScrollbars = p.AlwaysShowScrollbars || portalAlwaysShowsScrollbars(all)
 	// The accent: red, green and blue between 0 and 1, others for none.
 	if v := portalSetting(all, appearanceSettings, "accent-color", "(ddd)"); v != 0 {
 		var rgb [3]float64
@@ -513,6 +518,16 @@ func portalReducesMotion(all ptr) bool {
 		}
 	}
 	if v := portalSetting(all, gnomeInterfaceSettings, "enable-animations", "b"); v != 0 {
+		defer gVariantUnref(v)
+		return !gVariantGetBoolean(v)
+	}
+	return false
+}
+
+// portalAlwaysShowsScrollbars tells whether GNOME's interface settings in
+// the portal turn overlay scrolling off.
+func portalAlwaysShowsScrollbars(all ptr) bool {
+	if v := portalSetting(all, gnomeInterfaceSettings, "overlay-scrolling", "b"); v != 0 {
 		defer gVariantUnref(v)
 		return !gVariantGetBoolean(v)
 	}

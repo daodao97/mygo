@@ -73,6 +73,11 @@ type ScrollbarStyle struct {
 	Flush bool
 	// MinLength is the shortest the thumb gets, in DIPs. 0 is 24.
 	MinLength float32
+	// MaxLengthRatio caps the thumb's length to that fraction of the track's
+	// inner length, in (0, 1]; 0 (the default) leaves it uncapped, and 1
+	// overrides a theme's cap to uncapped. MinLength still holds as a floor,
+	// clamped to the track.
+	MaxLengthRatio float32
 	// Track fills the bar behind the thumb; an unset color paints none.
 	Track style.Color
 	// Thumb colors the thumb at rest, Hover while the pointer is over the
@@ -110,6 +115,9 @@ func (s ScrollbarStyle) Resolve(t *Theme) ScrollbarStyle {
 	if s.MinLength > 0 {
 		base.MinLength = s.MinLength
 	}
+	if s.MaxLengthRatio > 0 {
+		base.MaxLengthRatio = s.MaxLengthRatio
+	}
 	for _, c := range [...]struct{ from, to *style.Color }{{&s.Track, &base.Track}, {&s.Thumb, &base.Thumb}, {&s.Hover, &base.Hover}, {&s.Active, &base.Active}} {
 		if c.from.IsSet() {
 			*c.to = *c.from
@@ -139,6 +147,12 @@ func (s ScrollbarStyle) Resolve(t *Theme) ScrollbarStyle {
 	if minLength <= 0 {
 		minLength = 24
 	}
+	maxLengthRatio := base.MaxLengthRatio
+	if maxLengthRatio > 1 {
+		maxLengthRatio = 1
+	} else if maxLengthRatio < 0 {
+		maxLengthRatio = 0
+	}
 	thumb := base.Thumb
 	if !thumb.IsSet() {
 		thumb = t.Scrollbar
@@ -157,7 +171,7 @@ func (s ScrollbarStyle) Resolve(t *Theme) ScrollbarStyle {
 	}
 	return ScrollbarStyle{
 		TrackWidth: width, ThumbWidth: thumbWidth, Radius: radius, Square: base.Square, Flush: base.Flush,
-		MinLength: minLength, Track: track, Thumb: thumb, Hover: hover, Active: active,
+		MinLength: minLength, MaxLengthRatio: maxLengthRatio, Track: track, Thumb: thumb, Hover: hover, Active: active,
 	}
 }
 
@@ -187,7 +201,7 @@ func (s Scrollbar) along() (pos, track float32) {
 // horizontal bar, else its Y, and how long it is.
 func (s Scrollbar) Thumb() (start, length float32) {
 	pos, track := s.along()
-	return scrollThumb(pos, track, s.View, max(s.Content, s.View), s.Offset, s.Style.MinLength, s.Style.inset())
+	return scrollThumb(pos, track, s.View, max(s.Content, s.View), s.Offset, s.Style.MinLength, s.Style.MaxLengthRatio, s.Style.inset())
 }
 
 // OffsetAt returns the offset that brings the thumb's start to start, as
@@ -224,7 +238,7 @@ func (s Scrollbar) trackRect(st ScrollbarStyle) Rect {
 // the bar.
 func (s Scrollbar) thumbRect(st ScrollbarStyle) Rect {
 	pos, track := s.along()
-	at, length := scrollThumb(pos, track, s.View, max(s.Content, s.View), s.Offset, st.MinLength, st.inset())
+	at, length := scrollThumb(pos, track, s.View, max(s.Content, s.View), s.Offset, st.MinLength, st.MaxLengthRatio, st.inset())
 	across := (st.TrackWidth - st.ThumbWidth) / 2
 	if s.Horizontal {
 		return Rect{at, s.Box.Y + s.Box.H - st.TrackWidth + across, length, st.ThumbWidth}
@@ -296,14 +310,19 @@ func (p *Painter) scrollThumbFill(bar Rect, horizontal, grow bool, c style.Color
 
 // scrollThumb returns where the thumb starts and how long it is along a
 // track starting at pos, track long, for a view of content of size content
-// scrolled by offset, no shorter than minLength, and inset from each end of
-// the track.
-func scrollThumb(pos, track, view, content, offset, minLength, inset float32) (start, length float32) {
+// scrolled by offset, no shorter than minLength (clamped to the track),
+// capped to maxLengthRatio of the inner track when in (0, 1), and inset
+// from each end of the track.
+func scrollThumb(pos, track, view, content, offset, minLength, maxLengthRatio, inset float32) (start, length float32) {
 	if minLength <= 0 {
 		minLength = 24
 	}
 	inner := max(track-2*inset, 0)
-	thumb := min(max(inner*view/max(content, 1e-6), minLength), inner)
+	thumb := inner * view / max(content, 1e-6)
+	if maxLengthRatio > 0 && maxLengthRatio < 1 {
+		thumb = min(thumb, inner*maxLengthRatio)
+	}
+	thumb = min(max(thumb, minLength), inner)
 	travel := inner - thumb
 	at := float32(0)
 	if content > view {
@@ -391,6 +410,7 @@ func (el Element) Scrollbars(visible bool) Element {
 		if !visible {
 			b.hide |= barHideAll
 			e.endBarDrag(id)
+			e.clearBarFlash(id)
 		}
 		e.barsChanged(id, was)
 	}
@@ -430,6 +450,9 @@ func (el Element) ScrollbarAxes(horizontal, vertical bool) Element {
 		if !vertical {
 			b.hide |= barHideY
 		}
+		if !horizontal && !vertical {
+			e.clearBarFlash(id)
+		}
 		if d := e.barDrag; d.id == id && (d.horizontal && !horizontal || !d.horizontal && !vertical) {
 			e.endBarDrag(id)
 		}
@@ -447,6 +470,9 @@ func (el Element) ScrollbarAxes(horizontal, vertical bool) Element {
 func (el Element) KeepScrollbars(keep bool) Element {
 	if id := el.node(); id != 0 {
 		el.c.e.barsOf(id).keep = keep
+		if keep {
+			el.c.e.clearBarFlash(id)
+		}
 		el.c.e.mark(id, dirtyPaint)
 	}
 	return el
@@ -535,7 +561,7 @@ func (e *engine) barGeometry(id nodeID, box Rect) scrollGeometry {
 			x = box.X + left
 		}
 		g.vTrack = Rect{x, box.Y + top, width, track}
-		at, length := scrollThumb(box.Y+top, track, g.viewH, g.contentH, g.offY, g.style.MinLength, g.style.inset())
+		at, length := scrollThumb(box.Y+top, track, g.viewH, g.contentH, g.offY, g.style.MinLength, g.style.MaxLengthRatio, g.style.inset())
 		g.v = Rect{x + (width-thumb)/2, at, thumb, length}
 	}
 	if g.horizontal {
@@ -545,7 +571,7 @@ func (e *engine) barGeometry(id nodeID, box Rect) scrollGeometry {
 			x += corner
 		}
 		g.hTrack = Rect{x, box.Y + box.H - bottom - width, track, width}
-		at, length := scrollThumb(x, track, g.viewW, g.contentW, g.offX, g.style.MinLength, g.style.inset())
+		at, length := scrollThumb(x, track, g.viewW, g.contentW, g.offX, g.style.MinLength, g.style.MaxLengthRatio, g.style.inset())
 		g.h = Rect{at, box.Y + box.H - bottom - width + (width-thumb)/2, length, thumb}
 	}
 	return g
@@ -563,8 +589,8 @@ func (e *engine) hovers(id nodeID) bool {
 }
 
 // barsShown reports whether the scroll container id shows its bars to
-// the pointer: kept, hovered, or with its thumb or the thumb of one
-// inside it dragged.
+// the pointer: kept, preferred always visible by the desktop, hovered, or
+// with its thumb or the thumb of one inside it dragged.
 func (e *engine) barsShown(id nodeID, xe *nodeExt) bool {
 	if e.touch != nil && e.lastTouch {
 		// A finger shows its indicators as it moves the content.
@@ -578,32 +604,45 @@ func (e *engine) barsShown(id nodeID, xe *nodeExt) bool {
 			return true
 		}
 	}
+	if e.prefs.AlwaysShowScrollbars {
+		return true
+	}
 	return e.hovers(id) || e.barDrag.id != 0 && e.inside(e.barDrag.id, id)
 }
 
 // scrollbars paints the bars of the scroll container id, which paints at
 // box: on a touch screen, its thin indicators as alpha says while it
-// moves; elsewhere, its bars while they show.
+// moves; elsewhere, its bars while they show or fade after scrolling.
 func (p *Painter) scrollbars(id nodeID, box Rect, xe *nodeExt, alpha float32) {
 	e := p.e
 	shown := e.barsShown(id, xe)
-	if e.touch == nil && !shown {
+	flash := float32(0)
+	if !shown && (e.touch == nil || !e.lastTouch) {
+		flash = e.barFlashAlpha(id)
+	}
+	if e.touch == nil && !shown && flash <= 0 {
 		return
 	}
 	// Where fingers are, a mouse or a trackpad over it shows the bars too.
-	touch := e.touch != nil && !shown
+	touch := e.touch != nil && !shown && flash <= 0
 	g := e.barGeometry(id, box)
 	if !g.vertical && !g.horizontal {
 		return
 	}
 	st := g.style
-	if touch {
+	switch {
+	case touch:
 		// A finger shows the thumbs, on no track, for a moment as it moves
 		// the content, and they fade.
 		st.Track = style.Color{}
 		st.TrackWidth = st.ThumbWidth + 4
 		st.Thumb = st.Thumb.Alpha(alpha)
 		st.Hover, st.Active = st.Thumb, st.Thumb
+	case !shown && flash < 1:
+		st.Track = st.Track.Alpha(flash)
+		st.Thumb = st.Thumb.Alpha(flash)
+		st.Hover = st.Hover.Alpha(flash)
+		st.Active = st.Active.Alpha(flash)
 	}
 	if st.Track.A > 0 {
 		if g.vertical {

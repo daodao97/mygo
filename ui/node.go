@@ -647,6 +647,9 @@ func (e *engine) retire(id nodeID) {
 	}
 	n := e.n(id)
 	n.flags |= flagRemoved
+	if len(e.barFlashes) > 0 {
+		e.clearBarFlash(id)
+	}
 	if e.groups != nil {
 		e.groups.retired(e, id)
 	}

@@ -368,6 +368,9 @@ func (t theme) Preferences() platform.Preferences {
 		p.ReduceMotion = sendBool(ws, "accessibilityDisplayShouldReduceMotion")
 		p.ReduceTransparency = sendBool(ws, "accessibilityDisplayShouldReduceTransparency")
 		p.HighContrast = sendBool(ws, "accessibilityDisplayShouldIncreaseContrast")
+		// NSScrollerStyleLegacy (0) keeps scroll bars visible;
+		// NSScrollerStyleOverlay (1) shows them while scrolling.
+		p.AlwaysShowScrollbars = sendInt(class("NSScroller"), "preferredScrollerStyle") == 0
 		// The accent, as the app's appearance draws it.
 		var c id
 		appearance := class("NSAppearance")

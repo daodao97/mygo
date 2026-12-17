@@ -408,6 +408,7 @@ func (v *virtual[T, K]) scrollBy(dy float64) bool {
 			v.lagFrom = 0
 		}
 		v.frameAt = time.Time{}
+		v.e.flashBars(v.id)
 		v.e.mark(v.id, dirtyWindow|dirtyPaint|dirtyAccess)
 		return true
 	}
@@ -452,6 +453,7 @@ func (v *virtual[T, K]) scrollBy(dy float64) bool {
 		v.keyed = false
 	}
 	v.userMoved = true
+	v.e.flashBars(v.id)
 	v.e.mark(v.id, dirtyWindow|dirtyPaint|dirtyAccess)
 	return true
 }

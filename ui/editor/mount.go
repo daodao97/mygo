@@ -693,6 +693,7 @@ func (ed *editor) optionsKey() uint64 {
 	h.bool(bs.Square)
 	h.bool(bs.Flush)
 	h.f32(bs.MinLength)
+	h.f32(bs.MaxLengthRatio)
 	h.color(bs.Track)
 	h.color(bs.Thumb)
 	h.color(bs.Hover)

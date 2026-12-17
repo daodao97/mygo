@@ -605,6 +605,52 @@ func TestCodeEditorKeepScrollbars(t *testing.T) {
 	}
 }
 
+// TestCodeEditorScrollbarMaxLengthRatioAndPreference verifies that
+// MaxLengthRatio caps the editor's scrollbar thumb with accurate drag
+// roundtrip, and that AlwaysShowScrollbars shows the thumb with the pointer
+// away unless NoScrollbars hides it.
+func TestCodeEditorScrollbarMaxLengthRatioAndPreference(t *testing.T) {
+	b := scrollbar{
+		Box: ui.Rect{W: 100, H: 204}, View: 200, Content: 210,
+		Style: ScrollbarStyle{MinLength: 24, MaxLengthRatio: 0.4},
+	}
+	if start, length := b.Thumb(); start != 2 || length != 80 {
+		t.Fatalf("capped editor thumb: start=%v length=%v, want 2, 80", start, length)
+	}
+	b.Offset = 5
+	start, _ := b.Thumb()
+	if got := b.OffsetAt(start); got < 4.99 || got > 5.01 {
+		t.Errorf("editor capped OffsetAt(Thumb()) = %v, want 5", got)
+	}
+
+	ct := newEditorTest(t, "go", "|package main\n\nfunc main() {}\n")
+	bar := func() []uint32 {
+		img := ct.tt.Image()
+		s := img.Bounds().Dx() / 600
+		var px []uint32
+		for y := 0; y < 400*s; y++ {
+			for x := (600 - scrollbarWidth) * s; x < 600*s; x++ {
+				c := img.RGBAAt(x, y)
+				px = append(px, uint32(c.R)<<24|uint32(c.G)<<16|uint32(c.B)<<8|uint32(c.A))
+			}
+		}
+		return px
+	}
+	ct.tt.Move(-10, -10)
+	ct.tt.Frame()
+	none := bar()
+	ct.tt.SetPreferences(ui.Preferences{AlwaysShowScrollbars: true})
+	ct.tt.Frame()
+	if slices.Equal(bar(), none) {
+		t.Fatal("AlwaysShowScrollbars did not show the editor's thumb with pointer away")
+	}
+	ct.st.NoScrollbars = true
+	ct.tt.Frame()
+	if !slices.Equal(bar(), none) {
+		t.Fatal("NoScrollbars painted a bar under AlwaysShowScrollbars")
+	}
+}
+
 func TestCodeEditorMultiCursor(t *testing.T) {
 	ct := newEditorTest(t, "go", "foo := 1\nbar := foo\nfoo++")
 	ct.st.Select(0, 0)

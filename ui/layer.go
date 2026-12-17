@@ -849,6 +849,9 @@ func (e *engine) stopTimers() {
 		t.halt()
 	}
 	e.timers = nil
+	e.barFlashes = nil
+	e.barFlashStop = nil
+	e.barFading = false
 }
 
 // runTimers runs the timers due at now.

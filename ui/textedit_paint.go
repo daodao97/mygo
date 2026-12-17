@@ -396,7 +396,7 @@ func (ed *textEdit) ownBarGeometry(box Rect) scrollGeometry {
 		g.viewH, g.contentH, g.offY = h, total, ed.scrollY
 		x := box.X + box.W - sw - inset
 		g.vTrack = Rect{x - inset, box.Y + t, sw + 2*inset, h}
-		at, length := scrollThumb(box.Y+t, h, h, total, ed.scrollY, 24, 0)
+		at, length := scrollThumb(box.Y+t, h, h, total, ed.scrollY, 24, 0, 0)
 		g.v = Rect{x, at, sw, length}
 	}
 	if ed.noWrap {
@@ -406,7 +406,7 @@ func (ed *textEdit) ownBarGeometry(box Rect) scrollGeometry {
 			g.viewW, g.contentW, g.offX = w, hi-lo, ed.scrollX-lo
 			y := box.Y + box.H - sw - inset
 			g.hTrack = Rect{box.X + l, y - inset, w, sw + 2*inset}
-			at, length := scrollThumb(box.X+l, w, w, hi-lo, ed.scrollX-lo, 24, 0)
+			at, length := scrollThumb(box.X+l, w, w, hi-lo, ed.scrollX-lo, 24, 0, 0)
 			g.h = Rect{at, y, length, sw}
 		}
 	}
