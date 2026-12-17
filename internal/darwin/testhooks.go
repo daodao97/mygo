@@ -2028,3 +2028,88 @@ func TestClearStatusItemVisible(name string) {
 		send(defaults, "removeObjectForKey:", uintptr(nsString("NSStatusItem VisibleCC "+name)))
 	})
 }
+
+// TestDeferredInputContext intercepts a window's web view's inputContext
+// during mouse events so GUI tests can complete
+// -[NSTextInputContext handleEvent:completionHandler:] out of order.
+type TestDeferredInputContext struct {
+	w        *window
+	obj      id
+	hidden   bool
+	handlers []uintptr
+}
+
+var (
+	testDeferredCtxOnce sync.Once
+	testDeferredCtxs    = map[id]*TestDeferredInputContext{}
+)
+
+// TestDeferWebViewInputContext installs a deferred fake inputContext on the
+// web view of the window handle. Only left-mouse down/up/drag events are
+// deferred; other mouse events complete immediately as unhandled so stray
+// pointer movement on a runner cannot perturb the queue.
+func TestDeferWebViewInputContext(handle uintptr) *TestDeferredInputContext {
+	w := theBackend.byNSWindow[id(handle)]
+	if w == nil {
+		return nil
+	}
+	testDeferredCtxOnce.Do(func() {
+		classDef("MyGoTestE2EDeferredInputContext", "NSObject", nil, []objc.MethodDef{
+			method("handleEvent:completionHandler:", func(self id, _ objc.SEL, ev id, handler uintptr) {
+				d := testDeferredCtxs[self]
+				if d == nil {
+					callBlock(handler, 0)
+					return
+				}
+				switch sendInt(ev, "type") {
+				case 1, 2, 6: // NSEventTypeLeftMouseDown, LeftMouseUp, LeftMouseDragged
+					d.handlers = append(d.handlers, blockCopy(handler))
+				default:
+					callBlock(handler, 0)
+				}
+			}),
+		})
+	})
+	d := &TestDeferredInputContext{
+		w:   w,
+		obj: alloc("MyGoTestE2EDeferredInputContext"),
+	}
+	testDeferredCtxs[d.obj] = d
+	w.mouseOrder.testInputContext = func() id {
+		if d.hidden {
+			return 0
+		}
+		return d.obj
+	}
+	return d
+}
+
+// Pending reports how many left-mouse events have reached the deferred input context.
+func (d *TestDeferredInputContext) Pending() int { return len(d.handlers) }
+
+// Complete invokes the index-th deferred completion handler with handled.
+func (d *TestDeferredInputContext) Complete(index int, handled bool) {
+	callBlock(d.handlers[index], boolArg(handled))
+}
+
+// SetHidden makes the view's test inputContext return nil when hidden is true.
+func (d *TestDeferredInputContext) SetHidden(hidden bool) { d.hidden = hidden }
+
+// Restore removes the test inputContext and releases its resources.
+func (d *TestDeferredInputContext) Restore() {
+	if d == nil {
+		return
+	}
+	if d.w != nil {
+		d.w.mouseOrder.testInputContext = nil
+	}
+	for _, h := range d.handlers {
+		blockRelease(h)
+	}
+	d.handlers = nil
+	if d.obj != 0 {
+		delete(testDeferredCtxs, d.obj)
+		release(d.obj)
+		d.obj = 0
+	}
+}

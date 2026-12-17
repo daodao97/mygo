@@ -349,7 +349,11 @@ by `mygo build` with `mygo_noinspector`) leave out its downloader and
   local event monitor: `StartDrag` asks the window server
   (`performWindowDragWithEvent:`) while the pointer has not moved, and
   moves the window itself when it has, or when the window server did not
-  begin, which `windowWillMove:` tells, not the window's frame: it lags),
+  begin, which `windowWillMove:` tells, not the window's frame: it lags;
+  `mouse_order.go` proxies `inputContext` during mouse events so
+  `NSTextInputContext` completion handlers from asynchronous CJK input
+  methods reach WebKit in FIFO order, matching WebKit `325795@main`,
+  #3951),
   `MyGoWindowDelegate` (window, navigation,
   UI and script-message delegate in one object per window), the app delegate,
   scheme handler, menu and tray targets. Only protocols that exist at run
