@@ -81,7 +81,10 @@ func (s SecretsModule) serviceName() (string, error) {
 
 // Set stores value under key, replacing what it had. The key must not be
 // empty or longer than 256 bytes; the value may be at most MaxSecretSize
-// bytes.
+// bytes, or empty, which Get returns empty. On macOS an empty value
+// replaces the Keychain item, deleting it and adding it again without
+// its other attributes: another app the old item let read it is asked
+// again, and a Set that fails meanwhile leaves no secret under key.
 func (s SecretsModule) Set(key string, value []byte) error {
 	service, err := s.check(key)
 	if err != nil {

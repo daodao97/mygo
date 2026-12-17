@@ -728,7 +728,12 @@ mygo.Secrets.Delete("github-token") // on sign out; nil when there is none
 A secret may be at most `mygo.MaxSecretSize` (2560) bytes, the most the
 Credential Manager keeps, and a key at most 256 bytes. To keep more,
 encrypt it into a file in the user data directory with a key kept in
-`Secrets`. The methods are safe from any goroutine, also before `Run`, and
+`Secrets`. A secret may be empty, and `Get` then returns it empty, not
+`ErrSecretNotFound`. On macOS an empty secret replaces the Keychain item,
+which is deleted and added again without the old item's other attributes:
+another app the old item let read it, such as an Electron app that stored
+it, is asked again, and a `Set` that fails meanwhile leaves no secret under
+the key. The methods are safe from any goroutine, also before `Run`, and
 may block while the system asks the user something, e.g. to unlock the
 keyring; on the main thread the app keeps handling events meanwhile. To
 use them from the page, bind a backend method that calls them, so that
