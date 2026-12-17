@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/mobile/wire"
 	"github.com/egoist/mygo/internal/platform"
@@ -21,10 +20,6 @@ type appController struct {
 
 func (a appController) IsActive() bool { return a.b.front() != nil }
 
-// appBadge is the count App.SetBadgeCount last set; the process has one
-// icon.
-var appBadge atomic.Int32
-
 // SetBadge shows the count label holds on the app's icon; "" clears it.
 // The icon shows only numbers: other text is ignored. A push's badge sets
 // the same number, so this also corrects one a missed push left behind.
@@ -37,14 +32,14 @@ func (a appController) SetBadge(label string) {
 		}
 		n = v
 	}
-	appBadge.Store(int32(n))
+	a.b.badge = n
 	a.b.call(&wire.SetAppBadge{Count: n}, nil)
 }
 
 // Badge returns the label SetBadge last showed.
-func (appController) Badge() string {
-	if n := appBadge.Load(); n > 0 {
-		return strconv.Itoa(int(n))
+func (a appController) Badge() string {
+	if a.b.badge > 0 {
+		return strconv.Itoa(a.b.badge)
 	}
 	return ""
 }
