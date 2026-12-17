@@ -155,9 +155,9 @@ func (el Element) OnLongPress(fn func()) Element {
 	return el
 }
 
-// AlwaysBounce lets a finger pull a vertical scroll container or List past
-// either end even when the content fits. It bounces on iOS and stretches
-// on Android. It has no effect on systems without overscroll.
+// AlwaysBounce lets a finger pull a scroll container or List past its ends
+// along the axes it scrolls even when the content fits. It bounces on iOS
+// and stretches on Android. It has no effect on systems without overscroll.
 func (el Element) AlwaysBounce() Element {
 	if id := el.node(); id != 0 && overscrollKind != overscrollNone {
 		el.c.e.touchOf(id).alwaysBounce = true
@@ -785,14 +785,15 @@ func (f *fingers) scrollsAlong(id nodeID) (v, h bool) {
 	if n.kind == kindGroup || xe == nil {
 		return false, false
 	}
-	pull := xe.touch != nil && (xe.touch.refreshing != nil || xe.touch.alwaysBounce)
-	if xe.virt != nil {
-		_, content, view := xe.virt.bar()
+	bounce := overscrollKind != overscrollNone && xe.touch != nil && xe.touch.alwaysBounce
+	pull := bounce || xe.touch != nil && xe.touch.refreshing != nil
+	if vl := virtualList(xe); vl != nil {
+		_, content, view := vl.bar()
 		return content > view+0.5 || pull, false
 	}
 	sx, sy := e.style(id).scrolls()
 	v = sy && (xe.contentH > n.h+0.5 || pull)
-	h = sx && xe.contentW > n.w+0.5
+	h = sx && (xe.contentW > n.w+0.5 || bounce)
 	return v, h
 }
 
@@ -1004,11 +1005,11 @@ func (f *fingers) atStart(id nodeID, axis panAxes) bool {
 	if xe == nil {
 		return true
 	}
-	if xe.virt != nil {
+	if vl := virtualList(xe); vl != nil {
 		if axis == panX {
 			return true
 		}
-		off, _, _ := xe.virt.bar()
+		off, _, _ := vl.bar()
 		return off <= 0
 	}
 	if axis == panX {
@@ -1149,12 +1150,12 @@ func (f *fingers) panAxis(id nodeID, axis int, d float32, momentum bool) bool {
 	}
 	xe := e.x(id)
 	went := float32(0)
-	if xe.virt != nil {
+	if vl := virtualList(xe); vl != nil {
 		if axis == 1 {
-			off, _, _ := xe.virt.bar()
+			off, _, _ := vl.bar()
 			fn := xe.onScroll
 			e.handle(func() { fn(0, d) })
-			off2, _, _ := xe.virt.bar()
+			off2, _, _ := vl.bar()
 			went = float32(off2 - off)
 		}
 	} else {
@@ -1775,7 +1776,7 @@ func (f *fingers) tellTitleScroll() {
 		if !v {
 			continue
 		}
-		if xe := e.ext[id]; xe != nil && xe.virt != nil {
+		if xe := e.ext[id]; xe != nil && virtualList(xe) != nil {
 			o, _, _ := xe.virt.bar()
 			off = float64(o)
 		} else {
@@ -1802,7 +1803,7 @@ func (f *fingers) scrollToTop() {
 			continue
 		}
 		var off float32
-		if xe := e.ext[id]; xe != nil && xe.virt != nil {
+		if xe := e.ext[id]; xe != nil && virtualList(xe) != nil {
 			o, _, _ := xe.virt.bar()
 			off = float32(o)
 		} else {
