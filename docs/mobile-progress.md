@@ -1,5 +1,9 @@
 # Mobile integration and verification
 
+> **Historical test record.** The results below cover the fork's earlier
+> mobile implementation. For the current hosts, APIs and build commands,
+> see [Phones and tablets](mobile/README.md).
+
 This tracks the complete mobile capability audit requested for integration,
 including items that require signing capabilities, services or more devices.
 An implementation is complete only with evidence for its public behavior;

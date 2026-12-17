@@ -142,6 +142,8 @@ components, from buttons to tables.
 - [Device APIs and plugins](mobile/plugins.md): haptics, sharing, the
   battery, the official plugins for maps, the camera, location and more,
   and writing your own in Swift and Kotlin.
+- [Push notifications](push.md) covers registration with the mobile push
+  plugin and the fork's Go sender for APNs.
 
 ## Shipping
 
@@ -153,8 +155,6 @@ components, from buttons to tables.
 - [GitHub Actions](github-actions.md): a workflow that builds, signs and
   notarizes the apps of every platform, and publishes them with their
   updates, when you push a tag.
-- [APNs push notifications](push.md): project configuration, one-command key
-  import, configured senders and iOS notification delivery.
 
 ## Official plugins
 

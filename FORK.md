@@ -7,6 +7,11 @@
 - fork `main` 已合并 `upstream/main` 到 `c90acd8db`（含 `v1.0.0-beta.13`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
 - 本次同步后，fork 比上游多 207 个非合并提交，涉及 316 个文件，新增 28,321 行、删除 4,746 行。两批共[八个 PR](#c-上游-pr) 均已同步。
+
+当前功能和限制见[差异分类](#差异分类)。下方同步记录保留了各次合并时的实现和验证结果。
+
+## 同步记录
+
 - 2026-11-08 同步了上游 26 个提交（`1dfa5a1f..80013ac3`）。冲突只有两处：`go.mod` 取上游新增的 flac/aac 依赖，保留 fork 的 `Heyana/typesetting-go`；`ui/layoutcache_test.go` 的字段清单两边都保留（上游的 `popupSet`、fork 的触摸/输入字段）。上游新增的 `Window.SetInputRegion` 是可选接口 `platform.InputRegionWindow`，iOS/Android 不需要实现；`ListRow.Hovered`/`Pressed`/`PointerPosition`、终端 `Options.OnDrop` 在 fork 中没有对应实现，没有需要按规则 1 处理的重叠。
 - 2026-11-09 同步了上游 39 个提交（到 `6a730f12`）。冲突：`docs/architecture.md` 两边都保留（fork 的 iOS 段落、上游的 `ffi`）；`ui/runtime.go` 两边都保留（fork 的帧计时、上游的 `sweepVideos`）；`ui/layoutcache_test.go` 字段清单取并集；`internal/gpu/gl/load_linux.go` 只取上游新增的 `uploadElement`，`setShaderSource`/`shaderLog`/`programLog`/`infoLog` 在 fork 已移到 `load_common.go`（与 Android 共用）；终端 `urlPattern` 按规则 1 改用上游 #1481（URL 在第一个非 ASCII 字符处结束），fork 的写法删除；shader 二进制取上游后重新 `go generate`。上游 #1476 给 `platform.Clipboard.WriteData` 加了 `concealed` 参数，iOS/Android 后端已跟上签名，但还没有标记机密内容（iOS 的 `UIPasteboard` localOnly、Android 的 `EXTRA_IS_SENSITIVE`）。
   合并后对照上游这批新增（`RowClicked`、`WindowDoubleClicked`、`ui/video` 与 `Bitmap.UpdateYUV`、`Power.KeepRunning`、`App.ChosenLocale`、`ClipboardOptions.Concealed`、`ffi`/native modules、文本框的 `ReadOnly`/`Multiline` 无障碍状态、新的 landmark/tabpanel 角色）检查了 fork 新增代码，没有按规则 1 需要删除的重复实现。容易误判的两处：fork 的 `platform` 文本输入状态里的 `ReadOnly`/`Multiline` 是移动端键盘和原生选区的配置，上游 #1493 的是无障碍状态（`AccessReadOnly`/`AccessMultiline`），两者不同层；`ui/text_input_client.go` 的 `TextInputClient` 是上游的，fork 只在其上加了 UTF-16 适配。`desktopcontrol` 用 `purego.Dlopen` 加载的是系统框架，不属于 `ffi` 规定的应用自带库。iOS 还没有为新的 landmark/tabpanel 角色单独映射（落到默认处理）。
@@ -219,7 +224,7 @@
 ## 规则
 
 1. **同一功能两套实现时，以上游为准。** 删除 fork 的实现，下游改用上游 API。fork 独有的功能（上游没有的）保留。
-2. **上游不收 fork 的 iOS/Android 代码。** 上游自己的移动端是 #940（见「向 #940 收敛」），fork 的移动端向它收敛。移动端代码不作为上游 PR 的候选；从混合提交中提取 PR 时要剥离移动端部分。
+2. **上游不收 fork 的 iOS/Android 代码。** 上游自己的移动端是 #940（见「向 #940 收敛」），fork 已采用该后端。移动端代码不作为上游 PR 的候选；从混合提交中提取 PR 时要剥离移动端部分。
 3. **合并上游时**，同一功能的冲突按规则 1 解决，再迁移调用方。不要因为 fork 先做了就保留 fork 的设计。
 4. 桌面构建不使用 cgo（见 `AGENTS.md`）；移动端可以用 cgo。
 
@@ -265,7 +270,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 #940 没有对应、要改写为插件的：`InputAccessoryBar`/`InputAction`/`ModifierLatch`（**已改写**为 `plugins/keyboardbar` 的 `Bar`/`Action`/`ModifierLatch`；2026-11-10 决定删掉 iOS 原生的 `inputAccessoryView`：`Element.InputAccessory`、`TextInputState.Accessory`/`AccessoryID`、`SurfaceInputAction` 和 `native.m` 里的 `MyGoInputAccessory`，iOS 也画 Go 栏，靠 `keyboardTop` 把内容排在键盘之上；`InputModifiers` 留在 `ui`）、`Microphone`（2026-12-12 已改用上游 `plugins/audiocapture`）、`Speech`（含 `RegisterProvider`，**已改写**为 `plugins/speech`）、`Scanner.ScanCode`（**已改写**为 `plugins/scanner`）、`OpenInAppBrowser`（**已改写**为 `plugins/browser`）、`Network.Prepare`/`NetworkError`（**已改写**为 `plugins/network`），以及上面「缺口」列的部分。与移动端无关、不受影响的 B 类扩展：`Router.Reset/History/Transitioning`、`Network.PathStatus/OnPathChanged`、终端 `SelectOnDrag`、`ComboboxParts.Inline`、`Window.OnFirstFrame`、richtext `OnInput`/`OnPaste`/`OnCopy`、`Context.Blur`。
 
-### 当前状态与第二阶段清单（2026-11-10）
+### 第二阶段迁移清单（2026-11-10 时的状态）
 
 **第一阶段（统一公开 API）已完成**，上表「缺口」列全部过完：能提前收敛的已改，其余逐项核实并写明换后端时的处理。Miya 固定在 `23e766f4`（Miya `0713575`），iPhone 16 上验证过键盘栏。
 
@@ -364,9 +369,25 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ## 差异分类
 
-### A. 移动端（保留，不提交上游）
+### A. 移动端扩展
 
-以下清单记录合并 #940 之前的实现。当前手机后端使用上游的 `internal/mobile`，迁移情况见「第二阶段进度」和之后的同步记录。
+当前使用上游 #940 的 `internal/mobile` 和 Swift/Kotlin 宿主。构建和签名见[移动端构建](docs/mobile/building.md)。后台调度、权限、设备认证和推送接收分别使用上游的 `plugins/background`、`permissionflow`、`biometrics` 和 `push`。
+
+| 范围 | fork 增加的能力 | 代码位置 |
+|---|---|---|
+| 布局与输入 | 内容延伸到安全区、键盘逐帧动画、编辑菜单及选区与键盘的协调、输入附件栏 | `WindowOptions.ExtendIntoSafeArea`、`internal/mobile`、`plugins/keyboardbar` |
+| 触摸 | 双指手势、手指模拟指针拖动、滚动收起键盘、清除焦点 | `ui/touch.go` 的 `OnGesture`、`TouchPointer`、`KeyboardDismiss` 和 `ui/services.go` 的 `Context.Blur` |
+| 浏览器与扫码 | iOS 使用系统 Safari 视图和实时二维码扫描。Android 使用 Custom Tab，从拍照或相册图片识别二维码 | `plugins/browser`、`plugins/scanner` |
+| 网络 | iOS 通过 HTTPS 请求预热网络访问，Android 从系统枚举网络接口 | `plugins/network` 的 `Prepare`、`Interfaces` |
+| 相册与录音 | iOS 列出最近照片和视频、获取缩略图和导出原文件，录音可指定内置麦克风并处理中断 | `plugins/imagepicker` 的 `Recent`、`Export` 和 `plugins/audiocapture` 的 `Options.IOSBuiltInMic` |
+| 生物识别 | 细分认证失败的错误类型 | `plugins/biometrics` |
+| 通知 | iOS 控制前台通知是否显示，设置应用角标 | `plugins/push.SetPresentation`、`App.SetBadgeCount` |
+| 推送发送端 | 在桌面或服务器上发送 APNs 通知和管理 Live Activity 更新 | `push/apns` |
+
+<details>
+<summary>历史记录 · 合并 #940 之前的手机后端和验收范围</summary>
+
+旧后端已删除。下表及两次 Android 验证仅适用于当时的实现。
 
 | 范围 | 内容 |
 |---|---|
@@ -395,29 +416,31 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 - 曾实现并实测过 FCM（`push/fcm`）与 UnifiedPush/Web Push（`push/webpush`）通道，因需要中转服务或额外安装分发器而移除。Miya 改用 `KeepRunning` 保持自己的 tailcat 连接收通知。
 - 已在 API36 模拟器验证前台服务、后台保活和本地通知点击；自定义推送通道的注册路径只验证了编译。
 
-### B. 对上游的扩展（保留；通用的可以提交上游）
+</details>
 
-| 功能 | 位置 | 备注 |
+### B. 桌面与通用扩展
+
+| 范围 | fork 增加的能力 | 代码位置 |
 |---|---|---|
-| `desktopcontrol` | `plugins/desktopcontrol` | 从 Miya 下沉的 macOS 显示器/窗口、ScreenCaptureKit JPEG、键鼠、AX 对话框与 gamma 遮屏；纯 Go，无网络入口，授权与租约由使用方负责 |
-| `Network.PathStatus` / `OnPathChanged` | `network_path.go` | 通过可选接口 `platform.NetworkPathSource` 扩展上游的 `NetworkModule` |
-| `Router.History` / `Transitioning` / JSON 持久化 | `ui/router*.go` | 重置和边缘手势控制已采用上游 API |
-| imagepicker `Recent` / `Export` | `plugins/imagepicker` | iOS 列出相册最近的照片和视频（缩略图），按 ID 导出原文件；需要相册权限（`NSPhotoLibraryUsageDescription`），Android 暂报 NoMethod。**Miya 在用**（手机输入框面板第一排）。通用，可以提交上游 |
-| `DecodeBitmapSize` | `ui/bitmap.go` | 按显示尺寸解码；依赖上游的 `Bitmap.remake` |
-| `LastInput` | `input.go` | 本应用最后一次输入；不同于上游的系统空闲时间 `Power.IdleTime` |
-| `audiocapture.Options.IOSBuiltInMic` | `plugins/audiocapture` | Miya 的语音输入要求 iOS 内置麦克风，避免蓝牙通话输入 |
-| `Updater.SetKeepPreviousBundles` | `updater.go`、`updater_rollback.go` | macOS 确认更新成功后保留旧包，供仍运行的后台进程读取资源 |
-| `updater.InstallUpdate` | `plugins/updater/install.go` | 供远程控制端调用 |
-| `FrameReading` / `FrameAverage` / `HeapReadingNow` | `ui/diagnostics.go` | 上游没有这些 API |
-| frame-why 诊断（`MYGO_FRAME_WHY`）、`LoopFPS` | `internal/framewhy`、`ui/framewhy.go` | 提交 `fae3d440` |
-| `PersistState`、`OnFirstFrame`、`ui.Startup` | `app_state.go`、`first_frame.go`、`ui/startup.go` | 上游的 `WindowStateStore` 只保存窗口状态 |
-| 终端：`AdaptiveColors`、`OnRenderEvent`、`CopyRawText`、`SelectedText`、`SelectAll` | `plugins/terminal` | `AdaptiveColors` 使用上游的 `contrasted`/`luminance`/`contrast` |
-| 终端：`SelectOnDrag` | `plugins/terminal` | **Miya 在用**（`view_panel.go`）；上游的做法是按住 Shift 拖动 |
-| 终端：远程固定网格（`FixedCols`、`FitToView`、`ReadScreen`、`SetInputEnabled`、`resume`） | `plugins/terminal` | 当前没有使用方 |
-| 终端：TUI 硬换行与缩进续行的路径识别（`hardWrappedFileAt`） | `plugins/terminal/links.go` | 依赖 `vt.RowsJoined`、`RowText`；通过适配层 `matchLink` 调用上游的 `urlAt`/`pathAt` |
-| 终端：快照保留软换行和超链接目标 | `internal/vt/snapshot_links.go` | 提交 `c55486a2` |
-| `internal/probe` | 性能探针 | 主要用于 Android |
-| `automation.Start` | `plugins/automation` | 共享库宿主可在建窗前显式启用自动化；运行时 Unix socket 限于私有目录，复用现有 inspector 开关 |
+| macOS 桌面控制 | 枚举显示器、窗口和应用信息，使用 ScreenCaptureKit 截图（macOS 14+），发送键鼠输入，读取对话框静态文字和操作按钮，检查锁屏状态、唤醒和遮屏。插件不开启网络服务，使用方负责授权 | [plugins/desktopcontrol](plugins/desktopcontrol/README.md) |
+| 终端交互 | 自适应配色、渲染事件、主屏和全屏程序拖选、选区定位、原文复制、软键输入、识别跨硬换行的路径 | `plugins/terminal` 的 `AdaptiveColors`、`OnRenderEvent`、`SelectOnDrag`、`SelectOnDragInAltScreen`、`SelectionAnchor`、`SelectedText`、`SelectAll`、`CopyRawText`、`SendKey`、`links.go` |
+| 远程终端 | 固定源端行列、缩放适配视图、读屏和输入开关。支持恢复软换行、超链接目标和阅读位置，含软换行的长历史仍有行数问题 | `plugins/terminal` 的 `FixedCols`、`FixedRows`、`FitToView`、`ReadScreen`、`SetInputEnabled`、`resume.go`、`internal/vt/snapshot_links.go` |
+| 更新 | 复用更新会话安装指定版本，调用方决定何时重启。macOS 可在确认更新后保留旧包，供后台进程读取资源 | `plugins/updater.InstallUpdate`、`Updater.SetKeepPreviousBundles` |
+| 路由 | 读取历史、查询过渡状态、用 JSON 保存和恢复前进与后退历史 | `ui/router.go` 的 `History`、`Transitioning` 和 `ui/router_state.go` |
+| UI 与图片 | 迷你趋势图。图片先完整解码，再按目标尺寸逐级减半 | `ui/chart.Sparkline`、`ui.DecodeBitmapSize` |
+| 生命周期与启动 | 前后台回调、应用状态持久化、首帧通知和启动页淡入淡出 | `lifecycle.go`、`PersistState`、`Window.OnFirstFrame`、[ui.Startup](docs/ui/startup.md) |
+| 任务与数据 | 异步任务和轮询、可取消的后台工作、分代缓存、跨进程文件与 JSON 快照、时间序列。`backgroundtask` 只协调任务执行，系统调度由 `plugins/background` 负责 | `NewTask`、`NewPoller`、`async`、`backgroundtask`、`generationcache`、`sharedstore`、`timeseries` |
+| 诊断与帧率 | 帧耗时与阶段统计、堆内存读数。`MYGO_FRAME_WHY` 统计帧数并记录 `Window.Update` 和 `Window.Invalidate`。窗口失活时将 `Painter.AnimationFrameRate` 请求的正帧率减半 | `ui/diagnostics.go`、`ui/framestats.go`、`internal/framewhy`、`ui/framerate.go` |
+| 渲染和输入修正 | Metal 连续圆角阴影计算优化、Core Text 属性缓存和 iOS 字重处理、macOS 触控板的间接指针事件上报为鼠标 | `internal/gpu/metal/shader.metal`、`internal/text/coretext_darwin.go`、`internal/darwin/surface.go` |
+
+#### 当前限制
+
+- `plugins/speech` 可注册并选择自定义识别服务。当前手机宿主没有接入默认的 Apple 识别服务。旧根包的 App Group、后台刷新和设备端 Live Activity 接口也返回不支持。
+- `Network.PathStatus` 和 `OnPathChanged` 缺少 `platform.NetworkPathSource` 实现，返回 `ErrUnsupported`。普通网络状态使用 `Network.Status` 和 `OnChanged`。
+- 后端未调用 `platform.NoteInput`，`LastInput()` 只返回零值。当前没有 `LoopFPS`，`internal/probe` 也没有接入渲染路径。
+- 自动化在启用 inspector 的构建中通过 `MYGO_AUTOMATION` 开启。`automation.Start` 仅在 `mygo_noinspector` 构建中定义，调用会返回错误。
+- `plugins/terminal/mygo-plugin.json` 只列出桌面版 `libghostty-vt`。终端的触摸和软键接口不包含手机原生库。终端的 `textContext()` 尚未接入输入法。
+- Android 的应用角标处理为空，相册 `Recent` 和 `Export` 仅有 iOS 实现。手机本地通知尚未把 `DelaySeconds`、`Badge`、`Data` 传给宿主。
 
 ### C. 上游 PR
 
@@ -434,10 +457,13 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | [#3925](https://github.com/egoist/mygo/pull/3925) 关闭内置边缘滑动返回 | [`8e7109c4d`](https://github.com/egoist/mygo/commit/8e7109c4df6ab7636eee014a4708c69839beabb6) | `Router.DisableEdgeSwipe` 取代 fork 的 `DisableBackGesture`，保留返回键、`BeginBack`、Android 预测返回及系统栈手势 |
 | [#3926](https://github.com/egoist/mygo/pull/3926) 短内容回弹 | [`3ce7698fc`](https://github.com/egoist/mygo/commit/3ce7698fcf1438ab17cc0684ba38006c64c039fb) | `Element.AlwaysBounce()` 沿容器的滚动方向生效，支持横向、纵向和双向。非滚动 `Placer` 不会再调用空的 `onScroll` |
 
-- #1525（`desktopcontrol`）已关闭，插件及 `RunPrivacy` 仍由 fork 维护。
+以下 PR 已关闭，未直接合并。
+
+- [#1076](https://github.com/egoist/mygo/pull/1076)（zsh shell integration）已关闭。上游在 [#1077](https://github.com/egoist/mygo/pull/1077) 修改后合入。
+- [#1525](https://github.com/egoist/mygo/pull/1525)（`desktopcontrol`）由 egoist 于 2026-12-10 关闭。[维护者说明](https://github.com/egoist/mygo/pull/1525#issuecomment-7577772003)，控制其他应用的窗口和注入输入属于特定应用需求，使用 purego 调用公开系统 API 即可独立成包，无需修改 MyGo。显示器和窗口截图计划由官方插件 [#1785](https://github.com/egoist/mygo/pull/1785) 提供。截至 2026-12-17，该 PR 仍未合并。当前 fork 保留 `desktopcontrol` 及 `RunPrivacy`。
 - #1571（loading 帧率）已关闭。上游另以 #3251 提供了 `FrameRate`，2026-12-12 同步时已采用。
 
-已被上游合并的 fork 改动：#928（macOS 空闲唤醒）、#1057（CJK 强调）、#1058（链接实线下划线）、#1077（zsh shell integration，上游在其基础上做了修改）、#1305（同步更新在 1 秒后放行，2026-11-06 同步时 `view.go` 取上游，两边的测试都保留）、#1530（macOS 原生 popover 跟随应用外观，2026-11-09 合并；同步时自动合并在 `showPopover` 里留下了 fork 和上游各一份 `setAppearance`，删掉 fork 那份，`popover.go` 与上游一致）、#1302（终端链接识别：Unicode 路径、带引号的路径、`(行,列)` 和 `#L行C列`，2026-11-07 同步时改用上游，见下表）。
+已被上游合并的 fork 改动：#928（macOS 空闲唤醒）、#1057（CJK 强调）、#1058（链接实线下划线）、#1305（同步更新在 1 秒后放行，2026-11-06 同步时 `view.go` 取上游，两边的测试都保留）、#1530（macOS 原生 popover 跟随应用外观，2026-11-09 合并；同步时自动合并在 `showPopover` 里留下了 fork 和上游各一份 `setAppearance`，删掉 fork 那份，`popover.go` 与上游一致）、#1302（终端链接识别：Unicode 路径、带引号的路径、`(行,列)` 和 `#L行C列`，2026-11-07 同步时改用上游，见下表）。
 
 已关闭、未合并：#1301（窗口空闲时释放文本 shaping 临时缓冲区，2026-11-06 关闭）。上游的 `01dfd8ed` 已经加了 `System.ReleaseShaping`，并在 `windowHost.idle()` 中调用，和 fork 的 `ReleaseScratch` 用的是同一个挂点。idlemem 实测这部分收益不到 1%（59.4 → 58.9 MB）。2026-11-06 同步时已删掉 fork 的 `ReleaseScratch` 和 `ui/window.go` 中的 `textLayouts`，改用上游的实现（规则 1）。Core Text 属性缓存和 `lineCarets` 的改动没有单独提交。
 
@@ -462,19 +488,25 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 此外，滚动条策略在更早的合并中已经采用上游的“悬停时显示”和 `KeepScrollbars`。`93e7fb70`（延迟帧计时）优化的是 fork 自己的 API，不是上游的。
 
-## 待提交上游的候选（尚未提交）
+## 下一批上游 PR 候选
 
-- reflow 后上游的搜索保留了匹配，但丢失了选中状态（查找栏显示“0 of 1”）。
-- `fae3d440`：frame-why 诊断和 `LoopFPS`（提交时去掉 `AGENTS.md` 的改动）。
-- Metal 连续阴影捷径：补丁在 `~/.cache/mygo-pr/metal-continuous-shadows.patch`。和上游 #910 的 shader 一起编译后，float16 结果比完整公式差 3 ULP（测试只允许 1 ULP），不是编译器版本造成的，需要调整 shader 写法。
+2026-12-17，已提交的四项移至[上游 PR](#c-上游-pr)。以下候选尚需补充验证。
+
+### 需要先处理的边界
+
+- **终端搜索**。调整高度即可使当前选中项从 2/3 变成 0/3，下一次搜索跳到 1/3。[#3914](https://github.com/egoist/mygo/pull/3914) 只修复宽字符高亮。按序号逐项恢复的原型能复现正确结果，但耗时随匹配数量增长。需处理异步搜索、历史变化和大结果集。
+- **终端免 Shift 拖选**。只开启 `SelectOnDrag` 时，备用屏仍会截获右键。先补左右键、滚轮、Alt 和 Shift 的透传测试，再单独提交左键拖选。选区文本和锚点已由 [#3747](https://github.com/egoist/mygo/pull/3747) 跟进。
+- **终端快照**。含软换行的长历史在恢复时会多补空行。10 列、5 行的测试中，包含历史的总行数从 31 变为 46。需先验证 `VT` 与 `padRows` 对逻辑行和屏幕行的计算。
+- **Metal 连续圆角阴影**。本机离屏基准的小圆角密集场景耗时下降约 8.5%，普通卡片收益较小。扩展场景仍有 1 ULP 的 float16 差异，提交前需核对上游像素一致性要求。
+- **帧诊断**。`MYGO_FRAME_WHY` 仅追踪部分刷新来源。先明确多窗口统计范围，避免把 `phaseAnimate` 全部记为构建耗时。
+
+滚轮在边界快速反向的问题 [#3619](https://github.com/egoist/mygo/issues/3619) 已有 [#3620](https://github.com/egoist/mygo/pull/3620) 跟进，避免重复提交。
 
 已核实**不是**上游问题、不要再提的：渲染路径日志滞后（`d2a71494`）；`FrameAverage` 计时开销（fork 自己的 API）；滚动条“滚动时才显示”（和上游设计冲突，已放弃）；`ea1f3508`（ListState 第二次布局：上游只有 reveal 会在同一遍里再次调用 `remember`，而 reveal 一定会移动滚动偏移，`movedIn` 必然请求下一帧，所以 bug 被掩盖，写不出在上游失败的测试，2026-11-09 核实）；`508037e1`（facade 把 nil 回调包装成非 nil：上游 #239 之后，只有需要 `makeContext`/`wrapElement` 转换的 13 处回调还会包装，对应的核心实现都不把 nil 当作合法输入；出现 panic 的 `InputModifiers` 和 `Services.Blur` 都是 fork 独有的 API，2026-11-09 核实）。
 
-## 已知问题
+## 历史验证注意事项
 
-- `android/jni/jni_textinput.go` 没有经过 gofmt。
-- 上游 macOS 的 GUI 测试不稳定（`TestPanel`、`TestContentWindowResizeRightAfterFrame` 等待超时），上游 `main` 本身也会失败；PR 中 macOS 任务失败时先对照上游 `main`。
-- 用 `go build` 单独链接 `examples/ios-native` 会缺少 `_MyGoBackgroundRefresh*` 符号，这些符号由 `mygo build` 打包时链接；检查 iOS 代码时用 `go build ./internal/ios` 和 `go vet`。
+旧版 macOS GUI 测试曾遇到 `TestPanel`、`TestContentWindowResizeRightAfterFrame` 等待超时。若再次失败，先在相同条件下对照当前上游版本复现。
 
 ## 工作流程
 
@@ -509,7 +541,7 @@ git push origin main                                # 快进推送，不用 forc
 1. 在 `upstream/main` 上建 worktree（`git worktree add -b pr/<topic> ~/.cache/mygo-pr/<topic> upstream/main`），只移植通用部分，剥离移动端和 Miya 专用的代码。
 2. 先确认上游还没有同样的功能：搜索同名 API，并看相关目录在 fork 分叉后的 `git log`。
 3. 测试先在未修复的代码上失败、修复后通过；不依赖墙钟时间（用 `ui.Tester.Advance`、`internal/wait`）。
-4. 使用上游的 PR 模板。AI 披露写 “Claude Code with Claude Opus 5.5 (claude-opus-5-5)”；**“A human read every line” 留给用户本人勾选**；先建草稿 PR（`gh pr create -R egoist/mygo --draft --head daodao97:<branch>`）。
+4. 使用上游的 PR 模板。如实填写所用工具、完整模型名和使用范围。**“A human read every line” 留给用户本人勾选**。先建草稿 PR（`gh pr create -R egoist/mygo --draft --head daodao97:<branch>`）。
 5. 上游合并后，下次同步时那部分差异会以上游为准消失；把本文件对应的行移到“已被上游合并”。
 
 ### 重新统计本文件的数据

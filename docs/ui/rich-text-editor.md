@@ -39,16 +39,6 @@ richtext.Editor(doc, richtext.EditorOptions{
 The [notes example](../../examples/notes) is a notes app with a formatting
 toolbar, a link popover, the Format menu, and JSON persistence.
 
-## Custom input gestures
-
-`EditorOptions.OnInput` can consume an event before the editor handles it.
-Return false for normal text, keys and pointer events to keep ordinary editing.
-For a custom stationary touch hold, call `TouchSelection()` on the editor and
-consume `ui.InputLongPress`, then finish on `ui.InputPointerUp`, or abort when
-its `Canceled` is set. The shared UI owns the hold deadline and capture on
-all backends. On iOS the native text proxy continues supplying keyboard/IME
-input and selection handles, while pointer gestures stay in Go.
-
 ## Text
 
 A `richtext.Text` is an immutable value of paragraphs (`ParagraphStyle`) made

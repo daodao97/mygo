@@ -1,16 +1,28 @@
 # keyboardbar
 
-A row of keyboard actions for a phone's software keyboard, as a terminal's
-Tab, Esc and Ctrl keys, drawn with native UI's buttons (`ui`): they keep the
-focus of the input in use and the composition in it. `ModifierLatch` keeps
-software modifiers for `ui.Element.InputModifiers`.
+`keyboardbar.Bar` draws a row of buttons that preserve the input's focus
+and any text being composed. Place it last in a column filling the window
+so it sits above a phone's software keyboard. The Go-only plugin also
+works on desktops and in headless tests.
 
 ```go
-if field.Focused() {
-    keyboardbar.Bar(c, latch.Decorate(actions, modifierOf), &expanded, onAction)
+func terminalKeys(field ui.Element, onAction func(string)) {
+	ui.Show(field.Focused, func() {
+		expanded := ui.NewSignal(false)
+		keyboardbar.Bar([]keyboardbar.Action{
+			{ID: "tab", Label: "Tab"},
+			{Label: "More", Items: []keyboardbar.Action{
+				{ID: "esc", Label: "Esc"},
+			}},
+		}, expanded, onAction)
+	})
 }
 ```
 
-Draw it at the bottom of the page: phones lay the content out above the
-keyboard while it shows. Go only; it works on every platform, desktops and
-headless tests included.
+Tapping More toggles the panel above the row. Other buttons send their
+`ID` to `onAction`, or their `LongPressID` on a long press if configured.
+Pass `nil` for `expanded` if no action has `Items`.
+
+For software modifiers, call `ModifierLatch.Tap` to arm a modifier or
+`Lock` to keep it active. Read `Active()` when sending a key, then call
+`Consume()` to release one-shot modifiers.

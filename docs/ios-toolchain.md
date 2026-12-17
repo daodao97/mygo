@@ -1,5 +1,10 @@
 # iOS build and release tooling
 
+> **Historical guide.** The commands, signing settings and CI examples below
+> describe the fork's former Xcode project workflow. The current CLI builds
+> the Swift host directly. See [Building and publishing for phones](mobile/building.md)
+> and the [iOS configuration fields](configuration.md#ios).
+
 MyGo builds native Go UI for iOS using macOS, Xcode and a Go c-archive. Desktop
 builds continue to use `CGO_ENABLED=0`. App Store Connect export is local;
 building never uploads a build or assigns it to TestFlight testers.

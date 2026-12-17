@@ -1,62 +1,45 @@
 # APNs push notifications
 
-MyGo provides iOS notification delivery and an APNs sender for desktop apps or
-servers. A new application enables push in project configuration, imports its
-Apple key once on the sender host, and opens the configured provider. It does
-not need its own config loader, JWT implementation or macOS Keychain commands.
+Use the [push plugin](mobile/plugins.md#official-plugins) on phones to register
+for notifications. This fork also provides `github.com/egoist/mygo/push/apns`
+for desktop apps and servers that send them. Keep the provider key on the sender.
 
 ## Configure a project
 
-Add the push switch alongside the application's existing signing identity:
-
-```json
-{
-  "name": "My App",
-  "identifier": "dev.example.app",
-  "ios": {
-    "developmentTeam": "YOURTEAMID",
-    "pushNotifications": true
-  }
-}
-```
-
-The same `ios.pushNotifications` field is available in `mygo.config.ts`.
-The CLI generates `aps-environment=development` unless `ios.entitlements`
-explicitly supplies a value. The switch configures signing; it does not request
-notification permission or automatically send device tokens anywhere.
-
-In Apple Developer, enable Push Notifications for this App ID, use a matching
-provisioning profile, and create an APNs key authorized for this topic and
-its environment. Apple account configuration is separate from MyGo; the CLI
-never creates keys or changes capabilities on your behalf.
+Import `github.com/egoist/mygo/plugins/push` in the phone app. On iOS, enable
+Push Notifications for its App ID and use a provisioning profile containing
+`aps-environment`. The CLI checks the plugin's entitlement against the profile
+when signing. See [Building and publishing for phones](mobile/building.md).
 
 ## Import the sender key once
 
-Run in the project directory on the desktop/server that sends notifications:
+On the sender host, call `apns.ImportProvider` with the contents of your APNs
+`.p8` file and a private data directory. For `mygo.App.PushProvider()`, use
+the directory returned by `mygo.App.Path(mygo.PathUserData)`. A standalone
+sender can choose its own directory and pass it to `apns.OpenProvider`.
 
-```sh
-go tool mygo push setup /private/path/AuthKey_YOURKEYID0.p8
-go tool mygo push status
+```go
+key, err := os.ReadFile(keyPath)
+if err != nil {
+    return err
+}
+return apns.ImportProvider(dir, apns.ProviderConfig{
+    TeamID: teamID, KeyID: keyID, Topic: bundleID,
+    Environment: apns.Sandbox,
+}, key)
 ```
 
-The command reads Bundle ID and Team ID from project configuration. It infers
-Key ID from Apple's `AuthKey_KEYID.p8` filename. If the file was renamed, use
-`push setup -key-id YOURKEYID0 /private/path/key.p8`.
+Use the mobile app's bundle identifier for `Topic`. Set `Environment` to
+`apns.Production` for production tokens. The current CLI has no `mygo push`
+subcommands.
 
-On macOS the key is saved in the login Keychain, under `<bundle-id>.apns` with
-Key ID as the account. On Linux it is stored in an owner-only file. Managed key
-import is not implemented on Windows or iOS; the low-level `apns.New` sender
-can still use credentials supplied by a host's own secret manager.
+On macOS the importer saves the key in the login Keychain under
+`<bundle-id>.apns` with the key ID as the account. On Linux it writes an
+owner-only file. On Windows or a host with its own secret manager, supply
+credentials directly to `apns.New`.
 
-Provider metadata lives in `push-config.json` in the application's user-data
-directory (`~/Library/Application Support/My App` on macOS). It contains no
-private key bytes. Setup does not copy the key into resources, project config,
-build output or the mobile bundle. Keep the downloaded key in a secure backup.
-
-Flags precede the key path. Use `-team TEAMID` to override the project's team,
-`-dev` for the separate `My App Dev` data directory used by `mygo dev`, or
-`-data-dir /private/sender-data` to configure a headless/remote host. Run setup
-on that host; importing on the build Mac does not provision another computer.
+The importer writes provider metadata to `push-config.json` in the chosen
+directory. The metadata contains no private key bytes.
 
 ## Send from a desktop or server
 
@@ -167,82 +150,40 @@ updates, and the content shown by its widget.
 
 ## Register and receive on iOS
 
-Before `App.Run`, register `App.OnPushToken`, `App.OnPushRegistrationError` and
-`App.OnNotification`. After the app becomes Active, request visible notification
-permission with `Permissions.Request(PermissionNotifications)`, then call
-`App.RegisterPushNotifications`. Permission requests may fail during
-`WhenReady` because UIKit has not activated the app yet. Use
-`App.OnDidBecomeActive`, guard concurrent requests, and retry on later activation.
+Call `push.Register(ctx)` off the main goroutine once the app is ready. It
+asks for notification permission and returns the current token. Send that
+token to your authenticated subscription endpoint on each launch. Register
+`push.OnToken` for changes as well. The plugin remembers the last token across
+launches, so an unchanged token produces no event. If both paths report the
+same token, keep a single subscription.
 
-Forward the latest token to your own authenticated subscription endpoint on every
-launch/update. Bind it to your user/device and notification preference. The
-provider key stays on the sender. On notification clicks, `event.Clicked` is true
-and `event.Data` contains the custom string fields; route to the corresponding
-application item once login/storage are ready. MyGo queues cold-launch responses
-until Go readiness, but application storage may still be loading asynchronously.
-
-`App.SetNotificationPresentationHandler` controls foreground banner/list/sound
-presentation and may return zero for an already visible item. It does not suppress
-system presentation in the background. For ordinary alert notifications,
-subscription authorization, opt-out, deduplication, routing and stale-token
-removal remain application policy. ActivityKit subscriptions can use the
-optional manager described above.
-See [iOS notification APIs](ios.md) for callbacks and platform details.
+Use `push.OnMessage` for incoming messages and `push.OnOpened` for taps. Both
+callbacks receive JSON on the main thread. Register the tap handler early and
+defer navigation until the app has loaded the user's data. This fork also
+offers `push.SetPresentation` on iOS to decide whether to show a notification
+while the app is in the foreground.
 
 ## Android
 
-MyGo bundles no Android push service. Two building blocks cover the common
-cases:
-
-- **Your own connection.** `mygo.Power.KeepRunning(reason)` starts a
-  foreground service whose ongoing notification shows `reason`, so the process
-  keeps running in the background and an application-owned connection can
-  deliver messages; show them with `mygo.NewNotification`, whose `OnClick` also
-  fires when the tap brings the app back. Call it while the app is in the
-  foreground (Android 12+ refuses to start foreground services from the
-  background) and call the returned release when done. A process the system or
-  the person ends is not restarted.
-- **A push channel of your own.** Implement `org.mygo.MygoPushChannel`
-  (`service`, `available`, `register`) in the Android host and list the classes,
-  in priority order, in the manifest:
-
-  ```xml
-  <meta-data android:name="org.mygo.push.channels" android:value="com.example.MyChannel" />
-  ```
-
-  `App.RegisterPushNotifications` tries them in order. Report an address with
-  `MygoPush.subscribed(ctx, service, token, data)`, a failure with
-  `MygoPush.failed` (the next channel is tried), and a message with
-  `MygoPush.received(ctx, json)`, where the JSON is
-  `{"v":1,"id":"…","title":"…","body":"…","group":"…","badge":3,"silent":false,"data":{…}}`.
-  Subscriptions arrive through `App.OnPushSubscription` (`Service`, `Token`,
-  `Data`), which iOS also fires with `{apns, token}`; foreground arrivals pass
-  through `SetNotificationPresentationHandler`, and taps arrive in
-  `App.OnNotification` with their data.
+The push plugin uses Firebase Cloud Messaging. Call
+`push.Configure(ctx, push.Firebase{...})` with the project's Firebase values
+before `push.Register(ctx)`. Use `push.OnToken`, `push.OnMessage` and
+`push.OnOpened` for changes, messages and taps. Send Android notifications
+through Firebase.
 
 ## Production and checks
 
-Development-signed device builds use Sandbox. TestFlight/App Store distribution
-uses Production. Configure a key authorized for the production environment and
-import it explicitly:
+Match the sender environment to the signed app's `aps-environment`.
+Development profiles use the sandbox. TestFlight and App Store builds use
+production. Use separate data directories and `apns.OpenProvider` instances
+when running both environments.
 
-```sh
-go tool mygo push setup -environment production /private/path/AuthKey_YOURKEYID0.p8
-```
-
-An explicit `ios.entitlements["aps-environment"]="production"` also changes the
-setup default. The final provisioning profile/signature determines the token's
-environment; a Release build alone does not imply Production. The managed store
-holds one environment per application data directory. Use separate `-data-dir`
-locations and `apns.OpenProvider` instances when running both environments.
-
-`push status` verifies local metadata and credential loading without contacting
-APNs. Complete real-device verification separately: permission and registration,
-foreground presentation/deduplication, background receipt, and notification click
-while the app is terminated. APNs acceptance is not proof that the device displayed
-or the user opened a notification. `*apns.Error` exposes provider failures; remove
-an Unregistered token only if it has not been refreshed after the error timestamp.
-Silent background execution callbacks are not implemented by MyGo.
+`apns.OpenProvider` verifies local metadata and credential loading without
+contacting APNs. Test permission and registration, foreground presentation,
+background receipt and taps after termination on a device. APNs acceptance
+alone cannot confirm delivery. Inspect `*apns.Error` for provider failures.
+Remove an unregistered token only if it has not been refreshed since the
+error timestamp.
 
 Apple references: [device registration](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns),
 [token authentication](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns),

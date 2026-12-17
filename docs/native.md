@@ -544,12 +544,10 @@ On Linux, `OnLockScreen` is called when the screen saver starts,
 which usually locks the screen, and `IdleTime` is 0 on desktops that do not
 report it.
 
-On iOS, `KeepAwake(reason, true)` prevents automatic screen dimming and locking
-while the scene is active. Release it when leaving the view that needs it.
-Overlapping requests remain effective until all are released. Inactive or
-background scenes restore automatic idle; a retained request resumes when
-the scene becomes active again. This does not grant background execution;
-`display=false` is a no-op on iOS.
+On iOS, `KeepAwake` disables the app's idle timer for either value of
+`display`. Each release turns the timer back on, so coordinate overlapping
+requests in the app. Use `KeepRunning` for time to finish work in the
+background.
 
 ## Now Playing and media keys
 

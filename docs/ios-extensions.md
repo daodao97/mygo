@@ -1,5 +1,10 @@
 # Native iOS extensions, shared files and system actions
 
+> **Historical guide.** This page describes the fork's former iOS host and
+> its generated extension targets. With the current CLI, build each extension
+> in Xcode and give `ios.extensions` the resulting `.appex` path.
+> See [App extensions](mobile/building.md#app-extensions).
+
 These features are opt-in. Applications without `ios.native` or `ios.extensions`
 keep the single-host build. No WidgetKit/AppIntents code is called by `App.Run`.
 Desktop applications keep their no-cgo build path.

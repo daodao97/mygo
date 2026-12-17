@@ -6,24 +6,13 @@ prefer, what to persist, and how to present it.
 
 ## Network paths
 
-On iOS, `Network.PathStatus()` and `Network.OnPathChanged(fn)` expose a lazy
-`NWPathMonitor`. Call them after `App.WhenReady`. `Known == false` means the
-first OS update has not arrived; it does not mean offline. The interface is
-`wifi`, `cellular`, `wired`, `other`, or `none`; `Expensive` and `Constrained`
-remain independent. Callbacks run on the UI thread; the returned unsubscribe is
-safe from any goroutine. Other platforms return `ErrUnsupported` for these
-extended methods; existing `Network.Status/OnChanged` APIs remain available.
+Use [`mygo.Network.Status()` and `mygo.Network.OnChanged`](native.md#network)
+for connectivity and metering. A network connection does not guarantee that
+a particular server will respond.
 
-A satisfied path is not an Internet reachability test. VPNs can change which
-interface appears selected; physical Wi-Fi/cellular policy belongs to the VPN's
-own path detector. There is no SSID collection or reachability polling.
-
-```go
-off, err := mygo.Network.OnPathChanged(func(p mygo.NetworkPathStatus) {
-    if p.Known && p.Online { /* retry eligible work */ }
-})
-if err == nil { mygo.App.OnQuit(off) }
-```
+The fork's `Network.PathStatus()` and `Network.OnPathChanged(fn)` require a
+backend that supplies detailed path events. Current backends, including iOS,
+return `mygo.ErrUnsupported` for these requests.
 
 ## Async work and polling
 
@@ -116,55 +105,32 @@ validation do not publish partially downloaded sets.
 
 ## iOS scheduled refresh
 
-Declare background refresh callbacks in `mygo.json`:
+Use the [background plugin](mobile/plugins.md#official-plugins) for work the
+system may run while the app is closed. Import
+`github.com/egoist/mygo/plugins/background`. Register the handler before
+`mygo.App.Run()` so it is available when the system starts the process for
+a task. Schedule it off the main thread.
 
-```json
-{
-  "identifier": "org.example.app",
-  "ios": {
-    "backgroundTasks": [{
-      "identifier": "org.example.app.refresh",
-      "prepare": "PrepareRefresh",
-      "run": "RunRefresh",
-      "cancel": "CancelRefresh",
-      "nextDelay": "NextRefreshDelay"
-    }]
-  }
-}
+```go
+background.Handle("sync", syncFeed)
+mygo.App.WhenReady(func() {
+    go func() {
+        err := background.Schedule(context.Background(), "sync", background.Options{
+            Every: 4 * time.Hour,
+        })
+        if err != nil {
+            log.Print(err)
+        }
+    }()
+})
 ```
 
-Callbacks are C-exported Go functions in an iOS cgo file: `void prepare(void)`,
-`int run(void)`, `void cancel(void)`, `double nextDelay(void)`. Nonzero run means
-success. A negative nextDelay disables scheduling; otherwise it is an earliest
-start delay in seconds, not a promised wakeup time. Keep any minimum retry
-interval and resource/URL policy in the app.
+The handler `syncFeed(ctx context.Context) error` should stop when its
+context is canceled. The system decides when to run it. Use
+`background.Cancel(ctx, "sync")` to cancel the schedule.
 
-The CLI adds BackgroundTasks.framework, `fetch`, permitted identifiers, and a
-portable native helper; the generated entry point registers tasks before
-`UIApplicationMain`. `ios.native.entryPoint` cannot be combined with this
-feature. Identifiers must be unique descendants of the application identifier;
-callback names must be C identifiers with consistent signatures.
-
-Use `backgroundtask.New(timeout, work)` for independent, cancellable workers:
-prepare calls `Worker.Prepare`, run calls `Worker.Run`, and cancel calls
-`Worker.Expire`. Expiration before Run is remembered; overlapping runs are
-rejected. Work must honor context cancellation. Prepare/cancel run on main and
-must be short; run and nextDelay use utility queues and cannot depend on the UI
-loop being ready (including a cold background launch).
-
-Call `mygo.ScheduleBackgroundRefresh(identifier)` after updating the schedule
-or entering background; it is safe before UI readiness and returns
-`ErrUnsupported` when the native helper/platform is unavailable. Unknown task
-identifiers are rejected. `mygo.LastBackgroundRefreshError(identifier)` reads
-the latest submission/registration error text (submission is asynchronous).
-Native callers can also use `MyGoScheduleBackgroundRefresh` from the generated
-`MyGoBackgroundRefresh.h`. Scheduling
-for each identifier is serialized; nextDelay may disable/cancel a pending
-request. The runtime records registration/submission errors through
-`MyGoBackgroundRefreshLastError(identifier)` (caller frees its UTF-8 string).
-Expiration calls cancel and completion reports failure after the worker exits;
-the runtime completes each accepted launch once and schedules the next request.
-The OS decides whether/when to launch; force-quitting, Background App Refresh
-settings and power policy affect eligibility. The simulator does not submit
-system refresh requests. Unit cancellation and SDK/build checks cannot prove
-that iOS will grant a future wakeup.
+The earlier iOS host used `ios.backgroundTasks` and C callbacks. The current
+CLI omits that integration. The legacy `mygo.ScheduleBackgroundRefresh` and
+`mygo.LastBackgroundRefreshError` functions return `mygo.ErrUnsupported` for
+valid identifiers. The fork's `backgroundtask.New(timeout, work)` remains
+available for applications that manage a cancellable worker themselves.

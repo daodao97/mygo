@@ -1,5 +1,10 @@
 # iOS native UI (experimental)
 
+> **Historical guide.** This page describes the fork's retired iOS host.
+> For current build commands, configuration and device APIs, start with
+> [Phones and tablets](mobile/README.md) and [Device APIs and plugins](mobile/plugins.md).
+> The measurements below apply to the earlier host.
+
 MyGo can package a Go `WindowOptions.Content` view in a UIKit application.
 The UI is drawn by MyGo with the shared layout, widgets, CoreText engine
 and Metal renderer, with a CPU fallback. It does not need a web frontend or
