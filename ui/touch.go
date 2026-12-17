@@ -520,9 +520,6 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 				}
 				axis = panY
 			}
-			if f.dragsPress(axis) {
-				return false
-			}
 			toward := dy
 			if axis == panX {
 				toward = dx
@@ -537,6 +534,9 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 					f.cancelPress()
 				}
 				f.pressOn(d)
+				return false
+			}
+			if f.dragsPress(axis) {
 				return false
 			}
 			t.panning = true
