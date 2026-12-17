@@ -981,11 +981,15 @@ the window's:
 
 ### Packages beyond `ui`
 
-`mygo migrate-ui` drops the `c` argument of every package's calls and
-moves `ui.Color` and the alignments to package `style`, but it knows
-little of the other packages' changes: style methods chained on their
-elements (`editor.View(st).Fill()`), pointers given to their widgets
-and polls such as `.Changed()` are left for you.
+`mygo migrate-ui` drops the `c` argument of calls across packages and
+moves `ui.Color` and the alignments to package `style`. When the directory
+you migrate includes both the caller and the component in the same Go
+module, it also recognizes exported functions returning `ui.Element`.
+For example, `widgets.Muted(c, msg).FontSize(12)` becomes
+`widgets.Muted(msg).Style(s.FontSize(12))`.
+
+Check style chains on elements from other modules (`editor.View(st).Fill()`),
+pointers given to their widgets and polls such as `.Changed()` by hand.
 
 #### Markdown (`ui/markdown`)
 
