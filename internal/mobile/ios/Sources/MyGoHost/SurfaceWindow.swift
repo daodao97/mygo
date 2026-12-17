@@ -201,6 +201,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
     }
 
     @objc private func tick(_ l: CADisplayLink) {
+        Host.shared.root.stepKeyboard(at: l.targetTimestamp)
         // Keep the link unpaused across consecutive frames so ProMotion stays
         // locked at 120 Hz while scrolling, dragging, or animating; pause on
         // the first idle tick once no finger is touching, or after a brief
@@ -217,6 +218,7 @@ final class SurfaceWindow: HostWindow, UITextInput, UIPointerInteractionDelegate
         idleTicks = 0
         frameWanted = false
         Go.send(Event.frame(id: id, time: l.targetTimestamp))
+        if Host.shared.root.isKeyboardAnimating { frameWanted = true }
     }
 
     // The views it holds, as web views: under its layer, whose frames are
