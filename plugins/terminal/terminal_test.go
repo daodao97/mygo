@@ -334,6 +334,39 @@ func TestScrollbarDrag(t *testing.T) {
 	}
 }
 
+// Where the desktop keeps scroll bars showing, the terminal's shows with
+// the pointer away, follows the output, and goes once the desktop hides
+// them again; a screen with no scrollback has none.
+func TestScrollbarFollowsPreference(t *testing.T) {
+	loadLib(t)
+	term, err := New(Options{Conn: newPipe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := newTester(func() { show(term) }, 400, 200)
+	shows := func(y int) bool {
+		img := tt.Image()
+		s := img.Bounds().Dx() / 400
+		return img.RGBAAt(395*s, y*s) != img.RGBAAt(380*s, y*s)
+	}
+	tt.SetPreferences(ui.Preferences{AlwaysShowScrollbars: true})
+	tt.Frame()
+	if shows(12) || shows(188) {
+		t.Error("the bar shows with no scrollback")
+	}
+	term.Feed([]byte(lines(0, 100, "line ")))
+	tt.Frame()
+	if !shows(188) || shows(12) {
+		t.Errorf("after output, the bar shows at the bottom %v and the top %v, want the bottom alone", shows(188), shows(12))
+	}
+	tt.SetPreferences(ui.Preferences{})
+	tt.Frame()
+	if shows(188) {
+		t.Error("the bar stayed once the desktop hides scroll bars")
+	}
+}
+
 // A match that wraps from a row above the viewport shows on the rows of it
 // that the viewport shows.
 func TestSearchWrappedMatch(t *testing.T) {
