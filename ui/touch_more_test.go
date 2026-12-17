@@ -173,6 +173,55 @@ func TestTouchDraggableAxisInScroll(t *testing.T) {
 	tt.FingerUp(Point{40, 51})
 }
 
+// A finger moving along a slider drags the slider even when the row
+// around it drags the same way. Moving up over it still scrolls a list.
+func TestTouchSliderInDraggableRow(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		inList, up bool
+	}{
+		{"across", false, false},
+		{"across in list", true, false},
+		{"up in list", true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			value := NewSignal(0.0)
+			off := NewSignal(Point{})
+			scroll := NewScrollState()
+			row := func() {
+				Row().Draggable(off, DraggableOptions{Axis: style.Horizontal}).Children(func() {
+					SliderBase(value, 0, 100).Style(style.Width(200), style.Height(80))
+				})
+			}
+			tt := NewTester(func() {
+				if !test.inList {
+					row()
+					return
+				}
+				ScrollView().TrackScroll(scroll).Style(style.Height(200)).Children(func() {
+					row()
+					Box().Style(tall)
+				})
+			}, 200, 200)
+			tt.FingerDown(Point{50, 60})
+			if test.up {
+				tt.FingerMove(Point{48, 40})
+				tt.FingerMove(Point{40, 20})
+				tt.FingerUp(Point{40, 20})
+				if value.Peek() != 25 || off.Peek().X != 0 || scroll.Y() <= 0 {
+					t.Errorf("slider %v, row %v, scroll %v, want only the list to scroll after the press", value.Peek(), off.Peek().X, scroll.Y())
+				}
+			} else {
+				tt.FingerMove(Point{150, 60})
+				tt.FingerUp(Point{150, 60})
+				if value.Peek() != 75 || off.Peek().X != 0 || scroll.Y() != 0 {
+					t.Errorf("slider %v, row %v, scroll %v, want 75, 0, 0", value.Peek(), off.Peek().X, scroll.Y())
+				}
+			}
+		})
+	}
+}
+
 // A finger drags a Draggable around what clicks inside it, which it then
 // does not click.
 func TestTouchDraggableAroundClickable(t *testing.T) {
