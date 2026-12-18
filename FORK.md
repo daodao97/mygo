@@ -2,11 +2,11 @@
 
 本仓库是 `egoist/mygo`（上游，remote `upstream`）的 fork，`daodao97/mygo`（remote `origin`；2026-11-09 曾更名为 `daodao97/mygo-mobile`，2026-11-18 改回 `daodao97/mygo`，旧地址重定向）。Go 模块路径仍是 `github.com/egoist/mygo`，不随仓库更名，以便合并上游。本文件记录两者的差异、处理规则和进行中的工作，供维护 fork 的 agent 先读。用文末的命令重新统计差异。
 
-## 快照（2026-12-17）
+## 快照（2026-12-18）
 
-- fork `main` 已合并 `upstream/main` 到 `c90acd8db`（含 `v1.0.0-beta.13`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
+- fork `main` 已合并 `upstream/main` 到 `7e4d10eb5`（含 `v1.0.0-beta.14`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- 本次同步后，fork 比上游多 207 个非合并提交，涉及 316 个文件，新增 28,321 行、删除 4,746 行。两批共[八个 PR](#c-上游-pr) 均已同步。
+- 本次同步后，fork 比上游多 209 个非合并提交，涉及 302 个文件，新增约 2.8 万行、删除约 4.7 千行。[十七个 PR](#c-上游-pr) 已合入上游并同步，[#3976](https://github.com/egoist/mygo/pull/3976) 已获批待 CI 通过后自动合入。
 
 当前功能和限制见[差异分类](#差异分类)。下方同步记录保留了各次合并时的实现和验证结果。
 
@@ -220,6 +220,16 @@
   - Miya 改用 `DisableEdgeSwipe`，在引用菜单回调中添加分隔线，并适配 #3460 的链接拖选逻辑。验证了抽屉导航、引用回复、移动端补丁应用和只读文本的长按选择。
   - macOS、Linux、Windows 无 cgo 构建，macOS 的 `mygo_appstore` 构建、相关包测试和生产标签 vet，以及 iOS、Android、js/wasm vet 和 Wasm 路由测试通过。Linux 专用 GL 测试已交叉编译，未在 Linux 运行。
   - macOS arm64 发布构建（`-buildvcs=false`）中，`hello` 保持 10,072,738 字节，`counter-native` 从 9,830,866 增至 9,847,778 字节。链接依赖与符号对比显示新增了上游的滚动条布局与闪现计时逻辑，同期上游原生示例增加 16,944 字节。
+- 2026-12-18 同步上游 54 个提交（`c90acd8db..7e4d10eb5`，含 `v1.0.0-beta.14`），解决 9 个文件的冲突。新合入上游的 9 个 PR（`#3967`–`#3971`、`#3974`、`#3975`、`#3977`、`#3978`）均按规则 1 采用上游最终实现：其中 `App.swift` 采用上游升级后的 `KeyboardSpring`/`CASpringAnimation` 逐帧键盘动画，`internal/mobile/services.go` 采用按 `Backend` 实例隔离的 `badge` 字段，`plugins/updater/session.go` 保留 fork 的 `candidate` 字段并采用上游简化后的 `Respond`，`plugins/audiocapture/ios/AudioCapturePlugin.swift` 保留 fork 的 `preferredBuiltInMic` 并采用上游的中断监听与清理，`README.md` 保留 fork 版本。`go generate ./internal/mobile/wire` 零差异，`internal/uimigrate/uiapi.go` 已按合并后的 API 重新生成。
+  - 对照新增功能：上游 `#4005` 给 `plugins/camera` 新增 `ReadCodes`（从图片读取二维码），fork 的 `plugins/scanner` 目前仍保留独立扫码流程，后续可评估收敛其图片扫码路径。`#3958` 将 `mygo.Secrets.Set` 签名改为 `Set(string, []byte, ...SecretOptions) error`，下游 `../Miya` 用临时 `go.work` 编译时 `internal/mobile/mobile.go:344` 的 `cache.SecretStore` 接口赋值需要同步适配（本次未改动 Miya）。
+  - 验证：macOS、Linux、Windows 的 `CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go vet -tags mygo_noinspector ./...`，`js/wasm` vet，`go fix -slicesbackward=false -stditerators=false -diff ./...`，iOS（Xcode iphoneos SDK）与 Android（NDK 30）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet，iOS Swift 宿主与插件 typecheck，核心/UI/移动端/文本/CLI（`-short`）及受影响插件的 Go 测试（22 个包），以及 Bun 构建、315 项测试与 `tsc --noEmit` 全部通过。
+  - arm64 发布体积（`-trimpath -tags mygo_noinspector -ldflags '-s -w -X github.com/egoist/mygo.production=1'`，Windows 另加 `-H=windowsgui`，`-buildvcs=false`）：
+
+    | 平台 | counter-native 同步前 → 后（字节） | hello 同步前 → 后（字节） |
+    |---|---:|---:|
+    | macOS | 9,847,778 → 9,898,722（+50,944） | 10,072,738 → 10,090,402（+17,664） |
+    | Linux | 9,634,055 → 9,634,055（不变） | 9,634,055 → 9,634,055（不变） |
+    | Windows | 10,167,296 → 10,196,992（+29,696） | 9,985,024 → 9,987,584（+2,560） |
 
 ## 规则
 
@@ -375,13 +385,13 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 | 范围 | fork 增加的能力 | 代码位置 |
 |---|---|---|
-| 布局与输入 | 内容延伸到安全区、键盘逐帧动画、编辑菜单及选区与键盘的协调、输入附件栏 | `WindowOptions.ExtendIntoSafeArea`、`internal/mobile`、`plugins/keyboardbar` |
+| 布局与输入 | 内容延伸到安全区、输入附件栏 | `WindowOptions.ExtendIntoSafeArea`、`plugins/keyboardbar` |
 | 触摸 | 双指手势、手指模拟指针拖动、滚动收起键盘、清除焦点 | `ui/touch.go` 的 `OnGesture`、`TouchPointer`、`KeyboardDismiss` 和 `ui/services.go` 的 `Context.Blur` |
 | 浏览器与扫码 | iOS 使用系统 Safari 视图和实时二维码扫描。Android 使用 Custom Tab，从拍照或相册图片识别二维码 | `plugins/browser`、`plugins/scanner` |
 | 网络 | iOS 通过 HTTPS 请求预热网络访问，Android 从系统枚举网络接口 | `plugins/network` 的 `Prepare`、`Interfaces` |
-| 相册与录音 | iOS 列出最近照片和视频、获取缩略图和导出原文件，录音可指定内置麦克风并处理中断 | `plugins/imagepicker` 的 `Recent`、`Export` 和 `plugins/audiocapture` 的 `Options.IOSBuiltInMic` |
+| 相册与录音 | iOS 列出最近照片和视频、获取缩略图和导出原文件，录音可指定内置麦克风 | `plugins/imagepicker` 的 `Recent`、`Export` 和 `plugins/audiocapture` 的 `Options.IOSBuiltInMic` |
 | 生物识别 | 细分认证失败的错误类型 | `plugins/biometrics` |
-| 通知 | iOS 控制前台通知是否显示，设置应用角标 | `plugins/push.SetPresentation`、`App.SetBadgeCount` |
+| 通知 | iOS 控制前台通知是否显示 | `plugins/push.SetPresentation` |
 | 推送发送端 | 在桌面或服务器上发送 APNs 通知和管理 Live Activity 更新 | `push/apns` |
 
 <details>
@@ -431,7 +441,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | 生命周期与启动 | 前后台回调、应用状态持久化、首帧通知和启动页淡入淡出 | `lifecycle.go`、`PersistState`、`Window.OnFirstFrame`、[ui.Startup](docs/ui/startup.md) |
 | 任务与数据 | 异步任务和轮询、可取消的后台工作、分代缓存、跨进程文件与 JSON 快照、时间序列。`backgroundtask` 只协调任务执行，系统调度由 `plugins/background` 负责 | `NewTask`、`NewPoller`、`async`、`backgroundtask`、`generationcache`、`sharedstore`、`timeseries` |
 | 诊断与帧率 | 帧耗时与阶段统计、堆内存读数。`MYGO_FRAME_WHY` 统计帧数并记录 `Window.Update` 和 `Window.Invalidate`。窗口失活时将 `Painter.AnimationFrameRate` 请求的正帧率减半 | `ui/diagnostics.go`、`ui/framestats.go`、`internal/framewhy`、`ui/framerate.go` |
-| 渲染和输入修正 | Metal 连续圆角阴影计算优化、Core Text 属性缓存和 iOS 字重处理、macOS 触控板的间接指针事件上报为鼠标 | `internal/gpu/metal/shader.metal`、`internal/text/coretext_darwin.go`、`internal/darwin/surface.go` |
+| 渲染和输入修正 | Metal 连续圆角阴影计算优化、Core Text iOS 字重与字体平滑回退 | `internal/gpu/metal/shader.metal`、`internal/text/coretext_darwin.go` |
 
 #### 当前限制
 
@@ -444,7 +454,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ### C. 上游 PR
 
-2026-12-17，以下八个 PR 已合入上游并同步到 fork。当前没有待合并的 fork PR。
+2026-12-17～2026-12-18，以下十七个 PR 已合入上游并同步到 fork。
 
 | PR | 上游合并提交 | 同步结果 |
 |---|---|---|
@@ -456,6 +466,21 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | [#3924](https://github.com/egoist/mygo/pull/3924) 重置路由历史 | [`3758381fa`](https://github.com/egoist/mygo/commit/3758381fa2830b83d49372086d3db78d95c5a687) | `Router.Reset` 清空应用内前进和后退记录，复用当前页时也清理旧页面、定时器和侧滑预览。浏览器仍可访问其他地址 |
 | [#3925](https://github.com/egoist/mygo/pull/3925) 关闭内置边缘滑动返回 | [`8e7109c4d`](https://github.com/egoist/mygo/commit/8e7109c4df6ab7636eee014a4708c69839beabb6) | `Router.DisableEdgeSwipe` 取代 fork 的 `DisableBackGesture`，保留返回键、`BeginBack`、Android 预测返回及系统栈手势 |
 | [#3926](https://github.com/egoist/mygo/pull/3926) 短内容回弹 | [`3ce7698fc`](https://github.com/egoist/mygo/commit/3ce7698fcf1438ab17cc0684ba38006c64c039fb) | `Element.AlwaysBounce()` 沿容器的滚动方向生效，支持横向、纵向和双向。非滚动 `Placer` 不会再调用空的 `onScroll` |
+| [#3967](https://github.com/egoist/mygo/pull/3967) macOS 触控板鼠标类型 | [`286be118a`](https://github.com/egoist/mygo/commit/286be118a) | `internal/darwin/surface.go` 采用上游实现，不再将 `NSEventSubtypeTouch` 映射为 `PointerTouch` |
+| [#3968](https://github.com/egoist/mygo/pull/3968) 图标放大双线性采样 | [`c9d313e38`](https://github.com/egoist/mygo/commit/c9d313e38) | `cmd/mygo/icon.go` 与 `icon_test.go` 与上游一致 |
+| [#3969](https://github.com/egoist/mygo/pull/3969) Core Text 属性缓存 | [`876d5cdc0`](https://github.com/egoist/mygo/commit/876d5cdc0) | `newTypesetter` 命中缓存时跳过重建与临时 `CFString` 分配，测试取上游 |
+| [#3970](https://github.com/egoist/mygo/pull/3970) iOS 编辑菜单与键盘修复 | [`8bce32408`](https://github.com/egoist/mygo/commit/8bce32408) | `SurfaceWindow.swift` 与上游完全一致 |
+| [#3971](https://github.com/egoist/mygo/pull/3971) iOS 键盘逐帧动画 | [`cb1e03fc5`](https://github.com/egoist/mygo/commit/cb1e03fc5) | `App.swift` 采用上游升级后的 `KeyboardSpring` 动画实现 |
+| [#3974](https://github.com/egoist/mygo/pull/3974) 更新会话防重复响应 | [`84d8efeba`](https://github.com/egoist/mygo/commit/84d8efeba) | `plugins/updater/session.go` 采用上游简化后的 `Respond`，保留 fork 的 `candidate` 字段 |
+| [#3975](https://github.com/egoist/mygo/pull/3975) `TestDevLaunch` 就绪等待 | [`b39c8ae0c`](https://github.com/egoist/mygo/commit/b39c8ae0c) | `cmd/mygo/dev_test.go` 与上游一致 |
+| [#3977](https://github.com/egoist/mygo/pull/3977) iOS 录音中断处理 | [`75fff4cfa`](https://github.com/egoist/mygo/commit/75fff4cfa) | `AudioCapturePlugin.swift` 采用上游中断监听与停止清理，保留 fork 的 `preferredBuiltInMic` |
+| [#3978](https://github.com/egoist/mygo/pull/3978) 移动端 `App.SetBadgeCount` | [`d92d206b2`](https://github.com/egoist/mygo/commit/d92d206b2) | 采用上游按 `Backend` 隔离的 `badge` 实现与三端 wire 协议 |
+
+进行中的 PR：
+
+| PR | 状态 | 分支 | 内容 |
+|---|---|---|---|
+| [#3976](https://github.com/egoist/mygo/pull/3976) | Ready（已获批，待 CI 通过自动合入） | `pr/bench-packages-filter` | `scripts/bench.ts` 按 Go 构建约束过滤基准测试包并暴露真实包错误 |
 
 以下 PR 已关闭，未直接合并。
 
