@@ -220,6 +220,8 @@ func tccStatus(v int) Status {
 	switch v {
 	case tccNotDetermined:
 		return NotDetermined
+	case tccRestricted:
+		return Restricted
 	case tccAuthorized:
 		return Granted
 	}
@@ -334,10 +336,35 @@ func usageDescription(keys ...string) error {
 }
 
 var (
-	eventStore     objc.ID // kept: a request dies with its store
-	centralManager objc.ID // kept: Bluetooth asks while it lives
-	requestMu      sync.Mutex
+	eventStore objc.ID // kept: a request dies with its store
+	requestMu  sync.Mutex
 )
+
+func nsErrorText(nsErr objc.ID) error {
+	if nsErr == 0 {
+		return nil
+	}
+	var (
+		domain string
+		code   int
+		desc   string
+	)
+	withPool(func() {
+		domain = goString(nsErr.Send(sel("domain")))
+		code = objc.Send[int](nsErr, sel("code"))
+		desc = goString(nsErr.Send(sel("localizedDescription")))
+	})
+	switch {
+	case domain != "" && desc != "":
+		return fmt.Errorf("permissionflow: %s (%s code %d)", desc, domain, code)
+	case domain != "":
+		return fmt.Errorf("permissionflow: request failed (%s code %d)", domain, code)
+	case desc != "":
+		return fmt.Errorf("permissionflow: %s", desc)
+	default:
+		return errors.New("permissionflow: request failed")
+	}
+}
 
 func request(ctx context.Context, p Permission) (Status, error) {
 	st, err := check(p)
@@ -369,14 +396,6 @@ func request(ctx context.Context, p Permission) (Status, error) {
 	if st != NotDetermined {
 		return st, nil
 	}
-	done := make(chan struct{}, 1)
-	blk := objc.NewBlock(func(objc.Block, bool, objc.ID) {
-		select {
-		case done <- struct{}{}:
-		default:
-		}
-	})
-	defer blk.Release()
 	switch p {
 	case Microphone, Camera:
 		key := "NSMicrophoneUsageDescription"
@@ -386,9 +405,20 @@ func request(ctx context.Context, p Permission) (Status, error) {
 		if err := usageDescription(key); err != nil {
 			return st, err
 		}
+		done := make(chan error, 1)
+		blk := objc.NewBlock(func(objc.Block, bool) {
+			select {
+			case done <- nil:
+			default:
+			}
+		})
 		withPool(func() {
 			class("AVCaptureDevice").Send(sel("requestAccessForMediaType:completionHandler:"), mediaType(p), blk)
 		})
+		// The framework copies the block; drop our reference now so cancellation
+		// does not need to keep a goroutine waiting to release it.
+		blk.Release()
+		return waitRequest(ctx, st, done, func() (Status, error) { return check(p) })
 	case Calendars, Reminders:
 		modern := objc.Send[bool](class("EKEventStore"), sel("instancesRespondToSelector:"), sel("requestFullAccessToEventsWithCompletion:"))
 		keys := []string{"NSCalendarsUsageDescription"}
@@ -401,9 +431,22 @@ func request(ctx context.Context, p Permission) (Status, error) {
 		if err := usageDescription(keys...); err != nil {
 			return st, err
 		}
+		done := make(chan error, 1)
+		blk := objc.NewBlock(func(_ objc.Block, ok bool, nsErr objc.ID) {
+			var reqErr error
+			if !ok && nsErr != 0 {
+				reqErr = nsErrorText(nsErr)
+			}
+			select {
+			case done <- reqErr:
+			default:
+			}
+		})
 		requestMu.Lock()
 		if eventStore == 0 {
-			eventStore = class("EKEventStore").Send(sel("alloc")).Send(sel("init"))
+			withPool(func() {
+				eventStore = class("EKEventStore").Send(sel("alloc")).Send(sel("init"))
+			})
 		}
 		store := eventStore
 		requestMu.Unlock()
@@ -417,28 +460,44 @@ func request(ctx context.Context, p Permission) (Status, error) {
 				store.Send(sel("requestAccessToEntityType:completion:"), entityType(p), blk)
 			}
 		})
+		blk.Release()
+		return waitRequest(ctx, st, done, func() (Status, error) { return check(p) })
 	case Bluetooth:
 		if err := usageDescription("NSBluetoothAlwaysUsageDescription"); err != nil {
 			return st, err
 		}
-		requestMu.Lock()
-		if centralManager == 0 {
+		var manager objc.ID
+		withPool(func() {
 			// Its delegate would hear of the state of the radio:
 			// the prompt shows without one.
-			centralManager = class("CBCentralManager").Send(sel("alloc")).Send(sel("initWithDelegate:queue:"), objc.ID(0), objc.ID(0))
-		}
-		requestMu.Unlock()
+			manager = class("CBCentralManager").Send(sel("alloc")).Send(sel("initWithDelegate:queue:"), objc.ID(0), objc.ID(0))
+		})
+		defer func() {
+			if manager != 0 {
+				withPool(func() { manager.Send(sel("release")) })
+			}
+		}()
 		// CoreBluetooth calls no block: wait for the status to change.
 		return waitDetermined(ctx, p)
 	default:
 		return st, nil
 	}
+}
+
+func waitRequest(ctx context.Context, fallback Status, done <-chan error, check func() (Status, error)) (Status, error) {
 	select {
-	case <-done:
+	case reqErr := <-done:
+		st, err := check()
+		if err != nil {
+			return st, err
+		}
+		if reqErr != nil {
+			return st, reqErr
+		}
+		return st, nil
 	case <-ctx.Done():
-		return st, ctx.Err()
+		return fallback, ctx.Err()
 	}
-	return check(p)
 }
 
 // waitDetermined waits until the user has answered for p.

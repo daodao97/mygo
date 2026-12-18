@@ -57,7 +57,7 @@ Google Play 只允许部分类型的应用（如文件管理器和备份应用�
 
 ## 检查与请求
 
-`Check` 返回权限状态 `Status`，不会询问用户：结果为 `Granted`、`Denied`、`NotDetermined`（尚未询问），或系统无法判断时的 `Unknown`。macOS 不提供辅助功能、屏幕录制和输入监控权限是否已请求过的信息，因此这些权限在获准前都返回 `Denied`；屏幕录制权限的变化还需重启应用后才能检测到。
+`Check` 返回权限状态 `Status`，不会询问用户：结果为 `Granted`、`Denied`、`Restricted`（受系统策略或家长控制限制，用户无法在系统设置中更改）、`NotDetermined`（尚未询问），或系统无法判断时的 `Unknown`。macOS 不提供辅助功能、屏幕录制和输入监控权限是否已请求过的信息，因此这些权限在获准前都返回 `Denied`；屏幕录制权限的变化还需重启应用后才能检测到。
 
 `Request` 用系统的提示询问，macOS 对每个应用只显示一次；之后 `Request` 只报告状态，用户可以在系统设置中改变主意。麦克风、相机、日历、提醒事项和蓝牙的提示需要应用的 Info.plist 说明请求原因（`mygo.config.ts` 中的 `macos.infoPlist`）：
 

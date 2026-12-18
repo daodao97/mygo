@@ -87,7 +87,8 @@ and gives copies of the files.
 ## Checking and asking
 
 `Check` reports a `Status` without asking the user: `Granted`, `Denied`,
-`NotDetermined` (not asked yet), or `Unknown` when the system can't tell.
+`Restricted` (blocked by system policy or parental controls), `NotDetermined`
+(not asked yet), or `Unknown` when the system can't tell.
 macOS doesn't tell whether it has asked for Accessibility, Screen
 Recording and Input Monitoring, which are `Denied` until granted, and
 reports a change of Screen Recording only after the app starts again.
