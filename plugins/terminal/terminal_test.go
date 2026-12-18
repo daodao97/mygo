@@ -1072,7 +1072,7 @@ func TestExternalEditMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	term.Feed([]byte("some text"))
+	term.Feed([]byte("some \x1b[8mhidden\x1b[28mtext"))
 	tt := newTester(func() {
 		ui.Column().Style(fill).Children(func() {
 			ui.Button("Edit terminal").Menu(term.EditMenu)
@@ -1106,6 +1106,11 @@ func TestExternalEditMenu(t *testing.T) {
 	choose("Copy")
 	if got := tt.Clipboard(); got != "some text" {
 		t.Errorf("Copy copied %q", got)
+	}
+	term.SetCopyRawText(true)
+	choose("Copy")
+	if got := tt.Clipboard(); got != "some hiddentext" {
+		t.Errorf("Copy with CopyRawText copied %q", got)
 	}
 	tt.SetClipboard("pasted")
 	choose("Paste")
