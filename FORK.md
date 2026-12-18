@@ -4,9 +4,9 @@
 
 ## 快照（2026-12-18）
 
-- fork `main` 已合并 `upstream/main` 到 `7e4d10eb5`（含 `v1.0.0-beta.14`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
+- fork `main` 已合并 `upstream/main` 到 `803ebeeab`（含 `v1.0.0-beta.14`、#2764 保留模式/信号引擎重写、Linux GTK 4 + Vulkan 与 #940）。
 - 分支 `sync-940` 已于 2026-11-18 快进合入 `main`（`964d7b6f`），第二阶段的过程见「第二阶段进度（2026-11-17）」。
-- 本次同步后，fork 比上游多 209 个非合并提交，涉及 302 个文件，新增约 2.8 万行、删除约 4.7 千行。[十七个 PR](#c-上游-pr) 已合入上游并同步，[#3976](https://github.com/egoist/mygo/pull/3976) 已获批待 CI 通过后自动合入。
+- 本次同步后，fork 比上游多 211 个非合并提交，涉及 290 个文件，新增约 2.7 万行、删除约 4.6 千行。[二十二个 PR](#c-上游-pr) 已合入上游并同步，仅剩 [#4037](https://github.com/egoist/mygo/pull/4037) 待审阅。
 
 当前功能和限制见[差异分类](#差异分类)。下方同步记录保留了各次合并时的实现和验证结果。
 
@@ -230,6 +230,16 @@
     | macOS | 9,847,778 → 9,898,722（+50,944） | 10,072,738 → 10,090,402（+17,664） |
     | Linux | 9,634,055 → 9,634,055（不变） | 9,634,055 → 9,634,055（不变） |
     | Windows | 10,167,296 → 10,196,992（+29,696） | 9,985,024 → 9,987,584（+2,560） |
+- 2026-12-18 第二次同步上游 11 个提交（`7e4d10eb5..803ebeeab`），解决 12 个文件的冲突。新合入上游的 5 个 PR（`#3976`、`#4034`、`#4035`、`#4036`、`#4038`）均按规则 1 采用上游最终实现：`cmd/mygo/bundle.go`、`plugins/biometrics/`、`ui/router*.go`、`ui/services.go`、`scripts/bench*.ts` 与上游完全一致；`ui/touch.go` 删除 fork 的 `KeyboardDismissMode` 枚举并改用上游零参 `Element.KeyboardDismiss()`（保留 fork 的 `TouchPointer` 与 `OnGesture`）。`internal/uimigrate/uiapi.go` 已重新生成。
+  - 下游：`../Miya` 需将 2 处 `.KeyboardDismiss(ui.KeyboardDismissInteractive)`（`internal/chat/view/conversation_view.go:1474`、`internal/mobile/mobile.go:2135`）改为 `.KeyboardDismiss()`（因 `../Miya` 工作区有其他进行中的未提交改动，本次暂未修改 Miya）。
+  - 验证：macOS、Linux、Windows 的 `CGO_ENABLED=0 go build ./...`、`go vet ./...`、`go vet -tags mygo_noinspector ./...`，`js/wasm` vet，`go fix -slicesbackward=false -stditerators=false -diff ./...`，iOS（Xcode iphoneos SDK）与 Android（NDK 30）对 `. ./ui ./internal/mobile/... ./plugins/...` 的 vet，iOS Swift 宿主与插件 typecheck，核心/UI/Markdown/文本/迁移表/更新/biometrics/permissionflow/CLI（`-short`）的 Go 测试及 `bun test scripts/bench.test.ts` 全部通过。
+  - arm64 发布体积（`-trimpath -tags mygo_noinspector -ldflags '-s -w -X github.com/egoist/mygo.production=1'`，Windows 另加 `-H=windowsgui`，`-buildvcs=false`）：
+
+    | 平台 | counter-native 同步前 → 后（字节） | hello 同步前 → 后（字节） |
+    |---|---:|---:|
+    | macOS | 9,898,722 → 9,915,378（+16,656） | 10,090,402 → 10,090,402（不变） |
+    | Linux | 9,634,055 → 9,634,055（不变） | 9,634,055 → 9,634,055（不变） |
+    | Windows | 10,196,992 → 10,201,600（+4,608） | 9,987,584 → 9,987,584（不变） |
 
 ## 规则
 
@@ -386,11 +396,10 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | 范围 | fork 增加的能力 | 代码位置 |
 |---|---|---|
 | 布局与输入 | 内容延伸到安全区、输入附件栏 | `WindowOptions.ExtendIntoSafeArea`、`plugins/keyboardbar` |
-| 触摸 | 双指手势、手指模拟指针拖动、滚动收起键盘、清除焦点 | `ui/touch.go` 的 `OnGesture`、`TouchPointer`、`KeyboardDismiss` 和 `ui/services.go` 的 `Context.Blur` |
+| 触摸 | 双指手势、手指模拟指针拖动 | `ui/touch.go` 的 `OnGesture`、`TouchPointer` |
 | 浏览器与扫码 | iOS 使用系统 Safari 视图和实时二维码扫描。Android 使用 Custom Tab，从拍照或相册图片识别二维码 | `plugins/browser`、`plugins/scanner` |
 | 网络 | iOS 通过 HTTPS 请求预热网络访问，Android 从系统枚举网络接口 | `plugins/network` 的 `Prepare`、`Interfaces` |
 | 相册与录音 | iOS 列出最近照片和视频、获取缩略图和导出原文件，录音可指定内置麦克风 | `plugins/imagepicker` 的 `Recent`、`Export` 和 `plugins/audiocapture` 的 `Options.IOSBuiltInMic` |
-| 生物识别 | 细分认证失败的错误类型 | `plugins/biometrics` |
 | 通知 | iOS 控制前台通知是否显示 | `plugins/push.SetPresentation` |
 | 推送发送端 | 在桌面或服务器上发送 APNs 通知和管理 Live Activity 更新 | `push/apns` |
 
@@ -436,8 +445,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | 终端交互 | 自适应配色、渲染事件、主屏和全屏程序拖选、选区定位、原文复制、软键输入、识别跨硬换行的路径 | `plugins/terminal` 的 `AdaptiveColors`、`OnRenderEvent`、`SelectOnDrag`、`SelectOnDragInAltScreen`、`SelectionAnchor`、`SelectedText`、`SelectAll`、`CopyRawText`、`SendKey`、`links.go` |
 | 远程终端 | 固定源端行列、缩放适配视图、读屏和输入开关。支持恢复软换行、超链接目标和阅读位置，含软换行的长历史仍有行数问题 | `plugins/terminal` 的 `FixedCols`、`FixedRows`、`FitToView`、`ReadScreen`、`SetInputEnabled`、`resume.go`、`internal/vt/snapshot_links.go` |
 | 更新 | 复用更新会话安装指定版本，调用方决定何时重启。macOS 可在确认更新后保留旧包，供后台进程读取资源 | `plugins/updater.InstallUpdate`、`Updater.SetKeepPreviousBundles` |
-| 路由 | 读取历史、查询过渡状态、用 JSON 保存和恢复前进与后退历史 | `ui/router.go` 的 `History`、`Transitioning` 和 `ui/router_state.go` |
-| UI 与图片 | 迷你趋势图。图片先完整解码，再按目标尺寸逐级减半 | `ui/chart.Sparkline`、`ui.DecodeBitmapSize` |
+| UI 与图片 | 迷你趋势图（待合入 #4037）。图片先完整解码，再按目标尺寸逐级减半 | `ui/chart.Sparkline`、`ui.DecodeBitmapSize` |
 | 生命周期与启动 | 前后台回调、应用状态持久化、首帧通知和启动页淡入淡出 | `lifecycle.go`、`PersistState`、`Window.OnFirstFrame`、[ui.Startup](docs/ui/startup.md) |
 | 任务与数据 | 异步任务和轮询、可取消的后台工作、分代缓存、跨进程文件与 JSON 快照、时间序列。`backgroundtask` 只协调任务执行，系统调度由 `plugins/background` 负责 | `NewTask`、`NewPoller`、`async`、`backgroundtask`、`generationcache`、`sharedstore`、`timeseries` |
 | 诊断与帧率 | 帧耗时与阶段统计、堆内存读数。`MYGO_FRAME_WHY` 统计帧数并记录 `Window.Update` 和 `Window.Invalidate`。窗口失活时将 `Painter.AnimationFrameRate` 请求的正帧率减半 | `ui/diagnostics.go`、`ui/framestats.go`、`internal/framewhy`、`ui/framerate.go` |
@@ -454,7 +462,7 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 
 ### C. 上游 PR
 
-2026-12-17～2026-12-18，以下十七个 PR 已合入上游并同步到 fork。
+2026-12-17～2026-12-18，以下二十二个 PR 已合入上游并同步到 fork。
 
 | PR | 上游合并提交 | 同步结果 |
 |---|---|---|
@@ -473,19 +481,19 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | [#3971](https://github.com/egoist/mygo/pull/3971) iOS 键盘逐帧动画 | [`cb1e03fc5`](https://github.com/egoist/mygo/commit/cb1e03fc5) | `App.swift` 采用上游升级后的 `KeyboardSpring` 动画实现 |
 | [#3974](https://github.com/egoist/mygo/pull/3974) 更新会话防重复响应 | [`84d8efeba`](https://github.com/egoist/mygo/commit/84d8efeba) | `plugins/updater/session.go` 采用上游简化后的 `Respond`，保留 fork 的 `candidate` 字段 |
 | [#3975](https://github.com/egoist/mygo/pull/3975) `TestDevLaunch` 就绪等待 | [`b39c8ae0c`](https://github.com/egoist/mygo/commit/b39c8ae0c) | `cmd/mygo/dev_test.go` 与上游一致 |
+| [#3976](https://github.com/egoist/mygo/pull/3976) `bench.ts` 构建约束过滤 | [`5fc1fc807`](https://github.com/egoist/mygo/commit/5fc1fc807) | `scripts/bench.ts` 与 `bench.test.ts` 与上游完全一致 |
 | [#3977](https://github.com/egoist/mygo/pull/3977) iOS 录音中断处理 | [`75fff4cfa`](https://github.com/egoist/mygo/commit/75fff4cfa) | `AudioCapturePlugin.swift` 采用上游中断监听与停止清理，保留 fork 的 `preferredBuiltInMic` |
 | [#3978](https://github.com/egoist/mygo/pull/3978) 移动端 `App.SetBadgeCount` | [`d92d206b2`](https://github.com/egoist/mygo/commit/d92d206b2) | 采用上游按 `Backend` 隔离的 `badge` 实现与三端 wire 协议 |
+| [#4034](https://github.com/egoist/mygo/pull/4034) `biometrics` 细分错误 | [`939cd19ee`](https://github.com/egoist/mygo/commit/939cd19ee) | `plugins/biometrics` 与上游完全一致 |
+| [#4035](https://github.com/egoist/mygo/pull/4035) `Router` 历史与 JSON 持久化 | [`32fa263e4`](https://github.com/egoist/mygo/commit/32fa263e4) | 采用上游带响应式 `Transitioning()` 信号的最终实现，`ui/router*.go` 与上游一致 |
+| [#4036](https://github.com/egoist/mygo/pull/4036) `Context.Blur` 与 `KeyboardDismiss` | [`c1ad9408d`](https://github.com/egoist/mygo/commit/c1ad9408d) | 删除 fork 的 `KeyboardDismissMode` 枚举，改用上游零参 `KeyboardDismiss()` 与 `Context.Blur()` |
+| [#4038](https://github.com/egoist/mygo/pull/4038) `writePlistValue` 支持 `[]string` | [`72fcc91dc`](https://github.com/egoist/mygo/commit/72fcc91dc) | `cmd/mygo/bundle.go` 与上游完全一致 |
 
 进行中的 PR：
 
 | PR | 状态 | 分支 | 内容 |
 |---|---|---|---|
-| [#3976](https://github.com/egoist/mygo/pull/3976) | Ready（已获批，待 CI 通过自动合入） | `pr/bench-packages-filter` | `scripts/bench.ts` 按 Go 构建约束过滤基准测试包并暴露真实包错误 |
-| [#4034](https://github.com/egoist/mygo/pull/4034) | Ready | `pr/biometrics-finer-errors` | `plugins/biometrics` 细分错误类型与并发/非活跃/Face ID 权限说明检查 |
-| [#4035](https://github.com/egoist/mygo/pull/4035) | Ready | `pr/router-history-json` | `ui.Router` 增加 `History()`、`Transitioning()` 与 JSON 历史持久化 |
-| [#4036](https://github.com/egoist/mygo/pull/4036) | Ready | `pr/ui-blur-keyboard-dismiss` | `ui` 增加 `Context.Blur()` 与 `Element.KeyboardDismiss()` |
 | [#4037](https://github.com/egoist/mygo/pull/4037) | Ready | `pr/chart-sparkline` | `ui/chart` 增加 `Sparkline` 与 `DrawSparkline` |
-| [#4038](https://github.com/egoist/mygo/pull/4038) | Ready | `pr/cli-plist-string-slice` | `cmd/mygo` 的 `writePlistValue` 支持序列化 `[]string` |
 
 以下 PR 已关闭，未直接合并。
 
