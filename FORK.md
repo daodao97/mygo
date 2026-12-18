@@ -481,6 +481,11 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | PR | 状态 | 分支 | 内容 |
 |---|---|---|---|
 | [#3976](https://github.com/egoist/mygo/pull/3976) | Ready（已获批，待 CI 通过自动合入） | `pr/bench-packages-filter` | `scripts/bench.ts` 按 Go 构建约束过滤基准测试包并暴露真实包错误 |
+| [#4034](https://github.com/egoist/mygo/pull/4034) | Ready | `pr/biometrics-finer-errors` | `plugins/biometrics` 细分错误类型与并发/非活跃/Face ID 权限说明检查 |
+| [#4035](https://github.com/egoist/mygo/pull/4035) | Ready | `pr/router-history-json` | `ui.Router` 增加 `History()`、`Transitioning()` 与 JSON 历史持久化 |
+| [#4036](https://github.com/egoist/mygo/pull/4036) | Ready | `pr/ui-blur-keyboard-dismiss` | `ui` 增加 `Context.Blur()` 与 `Element.KeyboardDismiss()` |
+| [#4037](https://github.com/egoist/mygo/pull/4037) | Ready | `pr/chart-sparkline` | `ui/chart` 增加 `Sparkline` 与 `DrawSparkline` |
+| [#4038](https://github.com/egoist/mygo/pull/4038) | Ready | `pr/cli-plist-string-slice` | `cmd/mygo` 的 `writePlistValue` 支持序列化 `[]string` |
 
 以下 PR 已关闭，未直接合并。
 
