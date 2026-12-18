@@ -167,6 +167,7 @@ func (e *engine) paint() {
 	// frame paints, which an idle window may not do for long. A layer of
 	// an element that left, as large as the window, goes with it.
 	prev.Reset(0, 0, scene.Color{})
+	e.painter = Painter{}
 }
 
 // Painter paints an element: what the engine paints of its style and

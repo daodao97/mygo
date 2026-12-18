@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo/internal/platform"
 	"github.com/egoist/mygo/internal/raster"
@@ -316,7 +317,7 @@ type windowHost struct {
 	detached       bool
 	// timers are the runtime's timers of after not fired yet, which
 	// detach stops.
-	timers map[*time.Timer]struct{}
+	timers map[*hostTimer]struct{}
 	// view is the view to make, until the window first needs it (mount).
 	view func()
 	bg   scene.Color
@@ -368,7 +369,12 @@ func (h *windowHost) armIdle(d time.Duration) {
 	}
 	h.idleAt, h.idleArmed = at, true
 	if h.idleTimer == nil {
-		h.idleTimer = time.AfterFunc(d, func() { h.conn.Post(h.idle) })
+		w := weak.Make(h)
+		h.idleTimer = time.AfterFunc(d, func() {
+			if h := w.Value(); h != nil {
+				h.conn.Post(h.idle)
+			}
+		})
 	} else {
 		h.idleTimer.Reset(d)
 	}
@@ -494,27 +500,41 @@ func (h *windowHost) wakeAt(t time.Time) (stop func()) {
 // detached meanwhile.
 func (h *windowHost) later(d time.Duration, fn func()) { h.after(d, fn) }
 
+// hostTimer pairs a runtime timer with the main-thread callback it runs:
+// stop and detach clear fn so a stopped timer sitting as a zombie in Go's
+// timer heap keeps neither the host nor the callback's state alive.
+type hostTimer struct {
+	rt *time.Timer
+	fn func()
+}
+
 // after runs fn on the main thread once d passed, unless the content was
 // detached meanwhile, and returns a function stopping it. The runtime
-// holds the timer, and so the window, until it fires: detach stops those
-// not fired, so that a window closed goes at once (#3376).
+// holds the timer until it fires or is swept: weak references and clearing
+// fn ensure a stopped timer keeps neither the window nor fn alive (#3376).
 func (h *windowHost) after(d time.Duration, fn func()) (stop func()) {
-	var rt *time.Timer
-	rt = time.AfterFunc(d, func() {
-		h.post(func() {
-			delete(h.timers, rt)
-			if !h.detached {
-				fn()
-			}
-		})
+	t := &hostTimer{fn: fn}
+	w := weak.Make(h)
+	t.rt = time.AfterFunc(d, func() {
+		if h := w.Value(); h != nil {
+			h.post(func() {
+				cb := t.fn
+				t.fn = nil
+				delete(h.timers, t)
+				if cb != nil && !h.detached {
+					cb()
+				}
+			})
+		}
 	})
 	if h.timers == nil {
-		h.timers = map[*time.Timer]struct{}{}
+		h.timers = map[*hostTimer]struct{}{}
 	}
-	h.timers[rt] = struct{}{}
+	h.timers[t] = struct{}{}
 	return func() {
-		rt.Stop()
-		delete(h.timers, rt)
+		t.rt.Stop()
+		t.fn = nil
+		delete(h.timers, t)
 	}
 }
 
@@ -1024,12 +1044,14 @@ func (h *windowHost) capture() (int, int, []byte) {
 func (h *windowHost) detach() {
 	h.detached = true
 	h.e.close()
-	for rt := range h.timers {
-		rt.Stop()
+	for t := range h.timers {
+		t.rt.Stop()
+		t.fn = nil
 	}
 	h.timers = nil
 	if h.idleTimer != nil {
 		h.idleTimer.Stop()
+		h.idleTimer = nil
 	}
 	h.soft.Release()
 	if h.gpu != nil {
@@ -1037,6 +1059,7 @@ func (h *windowHost) detach() {
 		h.gpu = nil
 	}
 	h.releaseParked()
+	h.view = nil
 	h.last = nil
 }
 
@@ -1088,7 +1111,9 @@ func (e *engine) close() {
 	// to megabytes.
 	e.nodes, e.texts, e.tcache, e.ext, e.inks = nil, nil, nil, nil, nil
 	e.keys, e.clips, e.free, e.retired = nil, nil, nil, nil
+	e.pictures, e.picturesBy = nil, nil
 	e.styles = styleTable{}
+	e.painter = Painter{}
 	e.cur, e.prev = &scene.Scene{}, &scene.Scene{}
 }
 

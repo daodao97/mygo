@@ -945,7 +945,11 @@ func (t *Tester) CloseMenu() {
 // t.Cleanup(tt.Close), to free it at once, where the view holds on to
 // something that lives on, as a signal of the app's. The Tester is not
 // used after.
-func (t *Tester) Close() { t.e.close() }
+func (t *Tester) Close() {
+	t.e.close()
+	t.h.last = nil
+	t.h.damage = nil
+}
 
 // Texts returns the texts the window shows and the labels of its
 // elements (Element.Label), in tree order, an element's label before
