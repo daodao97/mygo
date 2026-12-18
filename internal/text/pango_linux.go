@@ -147,6 +147,10 @@ var pangoLib struct {
 	hbGlyphHAdvance           uintptr
 	hbMetrics                 uintptr
 	hbMetricsExact            bool
+	hbFontGetFace             uintptr
+	hbFaceReferenceTable      uintptr
+	hbBlobGetData             func(blob uintptr, length *uint32) *byte
+	hbBlobDestroy             uintptr
 	metricsGetAscent          func(metrics uintptr) int32
 	metricsGetUnderlinePos    func(metrics uintptr) int32
 	metricsGetUnderlineThick  func(metrics uintptr) int32
@@ -383,6 +387,10 @@ func loadPango() error {
 	if hb, err := open("libharfbuzz.so.0"); err == nil {
 		sym(hb, &l.hbNominalGlyph, "hb_font_get_nominal_glyph")
 		sym(hb, &l.hbGlyphHAdvance, "hb_font_get_glyph_h_advance")
+		sym(hb, &l.hbFontGetFace, "hb_font_get_face")
+		sym(hb, &l.hbFaceReferenceTable, "hb_face_reference_table")
+		bind(hb, &l.hbBlobGetData, "hb_blob_get_data")
+		sym(hb, &l.hbBlobDestroy, "hb_blob_destroy")
 		// A font's cap height and x-height: HarfBuzz 4.0 estimates what
 		// the font lacks; 2.6 only says it lacks them (hbMetricsExact).
 		if p, err := purego.Dlsym(hb, "hb_ot_metrics_get_position_with_fallback"); err == nil && p != 0 {
@@ -824,6 +832,34 @@ func (e *pangoEngine) heights(font uintptr) (capHeight, xHeight float32) {
 		return max(float32(pos)/pangoScale, 0)
 	}
 	return get(hbTag("cpht")), get(hbTag("xhgt"))
+}
+
+// fontTable returns a copy of f's table tagged tag, nil if it has none
+// (tableReader), from HarfBuzz's face of it.
+func (e *pangoEngine) fontTable(f *Font, tag uint32) []byte {
+	l := &pangoLib
+	if l.fontGetHBFont == 0 || l.hbFontGetFace == 0 || l.hbFaceReferenceTable == 0 || l.hbBlobGetData == nil || l.hbBlobDestroy == 0 {
+		return nil
+	}
+	hb, _, _ := purego.SyscallN(l.fontGetHBFont, f.native)
+	if hb == 0 {
+		return nil
+	}
+	face, _, _ := purego.SyscallN(l.hbFontGetFace, hb)
+	if face == 0 {
+		return nil
+	}
+	blob, _, _ := purego.SyscallN(l.hbFaceReferenceTable, face, uintptr(tag))
+	if blob == 0 {
+		return nil
+	}
+	defer purego.SyscallN(l.hbBlobDestroy, blob)
+	var n uint32
+	data := l.hbBlobGetData(blob, &n)
+	if data == nil || n == 0 {
+		return nil
+	}
+	return append([]byte(nil), unsafe.Slice(data, n)...)
 }
 
 // hbTag is HarfBuzz's HB_TAG of four letters.

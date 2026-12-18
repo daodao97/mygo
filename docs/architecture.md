@@ -5130,6 +5130,24 @@ closed window is retained.
   shaping on plain runs and reshaping split ligatures, mixed BiDi,
   joining scripts and tabbed lines so every engine breaks alike. The layout cache keys them with
   the other params, so a build lays it out once.
+  `Params.TrimStart` and `TrimEnd` (`s.TextBoxTrim`, the element's own,
+  with the edges of `s.TextBoxEdge`, inherited) trim a laid-out text's
+  box as CSS's `text-box-trim` (`System.trimBox`): the first line's top
+  to its over edge, the last line's bottom to its under edge, moving
+  every line, baseline and glyph up by what the first loses and taking
+  both from the layout's `Height`, so that carets, selections, paint and
+  `s.Baseline` follow from the lines as they are. The cap height and
+  x-height are the style's font's (`System.Heights`); the ideographic em
+  box is that of the font setting the line's first Han character, kana
+  or hangul, whichever font it fell back to, from its `BASE` table, else
+  its OS/2 typographic ascender and descender where they span an em,
+  else an em placed as its ascent and descent are (`ideographicOf`),
+  read from the engines that read tables (`tableReader`: Core Text,
+  DirectWrite, HarfBuzz under Pango). `MeasureHeight` doesn't measure a
+  trimmed text. The attribute tells package `ui` as it is decoded
+  (`sa.Uses.TextBoxTrim`), which turns trimming on in the window's
+  system (`System.UseTextBoxTrim`): an app that trims nothing links none
+  of it.
   A `RichText` is made of the elements made inside it
   (`ui/richtext_compose.go`): a `Text`, `Textf`, `Link` or `Spans` made
   there is a run (`kindRun`), a hidden node keeping its text, its style

@@ -429,7 +429,8 @@ func ShapeText(s string, attrs style.Attr, width float32) *TextLayout {
 	if size == 0 {
 		size = defaultFontSize()
 	}
-	return text.Shared().Layout(shapeParams(s, st, st.Font, size, width))
+	sys := text.Shared()
+	return sys.Layout(shapeParams(sys, s, st, st.Font, size, width))
 }
 
 // ScrollEvent is the wheel or a touchpad scrolling over an element.

@@ -9,6 +9,7 @@ import (
 	"hash/maphash"
 	"log"
 	"math"
+	"math/bits"
 	"reflect"
 	"runtime"
 	"slices"
@@ -2619,4 +2620,22 @@ func (e *dwrite) close() {
 	}
 	e.params, e.custom, e.loader, e.system = 0, 0, 0, 0
 	e.factory, e.factory2, e.factory3, e.factory5 = 0, 0, 0, 0
+}
+
+// fontTable returns a copy of f's table tagged tag, nil if it has none
+// (tableReader).
+func (e *dwrite) fontTable(f *Font, tag uint32) []byte {
+	var data *byte
+	var size, exists uint32
+	var tableContext uintptr
+	// DirectWrite's tags are little-endian.
+	if failed(call(f.native, faceTryGetFontTable, uintptr(bits.ReverseBytes32(tag)), uintptr(unsafe.Pointer(&data)),
+		uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&tableContext)), uintptr(unsafe.Pointer(&exists)))) || exists == 0 {
+		return nil
+	}
+	defer call(f.native, faceReleaseFontTable, tableContext)
+	if data == nil || size == 0 {
+		return nil
+	}
+	return append([]byte(nil), unsafe.Slice(data, size)...)
 }

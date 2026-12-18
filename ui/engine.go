@@ -220,12 +220,13 @@ type engine struct {
 	// masks a frame draws for the first time are in their transient room,
 	// which another window's frame may since have drawn over (#750).
 	textVer [2]uint64
-	// tabsUsed, prettyUsed and breakAllUsed say the window's text system
-	// was told to set tab stops, keep last lines from holding a word alone
-	// and break lines between any graphemes, as the first text asked: each window's, which may be its own (a
-	// Recorder's, a Tester's).
-	tabsUsed, prettyUsed, breakAllUsed bool
-	theme0                             *Theme
+	// tabsUsed, prettyUsed, breakAllUsed and trimUsed say the window's
+	// text system was told to set tab stops, keep last lines from holding
+	// a word alone, break lines between any graphemes and trim the boxes
+	// of texts, as the first text asked: each window's, which may be its
+	// own (a Recorder's, a Tester's).
+	tabsUsed, prettyUsed, breakAllUsed, trimUsed bool
+	theme0                                       *Theme
 
 	hovered, pressed, focused nodeID
 	// primarySource and primaryText are the selection last offered as

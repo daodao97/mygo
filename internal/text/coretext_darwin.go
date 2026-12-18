@@ -2212,3 +2212,18 @@ func (e *coreText) close() {
 	clear(e.ownFaces)
 	clear(e.registered)
 }
+
+// fontTable returns a copy of f's table tagged tag, nil if it has none
+// (tableReader).
+func (e *coreText) fontTable(f *Font, tag uint32) []byte {
+	t := ct.fontCopyTable(f.native, tag, 0)
+	if t == 0 {
+		return nil
+	}
+	defer ct.release(t)
+	n := ct.dataGetLength(t)
+	if n <= 0 {
+		return nil
+	}
+	return append([]byte(nil), unsafe.Slice(ct.dataGetBytePtr(t), n)...)
+}

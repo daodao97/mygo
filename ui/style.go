@@ -303,6 +303,11 @@ type cstyle struct {
 	// font. It is painted on whole device pixels, one at least; a
 	// negative width hides the caret, as a field drawing its own does.
 	CaretWidth float32
+	// TextBoxTrim trims the top of the element's text's first line and
+	// the bottom of its last to the edges TextBoxEdge gives, as CSS's
+	// text-box-trim. It is not inherited. TextBoxEdge is inherited.
+	TextBoxTrim style.TextTrim
+	TextBoxEdge style.TextEdges
 
 	// The styles merged over this one while the element is hovered,
 	// pressed, has the focus, has the focus the keyboard gave it, is
@@ -1498,7 +1503,8 @@ func textDiff(a, b *cstyle) uint32 {
 		a.Italic != b.Italic || a.LineHeight != b.LineHeight || a.LetterSpacing != b.LetterSpacing ||
 		a.TextAlign != b.TextAlign || a.MaxLines != b.MaxLines || a.NoWrap != b.NoWrap || a.SingleLine != b.SingleLine ||
 		a.FixedLineHeight != b.FixedLineHeight || a.FontFeatures != b.FontFeatures || a.TabSize != b.TabSize ||
-		a.Balance != b.Balance || a.Pretty != b.Pretty || a.BreakAll != b.BreakAll || a.Ellipsis != b.Ellipsis || a.BaselineShift != b.BaselineShift {
+		a.Balance != b.Balance || a.Pretty != b.Pretty || a.BreakAll != b.BreakAll || a.Ellipsis != b.Ellipsis || a.BaselineShift != b.BaselineShift ||
+		a.TextBoxTrim != b.TextBoxTrim || a.TextBoxEdge != b.TextBoxEdge {
 		d |= dirtyText | dirtyLayout | dirtyPaint | dirtyInherit
 	}
 	if a.TextColor != b.TextColor || a.Underline != b.Underline || a.Strikethrough != b.Strikethrough ||
