@@ -978,7 +978,8 @@ func (b *Builder) batchRun(start, count int, image uintptr, sc Scissor, class Cl
 	n := len(b.Batches)
 	same := n > 0 && b.Batches[n-1].Scissor == sc && b.Batches[n-1].Effect == nil && !b.Batches[n-1].Hole &&
 		b.Batches[n-1].Opaque == b.opaque && b.Batches[n-1].ClipMask == b.preparedMask && b.Batches[n-1].Class == class &&
-		!(image != 0 && b.Batches[n-1].Image != 0 && b.Batches[n-1].Image != image)
+		!(image != 0 && b.Batches[n-1].Image != 0 && b.Batches[n-1].Image != image) &&
+		!(class == ClassGeneral && b.Classes && !b.NoClasses && (image != 0) != (b.Batches[n-1].Image != 0))
 	if same {
 		// Instances with and without continuous corners share a batch, with the
 		// code of those that need more.

@@ -88,6 +88,8 @@ type renderer struct {
 	// ink holds which cells of a transformed mask's pixels its ink may
 	// reach (inkCells).
 	ink []bool
+	// Only scaled images allocate this per-band scratch.
+	imageScale *imageScaleScratch
 }
 
 // Render draws s into dst, which must be s.Width×s.Height.
@@ -317,7 +319,13 @@ func (r *renderer) render(dst *Image, s *scene.Scene, area image.Rectangle, boun
 		return
 	}
 	if from == 0 && !r.over {
-		r.clear(s.Clear)
+		clearColor := s.Clear
+		if to > 0 && px == nil && bounds[0].Overlaps(r.area) &&
+			fullOpaqueFill(&s.Ops[0], dst.W, dst.H) {
+			clearColor = s.Ops[0].Color
+			from = 1
+		}
+		r.clear(clearColor)
 	}
 	r.updateBounds()
 	for i := range s.Ops[:to] {
@@ -412,6 +420,15 @@ func (r *renderer) render(dst *Image, s *scene.Scene, area image.Rectangle, boun
 			}
 		}
 	}
+}
+
+// fullOpaqueFill identifies an initial fill that overwrites every pixel,
+// so the clear can write that fill's color instead.
+func fullOpaqueFill(op *scene.Op, w, h int) bool {
+	return op.Kind == scene.OpFill && op.Paint == scene.PaintSolid && !op.Transform.Set &&
+		op.Color.A == 255 && (op.Opacity == 0 || op.Opacity == 1) &&
+		!op.BorderPaint && op.Radii == [4]float32{} && op.Border == [4]float32{} &&
+		w <= 1<<24 && h <= 1<<24 && op.Rect == (scene.Rect{W: float32(w), H: float32(h)})
 }
 
 func (r *renderer) clear(c scene.Color) {
@@ -1686,6 +1703,9 @@ func (r *renderer) image(op *scene.Op) {
 	round := hasRadii(radii)
 	sx, sy := op.Src.W/op.Rect.W, op.Src.H/op.Rect.H
 	x0, y0, x1, y1 := r.pixelBounds(op.Rect)
+	if !round && !box.continuous && r.scaledImage(op, opacity, sx, sy, x0, y0, x1, y1) {
+		return
+	}
 	for y := y0; y < y1; y++ {
 		row := r.dst.Pix[y*r.dst.Stride:]
 		py := float32(y) + 0.5
@@ -1712,15 +1732,20 @@ func (r *renderer) image(op *scene.Op) {
 // sampleOp reads op's image at (u, v), where a pixel spans du by dv of
 // its pixels, as op samples, grays and tints it.
 func sampleOp(op *scene.Op, u, v, du, dv float32) [4]float32 {
+	var c [4]float32
 	if op.Pixelated {
 		u, v = pixelated(u, du), pixelated(v, dv)
+		if s := op.Image.Surface; s == nil || s.Format != scene.SurfaceNV12 || s.Planes[1].Pix == nil {
+			c = samplePixelatedRGBA(op.Image, u, v, unflipped(op.Src))
+			goto color
+		}
 	}
-	var c [4]float32
 	if s := op.Image.Surface; s != nil && s.Format == scene.SurfaceNV12 && s.Planes[1].Pix != nil {
 		c = sampleNV12(op.Image, s, u, v, unflipped(op.Src))
 	} else {
 		c = sample(op.Image, u, v, unflipped(op.Src))
 	}
+color:
 	if op.Grayscale {
 		l := 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]
 		c[0], c[1], c[2] = l, l, l

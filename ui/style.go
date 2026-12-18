@@ -303,6 +303,11 @@ type cstyle struct {
 	// font. It is painted on whole device pixels, one at least; a
 	// negative width hides the caret, as a field drawing its own does.
 	CaretWidth float32
+	// TextBoxTrim trims the top of the element's text's first line and
+	// the bottom of its last to the edges TextBoxEdge gives, as CSS's
+	// text-box-trim. It is not inherited. TextBoxEdge is inherited.
+	TextBoxTrim style.TextTrim
+	TextBoxEdge style.TextEdges
 
 	// The styles merged over this one while the element is hovered,
 	// pressed, has the focus, has the focus the keyboard gave it, is
@@ -435,8 +440,11 @@ type styleTable struct {
 	// serial tells this table from all others, for the ids bundles keep
 	// (bundleID): the low 32 bits of a count.
 	serial uint64
-	// sweepLive and sweepFree are sweep's, kept from sweep to sweep.
+	// sweepLive and sweepFree are sweep's, kept from sweep to sweep;
+	// moving says keep points ids at the slots compaction moved their
+	// styles to, rather than keeping them.
 	sweepLive, sweepFree []bool
+	moving               bool
 	// ids finds styles by their hash (Style.hash): it maps a hash to the
 	// last id with it, plus one, and same, by slot, to the id before it
 	// with the same hash, plus one, 0 for none. A map keyed by Style
@@ -457,9 +465,6 @@ type styleTable struct {
 	// gens are the generations of the slots; free are the slots swept.
 	gens []uint16
 	free []uint32
-	// pinned are the slots of ids kept outside elements (a list's row
-	// styles), which sweep keeps.
-	pinned []bool
 	// grown counts the styles made since the last sweep, which sweeps
 	// once it passes next.
 	grown, next int
@@ -549,7 +554,7 @@ var styleTables atomic.Uint64
 func newStyleTable() styleTable {
 	var empty cstyle
 	return styleTable{serial: styleTables.Add(1) & (1<<32 - 1), ids: map[uint64]uint32{empty.hash(): 1}, same: []uint32{0}, list: []cstyle{empty},
-		meta: []layMeta{{}}, hashes: []uint64{empty.hash()}, hashed: []uint8{hashKnown}, gens: []uint16{0}, pinned: []bool{true}, next: styleSweepAt, resolved: map[uint64]uint32{}, pairs: new([256]stylePair), composedAt: 1}
+		meta: []layMeta{{}}, hashes: []uint64{empty.hash()}, hashed: []uint8{hashKnown}, gens: []uint16{0}, next: styleSweepAt, resolved: map[uint64]uint32{}, pairs: new([256]stylePair), composedAt: 1}
 }
 
 // merge copies the units o sets over s, the styles of its states joined
@@ -730,8 +735,10 @@ func (t *styleTable) reserve() uint32 {
 	t.same = append(t.same, 0)
 	t.hashes = append(t.hashes, 0)
 	t.hashed = append(t.hashed, hashYoung)
-	t.gens = append(t.gens, 0)
-	t.pinned = append(t.pinned, false)
+	if int(slot) == len(t.gens) {
+		// A slot cut off (cut) keeps its generation.
+		t.gens = append(t.gens, 0)
+	}
 	return slot
 }
 
@@ -750,7 +757,7 @@ func (t *styleTable) commit(slot, same uint32) uint32 {
 		t.logical = true
 	}
 	t.updateMeta(slot)
-	t.same[slot], t.pinned[slot], t.hashed[slot] = same, false, hashYoung
+	t.same[slot], t.hashed[slot] = same, hashYoung
 	t.grown++
 	return slot | uint32(t.gens[slot])<<styleSlotBits
 }
@@ -821,7 +828,7 @@ func (t *styleTable) addOwn(s *cstyle) uint32 {
 	if !t.logical && t.list[slot].anyLogical() {
 		t.logical = true
 	}
-	t.same[slot], t.pinned[slot], t.hashed[slot] = 0, false, hashOwn
+	t.same[slot], t.hashed[slot] = 0, hashOwn
 	t.grown++
 	return slot | uint32(t.gens[slot])<<styleSlotBits
 }
@@ -840,53 +847,192 @@ func setUnits(o, s *cstyle, m *[sa.MaskWords]uint64) bool {
 	return changed
 }
 
-// pin keeps the style of id through sweeps, for an id kept outside the
-// elements, which sweep does not see.
-func (t *styleTable) pin(id uint32) uint32 {
-	t.pinned[id&styleSlotMask] = true
-	return id
-}
-
 // sweepStyles frees the styles no element holds, between frames, but
 // for those the inspector keeps the ids of (its edits').
 func (e *engine) sweepStyles() {
-	e.styles.sweep(func(keep func(uint32)) {
-		for i := range e.nodes {
-			n := &e.nodes[i]
-			keep(n.base)
-			keep(n.app)
-			keep(n.style)
-			keep(n.rstyle)
-			if n.styled == appLayers {
-				for _, l := range e.ext[i].layers {
-					keep(uint32(l))
-				}
-			}
-		}
+	e.styles.sweep(func(t *styleTable) {
+		e.eachStyleID()
 		if inspectorBuilt && e.insp != nil {
-			e.insp.keepStyles(keep)
+			e.insp.keepStyles(t)
 		}
 	})
+}
+
+// A styleHolder is a node's widget or view that keeps ids of styles its
+// elements may not hold meanwhile, as a list keeps its rows' for the rows
+// it makes later: it passes each to keep.
+type styleHolder interface {
+	eachStyleID(t *styleTable)
+}
+
+// keep keeps the style of *id through a sweep or, compacting (moving),
+// points *id at the slot its style moved to.
+func (t *styleTable) keep(id *uint32) {
+	slot := *id & styleSlotMask
+	if slot >= uint32(len(t.list)) || t.gens[slot] != uint16(*id>>styleSlotBits) {
+		return
+	}
+	if !t.moving {
+		t.sweepLive[slot] = true
+	} else if to := t.same[slot]; t.sweepFree[slot] && to != 0 {
+		*id = to - 1
+	}
+}
+
+// eachStyleID passes each id of a style the window holds to keep, but
+// the inspector's: its elements' and their layers', and those of the
+// widgets and views that keep their own (styleHolder). A sweep keeps
+// them, and compaction moves them (compactStyles).
+func (e *engine) eachStyleID() {
+	t := &e.styles
+	for i := range e.nodes {
+		n := &e.nodes[i]
+		t.keep(&n.base)
+		t.keep(&n.app)
+		t.keep(&n.style)
+		t.keep(&n.rstyle)
+		x := e.ext[i]
+		if x == nil {
+			continue
+		}
+		if n.styled == appLayers {
+			for k, l := range x.layers {
+				id := uint32(l)
+				t.keep(&id)
+				x.layers[k] = l&^(layerBound-1) | uint64(id)
+			}
+		}
+		if h, ok := x.widget.(styleHolder); ok {
+			h.eachStyleID(t)
+		}
+		if h, ok := x.virt.(styleHolder); ok {
+			h.eachStyleID(t)
+		}
+	}
+}
+
+// restStyles has a window at rest keep about the memory of the styles it
+// shows, at idle, on the main thread: it sweeps, freeing what the next
+// sweep would wait for more styles to be made to free, as those of the
+// elements freed since the last (tidy), and where over half of the table
+// is then free, packs the styles held low (compactStyles) and cuts the
+// free end off (cut). Never inside a frame, an event's handling, a
+// Dynamic's remaking or before a flush's layers merge, where ids are held
+// in variables: those end in a frame, which has idle run again. (No code
+// of the window keeps an id in a variable across a callback of the app's
+// otherwise, which a nested run loop could have idle run under.) Kept
+// from resting so, as by a modal's run loop, it waits for the next idle.
+func (e *engine) restStyles() {
+	if e.inFrame || e.handling > 0 || e.replacing != 0 || len(e.layersDue) != 0 {
+		if t, ok := e.host.(tidyHost); ok {
+			t.tidyLater()
+		}
+		return
+	}
+	t := &e.styles
+	e.sweepStyles()
+	packed, moved := e.compactStyles()
+	if !packed {
+		return
+	}
+	if moved {
+		// It frees the slots the styles moved from.
+		e.sweepStyles()
+	}
+	// The styles held are below the free slots now: those go.
+	end := len(t.list) - len(t.free)
+	t.free = slices.DeleteFunc(t.free, func(slot uint32) bool { return int(slot) >= end })
+	t.cut(end)
+}
+
+// compactStyles moves the styles held in slots above the table's lowest
+// free ones into those, where over half of it is free, and points their
+// holders at them (eachStyleID): the sweep after frees the slots left. It
+// reports whether it packed the table so, those held below those free,
+// and whether it moved any. Nothing moves while the inspector keeps ids
+// of its edits.
+//
+// Other ids of a slot moved are of the table before: it takes a new
+// serial, so that a bundle's (bundleID) and a binding's last (restyled)
+// name no style of it, whatever the slot's generation comes to, and the
+// ping-pong slots (dynamicID, mergeLayers) start anew, as their element
+// holds neither. A bound layer's own style (own) is the element's.
+func (e *engine) compactStyles() (packed, moved bool) {
+	t := &e.styles
+	n := len(t.list)
+	if n <= 256 || 2*len(t.free) <= n || inspectorBuilt && e.insp != nil && e.insp.keepsStyles() {
+		return false, false
+	}
+	free := slices.Grow(t.sweepFree[:0], n)[:n]
+	t.sweepFree = free
+	clear(free)
+	for _, slot := range t.free {
+		free[slot], t.same[slot] = true, 0
+	}
+	lo := 1
+	for hi := n - 1; hi > lo; hi-- {
+		if free[hi] {
+			continue
+		}
+		for lo < hi && !free[lo] {
+			lo++
+		}
+		if lo == hi {
+			break
+		}
+		t.list[lo], t.meta[lo] = t.list[hi], t.meta[hi]
+		t.hashes[lo], t.hashed[lo] = t.hashes[hi], t.hashed[hi]
+		// A free slot's same is the new id of the style it held, plus
+		// one (keep): the sweep after makes it again.
+		free[lo], free[hi] = false, true
+		t.same[hi] = uint32(lo) | uint32(t.gens[lo])<<styleSlotBits + 1
+		moved = true
+	}
+	if !moved {
+		// The free slots are all above those held already.
+		return true, false
+	}
+	t.free = slices.DeleteFunc(t.free, func(slot uint32) bool { return !free[slot] })
+	t.moving = true
+	e.eachStyleID()
+	t.moving = false
+	t.serial = styleTables.Add(1) & (1<<32 - 1)
+	return true, true
+}
+
+// cut drops the slots of the list from n on, all free and empty, and
+// gives back its arrays where under a quarter of them is in use, 940
+// bytes a slot. The slots' generations stay (gens keeps its length), so
+// that ids of them kept name no style when reserve makes them again.
+func (t *styleTable) cut(n int) {
+	if c := cap(t.list); c > 256 && n < c/4 {
+		t.list = append(make([]cstyle, 0, 2*n), t.list[:n]...)
+		t.meta = append(make([]layMeta, 0, 2*n), t.meta[:n]...)
+		t.same = append(make([]uint32, 0, 2*n), t.same[:n]...)
+		t.hashes = append(make([]uint64, 0, 2*n), t.hashes[:n]...)
+		t.hashed = append(make([]uint8, 0, 2*n), t.hashed[:n]...)
+		t.sweepLive, t.sweepFree = nil, nil
+		return
+	}
+	t.list, t.meta, t.same = t.list[:n], t.meta[:n], t.same[:n]
+	t.hashes, t.hashed = t.hashes[:n], t.hashed[:n]
 }
 
 // due reports whether enough styles were made since the last sweep to
 // sweep again.
 func (t *styleTable) due() bool { return t.grown > t.next }
 
-// sweep frees the styles of the ids that neither an element (held, as
-// each calls with its ids) nor a pin holds, and the resolved styles of
+// sweep frees the styles of the ids that no element or view holds (held,
+// which passes each to keep), and the resolved styles of
 // those, between frames, when no id is held in a variable. It keeps the
 // table within twice the styles held, and the new styles made between
 // sweeps.
-func (t *styleTable) sweep(held func(keep func(id uint32))) {
+func (t *styleTable) sweep(held func(t *styleTable)) {
 	live := slices.Grow(t.sweepLive[:0], len(t.list))[:len(t.list)]
 	t.sweepLive = live
-	copy(live, t.pinned)
-	held(func(id uint32) {
-		if slot := id & styleSlotMask; slot < uint32(len(live)) && t.gens[slot] == uint16(id>>styleSlotBits) {
-			live[slot] = true
-		}
-	})
+	clear(live)
+	live[0] = true // the empty style's
+	held(t)
 	// A resolved style lives while what it was resolved from does and an
 	// element shows it.
 	alive := func(id uint32) bool {
@@ -1124,8 +1270,9 @@ func (s *cstyle) hash() uint64 {
 // valid reports whether id names a style of the table, not one swept.
 func (t *styleTable) valid(id uint32) bool {
 	slot := id & styleSlotMask
-	// A slot swept takes its next generation as it is.
-	return slot < uint32(len(t.gens)) && uint32(t.gens[slot]) == id>>styleSlotBits
+	// A slot swept takes its next generation as it is; one cut off at
+	// rest (cut) is past the list, though its generation stays.
+	return slot < uint32(len(t.list)) && uint32(t.gens[slot]) == id>>styleSlotBits
 }
 
 // get returns the style of an id.
@@ -1356,7 +1503,8 @@ func textDiff(a, b *cstyle) uint32 {
 		a.Italic != b.Italic || a.LineHeight != b.LineHeight || a.LetterSpacing != b.LetterSpacing ||
 		a.TextAlign != b.TextAlign || a.MaxLines != b.MaxLines || a.NoWrap != b.NoWrap || a.SingleLine != b.SingleLine ||
 		a.FixedLineHeight != b.FixedLineHeight || a.FontFeatures != b.FontFeatures || a.TabSize != b.TabSize ||
-		a.Balance != b.Balance || a.Pretty != b.Pretty || a.BreakAll != b.BreakAll || a.Ellipsis != b.Ellipsis || a.BaselineShift != b.BaselineShift {
+		a.Balance != b.Balance || a.Pretty != b.Pretty || a.BreakAll != b.BreakAll || a.Ellipsis != b.Ellipsis || a.BaselineShift != b.BaselineShift ||
+		a.TextBoxTrim != b.TextBoxTrim || a.TextBoxEdge != b.TextBoxEdge {
 		d |= dirtyText | dirtyLayout | dirtyPaint | dirtyInherit
 	}
 	if a.TextColor != b.TextColor || a.Underline != b.Underline || a.Strikethrough != b.Strikethrough ||

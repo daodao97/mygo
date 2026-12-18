@@ -79,6 +79,9 @@ type transformedCover struct {
 	s      *shape
 	m, inv scene.Affine
 	inner  scene.Rect
+	// axisReach is nonzero when edge samples of a square-corner box
+	// can be split into independent horizontal and vertical tests.
+	axisReach float32
 }
 
 func newTransformedCover(s *shape, m, inv scene.Affine) transformedCover {
@@ -89,6 +92,9 @@ func newTransformedCover(s *shape, m, inv scene.Affine) transformedCover {
 	rx, ry := inv.VectorAt(0, 0, 0.5, 0.5)
 	sx, sy := inv.VectorAt(0, 0, 0.5, -0.5)
 	reach := max(abs(rx)+abs(ry), abs(sx)+abs(sy)) * 2
+	if axisRectSamples(s, inv, reach) {
+		c.axisReach = reach
+	}
 	var corner float32
 	for i, rad := range s.radii {
 		if s.continuous {
@@ -111,6 +117,9 @@ func newTransformedCover(s *shape, m, inv scene.Affine) transformedCover {
 func (c *transformedCover) at(x, y, lx, ly float32) float32 {
 	if c.covers(lx, ly) {
 		return 1
+	}
+	if c.axisReach != 0 {
+		return c.axisRectCoverage(x, y, lx, ly)
 	}
 	return transformedCoverage(c.s, c.m, c.inv, x, y)
 }

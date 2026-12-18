@@ -734,15 +734,17 @@ A secret may be at most `mygo.MaxSecretSize` (2560) bytes, the most the
 Credential Manager keeps, and a key at most 256 bytes. To keep more,
 encrypt it into a file in the user data directory with a key kept in
 `Secrets`. A secret may be empty, and `Get` then returns it empty, not
-`ErrSecretNotFound`. On macOS an empty secret replaces the Keychain item,
-which is deleted and added again without the old item's other attributes:
-another app the old item let read it, such as an Electron app that stored
-it, is asked again, and a `Set` that fails meanwhile leaves no secret under
-the key. The methods are safe from any goroutine, also before `Run`, and
-may block while the system asks the user something, e.g. to unlock the
-keyring; on the main thread the app keeps handling events meanwhile. To
-use them from the page, bind a backend method that calls them, so that
-only what the page needs crosses into it.
+`ErrSecretNotFound`. On macOS an empty secret stored without options
+replaces the login keychain's item, which is deleted and added again
+without the old item's other attributes: another app the old item let
+read it, such as an Electron app that stored it, is asked again, and a
+`Set` that fails meanwhile leaves the key without a secret, or with the
+one stored with options before. The methods are safe from any
+goroutine, also before `Run`, and may block while the system asks the
+user something, e.g. to unlock the keyring; on the main thread the app
+keeps handling events meanwhile. To use them from the page, bind a
+backend method that calls them, so that only what the page needs
+crosses into it.
 
 A store keeps a secret under a service and an account: `Secrets` takes the
 key for the account and the app's identifier (`identifier` of
@@ -766,6 +768,79 @@ identity, while Linux and Windows let them read. `mygo dev` signs every
 build with the user's Apple Development identity, so "Always Allow" lasts
 across rebuilds; apps signed ad hoc, as without one, with `-sign -` or with
 `go run`, are asked again after each build.
+
+### Secrets for this device and its user
+
+`Set` takes `mygo.SecretOptions` to keep a secret off backups and other
+devices, and to have the system release it only once the user confirmed
+it's them, with Face ID, Touch ID, a fingerprint or the device's passcode:
+
+```go
+err := mygo.Secrets.Set("signing-key", key, mygo.SecretOptions{
+	Presence: mygo.SecretPresenceBiometry, // or SecretPresenceUser: biometry or the passcode
+})
+
+key, err := mygo.Secrets.Prompt("Sign the release").Get("signing-key")
+switch {
+case errors.Is(err, mygo.ErrSecretCanceled):
+	// The user dismissed the prompt: offer to try again.
+case errors.Is(err, mygo.ErrSecretInvalidated):
+	// Fingers or faces changed since it was stored: no one can read it.
+	mygo.Secrets.Delete("signing-key") // and sign in again another way
+}
+```
+
+`ThisDeviceOnly` keeps a secret from being synced to the user's other
+devices, and on iOS, macOS and Android from being restored onto another
+one from a backup or by migrating; on Linux and Windows the secret stays
+on this computer, but can follow a backup of the user's profile restored
+onto another. A presence implies it. `Set` never shows a presence's
+prompt (on macOS it may ask the user, as `Get` may, to let the app change
+what another app or a differently signed build stored in the login
+keychain); `Get` of a secret with a presence shows the
+system's prompt with the reason `Prompt` gives, and waits for the user.
+Read such a secret on a goroutine, as the user takes their time: on the
+main thread the app runs its events meanwhile, but on Android a read in
+the handler of a key, which the system waits for, holds its UI thread
+until the user answers, and after 5 seconds Android says the app isn't
+responding. On macOS the calls of one key take turns, so a `Set` or
+`Delete` of a key whose prompt is showing waits for the user's answer:
+make those off the main goroutine too. Other code of
+the app, and a copy of the store, can't read the secret without the user:
+the system itself releases it.
+
+| | `ThisDeviceOnly` | `SecretPresenceUser`, `SecretPresenceBiometry` |
+|---|---|---|
+| iOS | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` | an access control (`.userPresence`, `.biometryCurrentSet`), `WhenUnlockedThisDeviceOnly`; Face ID needs `NSFaceIDUsageDescription` in `ios.infoPlist` |
+| macOS | the data protection keychain, as on iOS | the data protection keychain, as on iOS |
+| Android | what every secret is: encrypted with a key that never leaves the device, so that a copy in another device's backup reads as `ErrSecretInvalidated` | Android 11: a key of Android's keystore that decrypts only after `BiometricPrompt`, invalidated by new biometry for `SecretPresenceBiometry`; needs `USE_BIOMETRIC` in `android.permissions` |
+| Windows | the credential stays on this computer (`CRED_PERSIST_LOCAL_MACHINE`) rather than roaming with a domain profile; a restored backup of the user's profile brings it along | `errors.ErrUnsupported` |
+| Linux | what every secret is: the Secret Service syncs nothing; a restored backup of the user's keyring brings it along | `errors.ErrUnsupported` |
+| browsers | `errors.ErrUnsupported` | `errors.ErrUnsupported` |
+
+On macOS the data protection keychain needs the app signed with a
+keychain access group that its provisioning profile grants: a
+`keychain-access-groups` entitlement of `<team ID>.<identifier>` in
+`macos.entitlements` and the profile in `macos.provisioningProfile`
+(`mygo dev -sign <identity>` signs with them too, for an identifier the
+profile grants).
+An app without it, as with `go run`, `mygo dev` without a profile or an ad
+hoc signature, gets `errors.ErrUnsupported` from such a `Set`, rather than
+a secret kept as a plain one; macOS ends an app signed ad hoc with the
+entitlement as it starts. Plain secrets stay in the login keychain.
+
+A secret stored with options is a new item: `Set` with other options, or
+none, replaces it and its options, without asking the user. Storing a
+secret with a presence needs a passcode (on Android, a screen lock), and
+biometry enrolled for `SecretPresenceBiometry`: without them `Set` fails
+with an error that says the device "can't confirm the user", none of
+`ErrSecretCanceled`, `ErrSecretInvalidated` and `errors.ErrUnsupported`,
+and the secret stored before stays. On Android, reading one needs the app
+on screen.
+`SecretPresenceBiometry` stops working where biometry is locked out after
+failed attempts, until the user unlocks the device with the passcode.
+In the iOS simulator the keychain keeps access controls but never asks:
+check the prompt on a device.
 
 Where there is no credential store, the methods fail with an error for
 which `errors.Is(err, errors.ErrUnsupported)` holds: in browsers, and on

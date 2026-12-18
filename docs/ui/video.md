@@ -351,6 +351,21 @@ samples are read as stored and VideoToolbox decodes the keyframes; on
 Windows and Linux, `Keyframes` gives `Frame`'s pictures every
 `KeyframeSpacing` (2 s) instead.
 
+`ReaderOptions{Software: true}` decodes on the CPU rather than the GPU,
+for pictures that must come out right more than fast, such as thumbnails
+kept for later, or to read a file again after hardware decoding failed:
+some GPUs under heavy load give corrupt pictures without an error. It
+takes effect on Windows (no Direct3D device, no hardware transforms) and
+Linux (software decoders only, GStreamer 1.18 and later); AVFoundation
+chooses its decoder itself, so on macOS and iOS it changes nothing.
+
+On Windows each reader decodes in hardware on its own Direct3D 11 device.
+If the GPU is reset or removed while a picture decodes (as Windows does
+to a GPU that stops responding), `Frame` and `Keyframes` return an error
+wrapping `ErrDeviceLost` rather than a picture that may be noise; the next
+`Frame` decodes on a new device. Reading again with `Software` set avoids
+the GPU altogether.
+
 Readers decode with the system's framework, as players do, and read the
 formats its players play: AVFoundation's `AVAssetReader` on macOS and
 iOS, Media Foundation's Source Reader on Windows, and GStreamer on Linux

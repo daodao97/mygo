@@ -344,6 +344,38 @@ func (e *engine) markPainted() {
 	}
 }
 
+// skipLayers remembers changes to cached pixels when this frame clears
+// the paint marks without drawing the element. A change to opacity or
+// position alone (dirtyRedraw) can still reuse the pixels.
+func (e *engine) skipLayers(id nodeID) {
+	if e.n(id).dirty&(dirtyPaint|dirtyPaint<<16) == 0 {
+		return
+	}
+	if x := e.ext[id]; x != nil {
+		if x.fading != nil {
+			x.fading.stale = true
+		}
+		if st, ok := x.fx.(*effectState); ok {
+			st.stale = true
+		}
+		if x.motion != nil {
+			if st, ok := x.motion.blur.(*effectState); ok {
+				st.stale = true
+			}
+		}
+	}
+	if e.touch != nil {
+		e.touch.invalidateStretch(id)
+	}
+}
+
+// A drag copy has separate layers and taint marks it dirty after every paint.
+func (p *Painter) skipLayers(id nodeID) {
+	if !p.copying {
+		p.e.skipLayers(id)
+	}
+}
+
 // node paints id, whose flow parent's box is at (ox, oy). prevBase and
 // curBase are where the parent's ops, glyphs and stops start in the last
 // scene and this one; prevOK tells that the parent painted in the last
@@ -352,6 +384,7 @@ func (p *Painter) node(id nodeID, ox, oy float32, prevBase, curBase [3]int32, pr
 	e := p.e
 	n := e.n(id)
 	if n.flags&flagHidden != 0 {
+		p.skipLayers(id)
 		n.painted = false
 		n.dirty &^= dirtyPaint | dirtyRedraw | dirtyPaint<<16
 		return
@@ -370,6 +403,7 @@ func (p *Painter) node(id nodeID, ox, oy float32, prevBase, curBase [3]int32, pr
 		x+n.w <= p.clip.X || x >= p.clip.X+p.clip.W || y+n.h <= p.clip.Y || y >= p.clip.Y+p.clip.H ||
 		e.paintStyle(id).Invisible {
 		if p.inkOutOfView(id, x, y) {
+			p.skipLayers(id)
 			// Out of view, by what it paints: it paints when it comes into it.
 			n.painted = false
 			n.dirty &^= dirtyPaint | dirtyRedraw | dirtyPaint<<16
@@ -635,6 +669,7 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 	n := e.n(id)
 	st := e.paintStyle(id)
 	if st.Invisible {
+		p.skipLayers(id)
 		// It keeps its room, and paints nothing.
 		return
 	}
@@ -656,6 +691,7 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 			p.opacity *= o
 		}
 		if p.opacity <= 0 {
+			p.skipLayers(id)
 			if f, ok := e.web.(fader); ok {
 				// The web views inside it show none of their pages.
 				f.fadedOut(id)
@@ -678,6 +714,7 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 			// Its back turned, nothing; collapsing, the part of it that
 			// takes room.
 			if cr.Empty() {
+				p.skipLayers(id)
 				return
 			}
 			p.pushClip(cr, 0)
@@ -687,6 +724,7 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 		if st.ClipInset.IsSet() || xe != nil && xe.mask != nil {
 			*pushed++
 			if !p.clipSelf(id, box, st, xe) {
+				p.skipLayers(id)
 				return // nothing of it shows
 			}
 		}
@@ -707,6 +745,10 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 		// pose, clip and opacity, as an Effect's does. Blurred no more,
 		// the layer goes, and what painted into it paints anew.
 		if (st.Blur > 0 || xe != nil && xe.motion != nil && xe.motion.blur != nil) && p.paintBlur(id, x, y) {
+			// The blur can cover an independently cached effect.
+			if xe != nil && xe.fx != nil && !p.copying && e.n(id).dirty&(dirtyPaint|dirtyPaint<<16) != 0 {
+				xe.fx.(*effectState).stale = true
+			}
 			return
 		}
 		if xe != nil && xe.fx != nil && paintEffect(p, id, xe.fx, x, y) {
@@ -1585,11 +1627,14 @@ func shapeStyle(st cstyle, fam string, size float32) text.Style {
 // ShapeText lays it out at width: cut as a text of that style is, to its
 // MaxLines (one for SingleLine) with its Ellipsis, kept on its lines by
 // NoWrap.
-func shapeParams(s string, st cstyle, fam string, size, width float32) text.Params {
+func shapeParams(sys *text.System, s string, st cstyle, fam string, size, width float32) text.Params {
 	p := text.Params{Text: s, Style: shapeStyle(st, fam, size), Width: width,
 		NoWrap: st.NoWrap, MaxLines: st.MaxLines, Ellipsis: st.Ellipsis}
 	if st.SingleLine {
 		p.MaxLines = 1
+	}
+	if textBoxTrim(&p, st.TextBoxTrim, st.TextBoxEdge) {
+		useTextBoxTrim(sys)
 	}
 	return p
 }
@@ -1615,7 +1660,7 @@ func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *TextLayo
 	if size == 0 {
 		size = e.theme.FontSize
 	}
-	return e.text.Layout(shapeParams(s, st, fam, size, width))
+	return e.text.Layout(shapeParams(e.text, s, st, fam, size, width))
 }
 
 // ShapeRichText lays spans out as a RichText of the window shows them,
@@ -1632,5 +1677,5 @@ func (c *Context) ShapeRichText(spans []Span, attrs style.Attr, width float32) *
 	if size == 0 {
 		size = e.theme.FontSize
 	}
-	return shapeRich(e.text, spans, shapeStyle(st, fam, size), TextShape{Width: width})
+	return shapeRich(e.text, spans, shapeStyle(st, fam, size), TextShape{Width: width, trim: st.TextBoxTrim, edges: st.TextBoxEdge})
 }

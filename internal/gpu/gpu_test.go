@@ -1003,6 +1003,29 @@ func TestBatchClasses(t *testing.T) {
 	}
 }
 
+// TestTransformedImageSeparateBatch checks that a large transformed OpImage
+// stays in its own batch rather than merging with an adjacent transformed
+// OpFill in the same clip, so renderers can run a specialized image shader.
+func TestTransformedImageSeparateBatch(t *testing.T) {
+	img := scene.NewImageRGBA(4, 4, make([]byte, 64))
+	s := &scene.Scene{
+		Width:  400,
+		Height: 400,
+		Ops: []scene.Op{
+			{Kind: scene.OpFill, Rect: scene.Rect{X: 0, Y: 0, W: 200, H: 200}, Color: scene.Color{R: 255, A: 255}, Transform: scene.Scaling(1.05, 1.05)},
+			{Kind: scene.OpImage, Rect: scene.Rect{X: 0, Y: 0, W: 300, H: 300}, Image: img, Src: scene.Rect{W: 4, H: 4}, Transform: scene.Scaling(1, 1.08)},
+		},
+	}
+	b := Builder{Classes: true}
+	b.Build(s, func(*scene.Image) uintptr { return 7 })
+	if len(b.Batches) != 2 {
+		t.Fatalf("got %d batches, want 2: %+v", len(b.Batches), b.Batches)
+	}
+	if b.Batches[0].Image != 0 || b.Batches[1].Image != 7 {
+		t.Errorf("batches images = (%d, %d), want (0, 7)", b.Batches[0].Image, b.Batches[1].Image)
+	}
+}
+
 // TestJoinBatches checks that runs of small batches of other classes join
 // into one batch holding their classes, that batches covering many pixels
 // keep theirs, and that batches drawing with other state stay apart.

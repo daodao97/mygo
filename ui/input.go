@@ -807,6 +807,9 @@ func (e *engine) track(p Point) {
 	// The innermost that follows it, as an editor whose rows the pointer
 	// is over.
 	var t pointerTracker
+	// An element inside it that sets a cursor of its own, as an editor's
+	// find bar does, shows that one: the tracker still hears the move.
+	own := false
 	id := e.hovered
 	for ; id != 0 && t == nil; id = e.n(id).parent {
 		if x := e.ext[id]; x != nil {
@@ -818,6 +821,7 @@ func (e *engine) track(p Point) {
 		if t != nil {
 			break
 		}
+		own = own || e.ownCursor(id) != 0
 	}
 	if t == nil {
 		return
@@ -826,7 +830,7 @@ func (e *engine) track(p Point) {
 	p = e.unpose(id, p)
 	var c style.CursorShape
 	e.handle(func() { c = t.pointerOver(p.X-r.X, p.Y-r.Y) })
-	if c == 0 {
+	if c == 0 || own {
 		e.updateCursor()
 	} else if c != e.cursor {
 		e.cursor = c
@@ -921,16 +925,9 @@ func (e *engine) updateCursor() {
 		if e.barOver != 0 {
 			return true
 		}
-		if cur := e.style(a).Cursor; cur != 0 {
+		if cur := e.ownCursor(a); cur != 0 {
 			c = cur
 			return true
-		}
-		if x := e.ext[a]; x != nil && x.props != nil {
-			// What it tells, as being busy (access_props.go).
-			if cur := x.props.cursor(); cur != 0 {
-				c = cur
-				return true
-			}
 		}
 		return false
 	})
@@ -938,6 +935,18 @@ func (e *engine) updateCursor() {
 		e.cursor = c
 		e.host.setCursor(c)
 	}
+}
+
+// ownCursor is the cursor node a sets, 0 for its parent's.
+func (e *engine) ownCursor(a nodeID) style.CursorShape {
+	if cur := e.style(a).Cursor; cur != 0 {
+		return cur
+	}
+	if x := e.ext[a]; x != nil && x.props != nil {
+		// What it tells, as being busy (access_props.go).
+		return x.props.cursor()
+	}
+	return 0
 }
 
 // noCount is what a press of no element pressed, as a scroll bar's, for
@@ -1663,6 +1672,11 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 					e.wheelScroll(id, gx, gy)
 					return true, gx != 0
 				}
+				if tx, ty := e.wheelTurning(id, dx, dy); tx != 0 || ty != 0 {
+					e.tipsScrolled(id)
+					e.wheelScroll(id, tx, ty)
+					return true, tx != 0
+				}
 			} else {
 				off, _, _ := x.virt.bar()
 				took := false
@@ -1685,8 +1699,12 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 		}
 		x := e.x(id)
 		n := e.n(id)
-		can := sy && (dy > 0 && x.scrollY < x.contentH-n.h || dy < 0 && x.scrollY > 0) ||
-			sx && (dx > 0 && x.scrollX < x.contentW-n.w || dx < 0 && x.scrollX > 0)
+		var tx, ty float32
+		if !precise && !e.reduceMotion {
+			tx, ty = e.wheelTurning(id, dx, dy)
+		}
+		can := sy && (dy > 0 && x.scrollY < x.contentH-n.h || dy < 0 && x.scrollY > 0 || ty != 0) ||
+			sx && (dx > 0 && x.scrollX < x.contentW-n.w || dx < 0 && x.scrollX > 0 || tx != 0)
 		if can {
 			e.tipsScrolled(id)
 			if !sx {
@@ -1801,10 +1819,9 @@ func (e *engine) hitAny(id nodeID, p Point, ox, oy float32, inert bool) nodeID {
 // scrollBy scrolls a scroll container by (dx, dy), within its content.
 func (e *engine) scrollBy(id nodeID, dx, dy float32) {
 	x := e.x(id)
-	if e.n(id).flags&flagMoving != 0 && x.motion != nil && x.motion.tracks[propScroll] != nil && !e.inFrame {
-		// The wheel, a finger or the keyboard takes over from a scroll
-		// on its way.
-		x.motion.tracks[propScroll] = nil
+	if !e.inFrame {
+		// The wheel, a finger or the keyboard takes over.
+		e.stopScroll(id)
 	}
 	n := e.n(id)
 	sx := max(min(x.scrollX+dx, x.contentW-n.w), 0)

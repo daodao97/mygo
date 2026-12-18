@@ -73,7 +73,8 @@ func UTF16ByteOffset(s string, index int) int { return platform.UTF16ByteOffset(
 // keys, OnPointer for the pointer and Draw to paint, as a code editor
 // does. A client with a method PointerCursor(x, y float32) Cursor hears
 // the pointer move over the element unpressed, at (x, y) in its box, and
-// tells the cursor to show there, 0 for the element's own;
+// tells the cursor to show there, 0 for the element's own; over an
+// element inside it that sets a cursor, that one shows.
 // Context.Modifiers tells the keys held. One with a method Command(name
 // string, run bool) bool takes the commands of the Edit menu while it has
 // the focus, as a TextClient's does. On systems with PRIMARY selection,

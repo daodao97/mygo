@@ -52,3 +52,31 @@ func (r *renderer) imagePixels(op *scene.Op, opacity float32) bool {
 	}
 	return true
 }
+
+// samplePixelatedRGBA receives coordinates after the pixelated filter.
+// At an exact texel center that needs no clamping, the other three
+// bilinear taps have zero weight.
+func samplePixelatedRGBA(img *scene.Image, u, v float32, src scene.Rect) [4]float32 {
+	if p := imageCenterTexel(img, u, v, src); p != nil {
+		return [4]float32{unitByte(p[0]), unitByte(p[1]), unitByte(p[2]), unitByte(p[3])}
+	}
+	return sample(img, u, v, src)
+}
+
+func imageCenterTexel(img *scene.Image, u, v float32, src scene.Rect) []byte {
+	u, v = u-0.5, v-0.5
+	x, y := int(u), int(v)
+	// Bounds are conservative: anything needing the sampler's
+	// edge rules (including fractional source origins) stays there.
+	if float32(x) != u || float32(y) != v || uint(x) >= uint(img.W) || uint(y) >= uint(img.H) ||
+		uint(img.W-1) >= 1<<22 || uint(img.H-1) >= 1<<22 ||
+		uint64(img.W)*uint64(img.H) > uint64(len(img.Pix)/4) ||
+		!(src.X <= u && u < src.X+src.W && src.Y <= v && v < src.Y+src.H) {
+		return nil
+	}
+	return img.Pix[4*(y*img.W+x):][:4]
+}
+
+// This gives exactly float32(v)/255 for all byte values, without a
+// division or a table. The extra precision rounds only at float32.
+func unitByte(v byte) float32 { return float32(float64(v) * (1.0 / 255)) }

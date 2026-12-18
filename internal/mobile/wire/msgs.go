@@ -149,33 +149,34 @@ const (
 	EventMessageBoxResult        = 40
 	EventFilesResult             = 41
 	EventNotifyDone              = 42
-	EventNotificationClicked     = 43
-	EventFrame                   = 44
-	EventSurfaceChanged          = 45
-	EventSurfaceDestroyed        = 46
-	EventTouch                   = 47
-	EventScroll                  = 48
-	EventKey                     = 49
-	EventTextReplace             = 50
-	EventTextMark                = 51
-	EventTextUnmark              = 52
-	EventTextDelete              = 53
-	EventTextSelect              = 54
-	EventTextCommand             = 55
-	EventTextState               = 56
-	EventTextRange               = 57
-	EventTextBounds              = 58
-	EventTextIndexAt             = 59
-	EventTextInputEnded          = 60
-	EventAccessibilityTree       = 61
-	EventAccessibilityAction     = 62
-	EventSheetDismissed          = 63
-	EventSheetDetent             = 64
-	EventScrollsAt               = 65
-	EventPictureInPictureChanged = 66
-	EventPictureInPictureRestore = 67
-	EventOpenShare               = 68
-	EventStackPopAttempt         = 69
+	EventSecretResult            = 43
+	EventNotificationClicked     = 44
+	EventFrame                   = 45
+	EventSurfaceChanged          = 46
+	EventSurfaceDestroyed        = 47
+	EventTouch                   = 48
+	EventScroll                  = 49
+	EventKey                     = 50
+	EventTextReplace             = 51
+	EventTextMark                = 52
+	EventTextUnmark              = 53
+	EventTextDelete              = 54
+	EventTextSelect              = 55
+	EventTextCommand             = 56
+	EventTextState               = 57
+	EventTextRange               = 58
+	EventTextBounds              = 59
+	EventTextIndexAt             = 60
+	EventTextInputEnded          = 61
+	EventAccessibilityTree       = 62
+	EventAccessibilityAction     = 63
+	EventSheetDismissed          = 64
+	EventSheetDetent             = 65
+	EventScrollsAt               = 66
+	EventPictureInPictureChanged = 67
+	EventPictureInPictureRestore = 68
+	EventOpenShare               = 69
+	EventStackPopAttempt         = 70
 )
 
 // AppInfo is the app's bundle and the system's settings, asked once at start.
@@ -1023,36 +1024,49 @@ func (m *OpenURLReply) Decode(r *Reader) {
 	m.OK = r.Bool()
 }
 
+// SecretGet is the secret, or Pending when reading it asks the user (Prompt the reason): SecretResult answers Req then; Code: 1 canceled, 2 invalidated, 3 unsupported.
 type SecretGet struct {
 	Service string
 	Account string
+	Req     int
+	Prompt  string
 }
 
 func (m *SecretGet) Encode(w *Writer) {
 	w.Uvarint(CallSecretGet)
 	w.String(m.Service)
 	w.String(m.Account)
+	w.Int(m.Req)
+	w.String(m.Prompt)
 }
 
 // Wait reports whether the caller waits for the host to run it.
 func (*SecretGet) Wait() bool { return true }
 
 type SecretGetReply struct {
-	Value []byte
-	Found bool
-	Error string
+	Value   []byte
+	Found   bool
+	Error   string
+	Code    int
+	Pending bool
 }
 
 func (m *SecretGetReply) Decode(r *Reader) {
 	m.Value = r.Bytes()
 	m.Found = r.Bool()
 	m.Error = r.String()
+	m.Code = r.Int()
+	m.Pending = r.Bool()
 }
 
+// SecretSet is Presence: 0 none, 1 the user (biometry or passcode), 2 biometry as enrolled; Code as SecretGet's; Pending when the host stores it off its UI thread: SecretResult answers Req then.
 type SecretSet struct {
-	Service string
-	Account string
-	Value   []byte
+	Service        string
+	Account        string
+	Value          []byte
+	ThisDeviceOnly bool
+	Presence       int
+	Req            int
 }
 
 func (m *SecretSet) Encode(w *Writer) {
@@ -1060,17 +1074,24 @@ func (m *SecretSet) Encode(w *Writer) {
 	w.String(m.Service)
 	w.String(m.Account)
 	w.Bytes(m.Value)
+	w.Bool(m.ThisDeviceOnly)
+	w.Int(m.Presence)
+	w.Int(m.Req)
 }
 
 // Wait reports whether the caller waits for the host to run it.
 func (*SecretSet) Wait() bool { return true }
 
 type SecretSetReply struct {
-	Error string
+	Error   string
+	Code    int
+	Pending bool
 }
 
 func (m *SecretSetReply) Decode(r *Reader) {
 	m.Error = r.String()
+	m.Code = r.Int()
+	m.Pending = r.Bool()
 }
 
 type SecretDelete struct {
@@ -1643,7 +1664,7 @@ func (m *HideMagnifier) Encode(w *Writer) {
 // Wait reports whether the caller waits for the host to run it.
 func (*HideMagnifier) Wait() bool { return false }
 
-// TextMetrics is the metrics of a font (Android's Paint): ascent and descent, x-height, underline and strikethrough.
+// TextMetrics is the metrics of a font (Android's Paint): ascent and descent, x-height and cap height, underline and strikethrough.
 type TextMetrics struct {
 	Family string
 	Size   float64
@@ -1666,6 +1687,7 @@ type TextMetricsReply struct {
 	Ascent             float64
 	Descent            float64
 	XHeight            float64
+	CapHeight          float64
 	UnderlinePosition  float64
 	UnderlineThickness float64
 	StrikePosition     float64
@@ -1675,6 +1697,7 @@ func (m *TextMetricsReply) Decode(r *Reader) {
 	m.Ascent = r.Float()
 	m.Descent = r.Float()
 	m.XHeight = r.Float()
+	m.CapHeight = r.Float()
 	m.UnderlinePosition = r.Float()
 	m.UnderlineThickness = r.Float()
 	m.StrikePosition = r.Float()
@@ -2550,6 +2573,23 @@ type NotifyDoneEvent struct {
 func (m *NotifyDoneEvent) Decode(r *Reader) {
 	m.Req = r.Int()
 	m.Error = r.String()
+}
+
+// SecretResultEvent is the answer to a SecretGet or SecretSet that was Pending, on any thread.
+type SecretResultEvent struct {
+	Req   int
+	Value []byte
+	Found bool
+	Error string
+	Code  int
+}
+
+func (m *SecretResultEvent) Decode(r *Reader) {
+	m.Req = r.Int()
+	m.Value = r.Bytes()
+	m.Found = r.Bool()
+	m.Error = r.String()
+	m.Code = r.Int()
 }
 
 type NotificationClickedEvent struct {

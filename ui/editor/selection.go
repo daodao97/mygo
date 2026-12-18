@@ -357,7 +357,10 @@ func indentOf(s string) string {
 
 // indentWidth returns the columns of an indentation, tabs to tab stops.
 func indentWidth(s string, tab int) int {
-	col := 0
+	return indentWidthFrom(s, tab, 0)
+}
+
+func indentWidthFrom(s string, tab, col int) int {
 	for _, c := range s {
 		switch c {
 		case '\t':

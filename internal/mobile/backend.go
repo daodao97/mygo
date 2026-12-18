@@ -68,6 +68,7 @@ type Backend struct {
 	// shown lists the windows on screen, the one in front last.
 	shown []*window
 	dark  bool
+	badge int
 	pips  map[uintptr]platform.PictureInPictureHandler
 	// pluginEvents hears the events of plugins' native code.
 	pluginEvents func(plugin, name string, data []byte)
@@ -80,6 +81,12 @@ type Backend struct {
 	infoMu sync.Mutex
 	infoOK bool
 	info   wire.AppInfoReply
+
+	// secretReads are the reads and writes of secrets the host answers
+	// later, by their request (SecretResult), from any goroutine.
+	secretMu      sync.Mutex
+	secretReads   map[int]chan wire.SecretResultEvent
+	nextSecretReq int
 }
 
 type event struct {
@@ -314,6 +321,12 @@ func deliver(msg []byte, onUI bool) []byte {
 			return nil
 		}
 		early.Unlock()
+	}
+	if op == wire.EventSecretResult {
+		// Answered where it comes, for Secrets work before Run and off
+		// the main thread, which may be waiting in the read.
+		b.secretAnswered(msg)
+		return nil
 	}
 	if !wire.EventWaits(op) {
 		b.mu.Lock()

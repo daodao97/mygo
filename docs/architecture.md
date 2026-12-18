@@ -349,7 +349,11 @@ by `mygo build` with `mygo_noinspector`) leave out its downloader and
   local event monitor: `StartDrag` asks the window server
   (`performWindowDragWithEvent:`) while the pointer has not moved, and
   moves the window itself when it has, or when the window server did not
-  begin, which `windowWillMove:` tells, not the window's frame: it lags),
+  begin, which `windowWillMove:` tells, not the window's frame: it lags;
+  `mouse_order.go` proxies `inputContext` during mouse events so
+  `NSTextInputContext` completion handlers from asynchronous CJK input
+  methods reach WebKit in FIFO order, matching WebKit `325795@main`,
+  #3951),
   `MyGoWindowDelegate` (window, navigation,
   UI and script-message delegate in one object per window), the app delegate,
   scheme handler, menu and tray targets. Only protocols that exist at run
@@ -1231,7 +1235,13 @@ exclude `ios` and `android`, which their constraints otherwise include.
   `HostCalls` protocol the hosts implement and the encoders of events. A
   call without a reply is not waited for, so most cost Go a queue append;
   answers that come later (a dialog's, `CallAsync`'s) are events carrying
-  the request's number.
+  the request's number. `SecretResult`, the answer to a read of a secret
+  that asked the user (`SecretGet` answered `Pending`), is handed to the
+  goroutine waiting for it where it arrives (`deliver`), not on the main
+  thread: `Secrets` work before `Run` and off it, and the main thread may be
+  the one waiting. iOS reads such a secret off the UI thread, as
+  `SecItemCopyMatching` blocks while the user answers; Android with
+  `BiometricPrompt` and the key's cipher.
 - **Windows** fill the screen, the one shown last in front. Their size is
   the root view's, and the insets of what covers it (the system's bars,
   the cutout, the keyboard) come with it (`Resized`): native UI lays out
@@ -4024,8 +4034,20 @@ closed window is retained.
   `engine.recycle` frees retired slots after the frame presents, bumping `gen`
   so stale `Element` handles cannot alias recycled nodes. A window out of sight
   draws no frame, so the first node retired outside a frame asks whether the
-  window shows; if not, the host frees the retired nodes and sweeps the styles
-  once idle (`engine.tidy`, from `windowHost.idle`).
+  window shows; if not, the host frees the retired nodes once idle
+  (`engine.tidy`, from `windowHost.idle`). At idle, any window then rests its
+  style table (`engine.restStyles`): it sweeps, and where over half of the
+  table is free, packs the styles held low (`compactStyles`), moving the ids
+  their holders keep (`engine.eachStyleID`: elements, their layers, and the
+  widgets and views that keep ids for later, `styleHolder`, as a list's row
+  styles and a toolbar's), and cuts the free end off; never inside a frame,
+  an event's handling or a remaking, nor with layers left to merge (a later
+  idle rests instead), and not while the inspector keeps ids of its edits. The walk
+  passes each id to `styleTable.keep`, a method, so that a frame's sweep
+  allocates nothing. Ids of a slot moved kept elsewhere name no style
+  after: the table takes a new serial, which a bundle's id and a binding's
+  last (`restyled`) carry, and the ping-pong slots start anew where their
+  element holds neither, whatever the slot's generation comes round to.
 - **Moves** (`ui/reparent.go`). `Element.ReparentTo` and `ReparentBefore` unlink
   a node and insert it under another parent, or before a sibling there, keeping
   its node, state and bindings; a failed move changes nothing. They check
@@ -4127,7 +4149,9 @@ closed window is retained.
   (`styleTable.merged`), the compositions of base and app styles
   (`engine.composeStyle`, cleared when the theme's spacing changes) and
   `styleDiff`'s results, so that a thousand rows given one style, or the
-  same binding's value, repeat none of the work. Sweeps clear both. When a
+  same binding's value, repeat none of the work. Sweeps clear both; a
+  sweep never cuts or remakes the table's arrays, which only a window at
+  rest does (`restStyles`, under the node store). When a
   style or state changes, `restyle`
   diffs the old and new resolved styles (`styleDiff`) and marks only the
   required dirty bits: color/background/radius/shadow/opacity/pose changes
@@ -5106,6 +5130,24 @@ closed window is retained.
   shaping on plain runs and reshaping split ligatures, mixed BiDi,
   joining scripts and tabbed lines so every engine breaks alike. The layout cache keys them with
   the other params, so a build lays it out once.
+  `Params.TrimStart` and `TrimEnd` (`s.TextBoxTrim`, the element's own,
+  with the edges of `s.TextBoxEdge`, inherited) trim a laid-out text's
+  box as CSS's `text-box-trim` (`System.trimBox`): the first line's top
+  to its over edge, the last line's bottom to its under edge, moving
+  every line, baseline and glyph up by what the first loses and taking
+  both from the layout's `Height`, so that carets, selections, paint and
+  `s.Baseline` follow from the lines as they are. The cap height and
+  x-height are the style's font's (`System.Heights`); the ideographic em
+  box is that of the font setting the line's first Han character, kana
+  or hangul, whichever font it fell back to, from its `BASE` table, else
+  its OS/2 typographic ascender and descender where they span an em,
+  else an em placed as its ascent and descent are (`ideographicOf`),
+  read from the engines that read tables (`tableReader`: Core Text,
+  DirectWrite, HarfBuzz under Pango). `MeasureHeight` doesn't measure a
+  trimmed text. The attribute tells package `ui` as it is decoded
+  (`sa.Uses.TextBoxTrim`), which turns trimming on in the window's
+  system (`System.UseTextBoxTrim`): an app that trims nothing links none
+  of it.
   A `RichText` is made of the elements made inside it
   (`ui/richtext_compose.go`): a `Text`, `Textf`, `Link` or `Spans` made
   there is a run (`kindRun`), a hidden node keeping its text, its style
@@ -6887,7 +6929,7 @@ which npm allows only for packages that exist: the first release uses an
 | notification removal | `removeDeliveredNotificationsWithIdentifiers:`; `ClearNotifications` removes all, earlier runs' too | `CloseNotification` on the bus, for those of this run | hides the balloon, which goes away by itself anyway |
 | a web view scaled and rounded with native UI (`WebViewPlacement`) | the pane's bounds scale it, its layer's corners cut it | WebKitGTK zooms the page to its view's size, which `resize`s it at the same width; `draw` clipped to the corners on whole pixels | the visual's transform scales it, a rectangle clip cuts it |
 | WebViewAvailable (any goroutine, before `Run` too) | `WKWebView` is there, which macOS always has | WebKitGTK 6.0, JavaScriptCore 6.0 and libsoup 3 load, as `webKit` loads them for a window showing a page | `internal/webview2` finds a runtime, or a `WebView2Loader.dll` next to the executable exports what `createEnvironment` calls; once an environment was made, whether that worked. A runtime whose files are there but whose browser is not passes, and fails later, making the web view |
-| secrets | Security.framework generic passwords in the login keychain (`SecItem*`), service and account as keytar | libsecret's `org.freedesktop.Secret.Generic` schema (attributes `service`, `account`), loaded on first use, libsecret 0.19 or later; no libsecret, no session bus (`g_bus_get_sync`) or no Secret Service on it (`G_DBUS_ERROR_SERVICE_UNKNOWN`, `NAME_HAS_NO_OWNER`, `NO_SERVER`) is `ErrUnsupported` | Credential Manager generic credentials (`CredWriteW`), target `service/account` |
+| secrets | Security.framework generic passwords in the login keychain (`SecItem*`), service and account as keytar; those of this device only or of a presence in the data protection keychain (`kSecUseDataProtectionKeychain`), with an access control (`SecAccessControlCreateWithFlags`) and the prompt's reason as an `LAContext`'s, which `errSecMissingEntitlement` makes `ErrUnsupported`; reads look there first, and in the login keychain only when it has none | libsecret's `org.freedesktop.Secret.Generic` schema (attributes `service`, `account`), loaded on first use, libsecret 0.19 or later; no libsecret, no session bus (`g_bus_get_sync`) or no Secret Service on it (`G_DBUS_ERROR_SERVICE_UNKNOWN`, `NAME_HAS_NO_OWNER`, `NO_SERVER`) is `ErrUnsupported`; a presence is `ErrUnsupported` | Credential Manager generic credentials (`CredWriteW`), target `service/account`, `CRED_PERSIST_LOCAL_MACHINE` for this device only; a presence is `ErrUnsupported` |
 | vibrancy | all materials, behind pages and native UI; Liquid Glass (`NSGlassEffectView`) from macOS 26, the popover and HUD materials before, with a `tintColor` and the native UI's `Glass{Native}` placed over web views; frameless windows cut to `CornerRadius`; `SetActiveAppearance` through AppKit's private `_setForceMainAppearance:` | ignored | Windows 11 22H2 Mica, Acrylic, Tabbed, behind pages and native UI, in windows created with a material, which have no menu bar; Liquid Glass as Acrylic; frameless windows given a `CornerRadius` rounded by DWM |
 | active windows | the core's state, from key windows; materials follow AppKit's (`NSVisualEffectStateFollowsWindowActiveState`), but panels', flyouts' and kept ones' (`NSVisualEffectStateActive`) | the core's state, from GDK's focus; GTK's own title bar goes `:backdrop` as a focusable flyout takes the keyboard | the core's state, from `WM_ACTIVATE`; DWM's Mica and Acrylic follow the frame, kept active while the window's focusable flyout is (`WM_NCACTIVATE`) |
 | accent color and accessibility preferences | `NSColor.controlAccentColor` (10.14+), `accessibilityDisplayShouldReduceMotion` (10.12+), `accessibilityDisplayShouldReduceTransparency`, `accessibilityDisplayShouldIncreaseContrast` (10.10+), and `NSScroller.preferredScrollerStyle` (`NSScrollerStyleLegacy`), with `NSSystemColorsDidChangeNotification`, `NSPreferredScrollerStyleDidChangeNotification` and `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`; no text scale | GTK's `gtk-enable-animations`, `gtk-overlay-scrolling` and theme name, and the settings portal's `reduced-motion`, accent, contrast and GNOME's `enable-animations`, `overlay-scrolling` and `text-scaling-factor` (`ReadAll`, `SettingChanged`); no reduced transparency; the pointing devices from the default seat's, as they come and go | DWM's `AccentColor`, `SPI_GETCLIENTAREAANIMATION`, Personalize's `EnableTransparency`, `SPI_GETHIGHCONTRAST`, Accessibility's `TextScaleFactor` and `Control Panel\Accessibility`'s `DynamicScrollbars`, with `WM_SETTINGCHANGE`; the pointing devices from `SM_MOUSEPRESENT`, `SM_DIGITIZER` and tablet mode, not followed as they are plugged in |

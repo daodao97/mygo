@@ -448,7 +448,9 @@ changes.
 Raw HTML blocks show as text by default so replies cannot hide content.
 `Options.HTML` renders HTML blocks instead (such as `<details>` or `<think>`).
 Within inline text, formatting tags (`<b>`, `<i>`, `<u>`, `<s>`, `<code>`,
-`<kbd>`, `<mark>`, `<sub>`, `<sup>`, and `<br>`) apply automatically.
+`<kbd>`, `<mark>`, `<sub>`, `<sup>`, and `<br>`) apply automatically; an
+`<img>` shows its `alt` as a Markdown image within text does, and the
+`<picture>` and `<source>` tags around it show as nothing.
 
 `InlineMath` makes math within text an `InlineObject` of the paragraph,
 from its TeX and the size of the text around it, which wraps with the

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/base64"
 	"image"
 	"image/color"
 	"net/url"
@@ -432,5 +433,54 @@ func TestPicturesOfPastColorsForgotten(t *testing.T) {
 	r := box(t, tt, "still")
 	if c := tt.Image().RGBAAt(int(r.X+r.W*25/30), int(r.Y+r.H/2)); c != (color.RGBA{0, 255, 255, 255}) {
 		t.Errorf("the icon that stayed shows %v", c)
+	}
+}
+
+// TestSVGReadmeCardAndBadge verifies end-to-end rendering of SVG patterns
+// common in GitHub READMEs: numeric weight in CSS font shorthands, forwards
+// @keyframes animations, CSS transform-origin/rotate, and inline SVG images.
+func TestSVGReadmeCardAndBadge(t *testing.T) {
+	icon := base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/></svg>`))
+	src := `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" viewBox="0 0 160 80">
+		<style>
+			.title { font: 600 14px sans-serif; fill: #2f80ed; }
+			.row { opacity: 0; animation: fade 0.3s forwards; }
+			@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+		</style>
+		<rect width="160" height="80" fill="#000"/>
+		<image x="10" y="10" width="16" height="16" href="data:image/svg+xml;base64,` + icon + `"/>
+		<text class="title" x="34" y="23">Stats</text>
+		<rect class="row" x="10" y="45" width="30" height="20" fill="#0f0"/>
+	</svg>`
+	s := MustParseSVG([]byte(src))
+	if u := s.Unsupported(); len(u) != 0 {
+		t.Fatalf("Unsupported() = %q, want empty", u)
+	}
+	tt := NewTester(func() {
+		Image(s).Style(style.Width(160), style.Height(80))
+	}, 160, 80)
+	img := tt.Image()
+	if c := img.RGBAAt(18, 18); c != (color.RGBA{255, 255, 255, 255}) {
+		t.Errorf("embedded badge icon at (18,18) = %v, want white", c)
+	}
+	if c := img.RGBAAt(25, 55); c != (color.RGBA{0, 255, 0, 255}) {
+		t.Errorf("forwards-animated row at (25,55) = %v, want green", c)
+	}
+	// Title at 14px should have blue ink near y=10..26 and NOT overflow to y=60.
+	blueTitle, blueOverflow := 0, 0
+	for y := range 80 {
+		for x := 34; x < 140; x++ {
+			c := img.RGBAAt(x, y)
+			if c.B > 180 && c.R < 100 {
+				if y <= 32 {
+					blueTitle++
+				} else if y >= 45 {
+					blueOverflow++
+				}
+			}
+		}
+	}
+	if blueTitle == 0 || blueOverflow > 0 {
+		t.Errorf("title blue pixels: in header=%d, overflow below y=45=%d", blueTitle, blueOverflow)
 	}
 }

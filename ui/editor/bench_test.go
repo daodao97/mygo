@@ -38,6 +38,16 @@ func newBenchEditor(b *testing.B, text string, wrap bool) (*State, *tester) {
 	return st, tt
 }
 
+// Selecting a quote in a single line of compact JSON highlights many matches.
+func BenchmarkCodeEditorWrappedOccurrences(b *testing.B) {
+	_, tt := newBenchEditor(b, strings.Repeat(`"key":123,`, 100_000), true)
+	b.ReportAllocs()
+	for b.Loop() {
+		tt.Key(ui.Shift, ui.KeyRight)
+		tt.Key(ui.Shift, ui.KeyLeft)
+	}
+}
+
 // BenchmarkCodeEditorScroll renders the frames of scrolling a Go file of
 // 100,000 lines a few lines at a time: building, laying out the rows that
 // come into view, painting and drawing on the CPU.

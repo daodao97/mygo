@@ -268,7 +268,6 @@ func (s *session) Respond(prompt int, a action, automaticDownloads bool) {
 	})
 	if ok {
 		s.answered = true
-		s.view.Prompt++
 	}
 	s.mu.Unlock()
 	switch {

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/egoist/mygo/internal/mobile/wire"
 	"github.com/egoist/mygo/internal/platform"
@@ -21,10 +20,6 @@ type appController struct {
 
 func (a appController) IsActive() bool { return a.b.front() != nil }
 
-// appBadge is the count App.SetBadgeCount last set; the process has one
-// icon.
-var appBadge atomic.Int32
-
 // SetBadge shows the count label holds on the app's icon; "" clears it.
 // The icon shows only numbers: other text is ignored. A push's badge sets
 // the same number, so this also corrects one a missed push left behind.
@@ -37,14 +32,14 @@ func (a appController) SetBadge(label string) {
 		}
 		n = v
 	}
-	appBadge.Store(int32(n))
+	a.b.badge = n
 	a.b.call(&wire.SetAppBadge{Count: n}, nil)
 }
 
 // Badge returns the label SetBadge last showed.
-func (appController) Badge() string {
-	if n := appBadge.Load(); n > 0 {
-		return strconv.Itoa(int(n))
+func (a appController) Badge() string {
+	if a.b.badge > 0 {
+		return strconv.Itoa(a.b.badge)
 	}
 	return ""
 }
@@ -353,22 +348,92 @@ type secrets struct {
 	b *Backend
 }
 
-func (s secrets) SetSecret(service, account string, value []byte) error {
+// SetSecret stores the secret, and when the host says it does that off
+// its UI thread (Android, making a keystore key), waits for its
+// SecretResult.
+func (s secrets) SetSecret(service, account string, value []byte, options platform.SecretOptions) error {
+	req, ch := s.b.secretRequest()
 	var r wire.SecretSetReply
-	s.b.call(&wire.SecretSet{Service: service, Account: account, Value: value}, &r)
-	return errorOf(r.Error)
+	s.b.call(&wire.SecretSet{Service: service, Account: account, Value: value,
+		ThisDeviceOnly: options.ThisDeviceOnly, Presence: int(options.Presence), Req: req}, &r)
+	if r.Pending {
+		e := <-ch
+		return secretError(e.Error, e.Code)
+	}
+	s.b.secretForget(req)
+	return secretError(r.Error, r.Code)
 }
 
-func (s secrets) Secret(service, account string) ([]byte, error) {
+// Secret reads the secret, and when the host says that takes the user,
+// waits for its SecretResult: the host asks them off its UI thread (iOS)
+// or with the system's prompt (Android).
+func (s secrets) Secret(service, account, prompt string) ([]byte, error) {
+	req, ch := s.b.secretRequest()
 	var r wire.SecretGetReply
-	s.b.call(&wire.SecretGet{Service: service, Account: account}, &r)
-	if err := errorOf(r.Error); err != nil {
+	s.b.call(&wire.SecretGet{Service: service, Account: account, Req: req, Prompt: prompt}, &r)
+	e := wire.SecretResultEvent{Value: r.Value, Found: r.Found, Error: r.Error, Code: r.Code}
+	if r.Pending {
+		e = <-ch
+	} else {
+		s.b.secretForget(req)
+	}
+	if err := secretError(e.Error, e.Code); err != nil {
 		return nil, err
 	}
-	if !r.Found {
+	if !e.Found {
 		return nil, platform.ErrSecretNotFound
 	}
-	return r.Value, nil
+	return e.Value, nil
+}
+
+// secretRequest returns a request of a SecretGet or SecretSet, and where
+// its SecretResult comes if the host answers Pending.
+func (b *Backend) secretRequest() (int, chan wire.SecretResultEvent) {
+	ch := make(chan wire.SecretResultEvent, 1)
+	b.secretMu.Lock()
+	defer b.secretMu.Unlock()
+	if b.secretReads == nil {
+		b.secretReads = map[int]chan wire.SecretResultEvent{}
+	}
+	b.nextSecretReq++
+	b.secretReads[b.nextSecretReq] = ch
+	return b.nextSecretReq, ch
+}
+
+// secretForget forgets a request the host answered at once.
+func (b *Backend) secretForget(req int) {
+	b.secretMu.Lock()
+	delete(b.secretReads, req)
+	b.secretMu.Unlock()
+}
+
+// secretAnswered hands a SecretResult to the call waiting for it.
+func (b *Backend) secretAnswered(msg []byte) {
+	r := wire.Reader{Buf: msg}
+	r.Uvarint()
+	var e wire.SecretResultEvent
+	e.Decode(&r)
+	b.secretMu.Lock()
+	ch := b.secretReads[e.Req]
+	delete(b.secretReads, e.Req)
+	b.secretMu.Unlock()
+	if ch != nil {
+		ch <- e
+	}
+}
+
+// secretError is the error of a host's answer about a secret: its
+// message, and its code (SecretGet).
+func secretError(msg string, code int) error {
+	switch code {
+	case 1:
+		return platform.ErrSecretCanceled
+	case 2:
+		return platform.ErrSecretInvalidated
+	case 3:
+		return platform.Unsupported(msg)
+	}
+	return errorOf(msg)
 }
 
 func (s secrets) DeleteSecret(service, account string) error {

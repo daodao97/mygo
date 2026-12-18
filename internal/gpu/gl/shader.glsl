@@ -154,7 +154,7 @@ out vec4 fragColor;
 
 #endif
 
-#if defined(FRAGMENT) || defined(EFFECT) || defined(CLASS_FRAGMENT)
+#if defined(FRAGMENT) || defined(EFFECT) || defined(CLASS_FRAGMENT) || defined(BLIT_CLIP_FRAGMENT) || defined(XF_IMAGE_FRAGMENT)
 
 float sdRoundRect(vec2 p, vec4 rect, vec4 radii) {
 	vec2 h = rect.zw * 0.5;
@@ -294,6 +294,10 @@ vec4 sampleImage(sampler2D t, vec2 uv, vec4 src, float pixelated, vec2 dtex) {
 	}
 	return texture(t, clamp(uv, lo + 0.5 / size, hi - 0.5 / size));
 }
+
+#endif
+
+#if defined(FRAGMENT) || defined(EFFECT) || (defined(CLASS_FRAGMENT) && IMAGE) || defined(BLIT_CLIP_FRAGMENT) || defined(XF_IMAGE_FRAGMENT)
 
 // tint multiplies premultiplied c by straight color t.
 vec4 tint(vec4 c, vec4 t) { return c * vec4(t.rgb * t.a, t.a); }

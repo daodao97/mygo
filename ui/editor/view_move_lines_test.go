@@ -84,6 +84,9 @@ func TestViewMoveLinesRefreshesDownstreamTokens(t *testing.T) {
 	}
 	st.Buffer.Edit(Edit{Start: 10, End: 12, Text: "/*"})
 	v.sync(nil)
+	if !v.lines.m[0].exact {
+		t.Fatal("default tokenHighlighter cleared exact on line above edit")
+	}
 	if v.lines.m[2] != l || l.exact {
 		t.Fatal("expected reused layout with unconfirmed tokens")
 	}

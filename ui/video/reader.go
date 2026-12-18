@@ -50,6 +50,15 @@ type ReaderOptions struct {
 	// aspect, as thumbnails want; the decoder scales them where it can.
 	// Zero leaves that side unbounded.
 	MaxWidth, MaxHeight int
+	// Software decodes on the CPU rather than the GPU, for pictures that
+	// must come out right more than fast, as thumbnails kept for later
+	// do, or to read again what decoding in hardware failed on: some
+	// GPUs under heavy load give corrupt pictures without an error. On
+	// Windows the Source Reader is given no Direct3D device and no
+	// hardware transforms; on Linux the playbin takes software decoders
+	// only (GStreamer 1.18 and later). On macOS and iOS, whose
+	// AVFoundation chooses its decoder itself, it changes nothing.
+	Software bool
 }
 
 // readerInfo is what a backend tells of the video before decoding it.
@@ -81,6 +90,14 @@ const farAhead = time.Second
 // ErrClosed reports a Reader used after Close.
 var ErrClosed = errors.New("video: reader closed")
 
+// ErrDeviceLost reports that the GPU decoding a Reader's pictures was
+// reset or removed while it read one (as Windows does to a GPU that
+// stops responding, or for a driver update), whose picture is not to be
+// trusted and so is not given. The Reader decodes the next picture asked
+// for on a new device; a caller that wants none of this again opens a
+// Reader with ReaderOptions.Software.
+var ErrDeviceLost = errors.New("video: the GPU decoding the video was reset or removed")
+
 // NewReader opens a video file to read its pictures. It reads the file's
 // first video track; one without fails.
 func NewReader(path string, o ReaderOptions) (*Reader, error) {
@@ -91,7 +108,7 @@ func NewReader(path string, o ReaderOptions) (*Reader, error) {
 	if _, err := os.Stat(abs); err != nil {
 		return nil, err
 	}
-	fr, err := newFrameReader(abs)
+	fr, err := newFrameReader(abs, o)
 	if err != nil {
 		return nil, err
 	}

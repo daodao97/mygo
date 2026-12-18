@@ -70,7 +70,7 @@ import (
 )
 
 // Version is the MyGo version.
-const Version = "1.0.0-beta.13"
+const Version = "1.0.0-beta.14"
 
 // ErrUnsupported identifies a feature unavailable on the current platform.
 // Use errors.Is to check errors returned by TryClose, TryQuit and other APIs.

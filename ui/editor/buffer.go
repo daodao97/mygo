@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/internal/diff"
@@ -72,6 +73,9 @@ type Buffer struct {
 	// to read the text's indentation again: an edit does not change how a
 	// text is written, and a text set does.
 	sets uint64
+	// hlRev counts invalidate calls from the buffer's highlighter, so
+	// every view of the buffer asks for cached lines' tokens again.
+	hlRev atomic.Uint64
 }
 
 // Edit replaces the bytes Start to End of a Buffer's text with Text.
@@ -1029,6 +1033,14 @@ func (b *Buffer) invalidate() {
 	for _, w := range wake {
 		w.fn(false)
 	}
+}
+
+// invalidateHighlighter is the invalidate callback passed to a Language's
+// HighlighterFunc: it bumps hlRev so views refresh even cached lines
+// previously reported final, then wakes every watcher.
+func (b *Buffer) invalidateHighlighter() {
+	b.hlRev.Add(1)
+	b.invalidate()
 }
 
 // span is a range of a text an edit outside the history replaced, bytes

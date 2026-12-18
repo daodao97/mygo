@@ -145,20 +145,21 @@ func (r *mfReader) keyframes(dw, dh int, fn func(*ui.YUVImage, time.Duration) bo
 	return nil
 }
 
-// openKeyframeDecoder opens a dedicated low-latency hardware-accelerated
-// MF reader for keyframe decoding at native size.
+// openKeyframeDecoder opens a dedicated low-latency MF reader for
+// keyframe decoding at native size, on r's device (or in software, as r).
 func (r *mfReader) openKeyframeDecoder() (*mfReader, error) {
-	sr, err := openSourceReader(r.path, true, false, true)
-	if err != nil {
-		return nil, err
-	}
 	dec := &mfReader{
 		path:     r.path,
-		reader:   sr,
 		inf:      r.inf,
 		origin:   r.origin,
 		decoding: true,
+		parent:   r,
 	}
+	sr, err := dec.openSourceReader(true, false)
+	if err != nil {
+		return nil, err
+	}
+	dec.reader = sr
 	call(dec.reader, readerSetStreamSelection, mfAllStreams, 0)
 	if hr := call(dec.reader, readerSetStreamSelection, mfFirstVideoStream, 1); failed(hr) {
 		free(&dec.reader)
@@ -184,6 +185,9 @@ func (r *mfReader) readKeyframeAt(targetTS int64, dw, dh int) (*ui.YUVImage, int
 		var ts int64
 		var sample uintptr
 		if hr := call(r.reader, readerReadSample, mfFirstVideoStream, 0, uintptr(unsafe.Pointer(&stream)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&ts)), uintptr(unsafe.Pointer(&sample))); failed(hr) || flags&mfReaderError != 0 {
+			if err := r.lostDevice(hr); err != nil {
+				return nil, 0, err
+			}
 			return nil, 0, hrError("the system cannot decode the video", hr)
 		}
 		if flags&mfReaderCurrentMediaTypeChanged != 0 {
@@ -205,6 +209,9 @@ func (r *mfReader) readKeyframeAt(targetTS int64, dw, dh int) (*ui.YUVImage, int
 		return nil, 0, nil
 	}
 	img, err := r.copySample(best, dw, dh)
+	if lost := r.lostDevice(0); lost != nil {
+		return nil, 0, lost
+	}
 	if err != nil {
 		return nil, 0, err
 	}

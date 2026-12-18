@@ -732,3 +732,86 @@ func TestExitFadeLetsGoOfLayerOnceItLeft(t *testing.T) {
 		t.Error("the layer of a page that faded out and left is not transient")
 	}
 }
+
+// A pane can switch contents while its parent is completely transparent.
+// The first frame of the next fade must already contain the replacement.
+func TestOpacityGroupUpdatesWhileTransparent(t *testing.T) {
+	for _, kind := range []string{"group", "cache", "blur"} {
+		t.Run(kind, func(t *testing.T) {
+			opacity := NewSignal[float32](.5)
+			swap := NewSignal(false)
+			white, red, blue := style.RGB(255, 255, 255), style.RGB(255, 0, 0), style.RGB(0, 0, 255)
+			tt := NewTester(func() {
+				Box().Style(style.Width(80), style.Height(50), style.Background(white)).Children(func() {
+					group := Box().Style(style.Width(60), style.Height(40), style.Background(red), LiveOpacity(opacity))
+					switch kind {
+					case "cache":
+						group.Cache()
+					case "blur":
+						group.Blur(1.0)
+					}
+					group.Children(func() {
+						Box().Style(style.Width(40), style.Height(30), style.Background(red)).Hidden(swap.Get)
+						Box().Style(style.Width(40), style.Height(30), style.Background(blue)).Hidden(func() bool { return !swap.Get() })
+					})
+				})
+			}, 80, 50)
+			defer tt.Close()
+			nearPixel(t, tt.Image(), 15, 15, [3]int{255, 127, 127})
+			if !layered(tt) {
+				t.Fatal("overlapping children should paint as a layer")
+			}
+			opacity.Set(0)
+			tt.Frame()
+			swap.Set(true)
+			tt.Frame()
+			nearPixel(t, tt.Image(), 15, 15, [3]int{255, 255, 255})
+			opacity.Set(.5)
+			tt.Frame()
+			nearPixel(t, tt.Image(), 15, 15, [3]int{127, 127, 255})
+			before := tt.Stats().Layers
+			opacity.Set(.75)
+			tt.Frame()
+			if tt.Stats().Layers != before {
+				t.Error("the same contents were redrawn just to change opacity")
+			}
+		})
+	}
+}
+
+// A row changes in the same frame that scrolling takes it out of view.
+// Coming back at the same pixel offset must not bring back the old layer.
+func TestLayerChangesWhileScrollingOut(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		attr          style.Attr
+		before, after [3]int
+	}{
+		{"group", style.Opacity(.5), [3]int{255, 127, 127}, [3]int{127, 127, 255}},
+		{"blur", style.Blur(1), [3]int{255, 0, 0}, [3]int{0, 0, 255}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var child Element
+			red := style.Background(style.RGB(255, 0, 0))
+			tt := NewTester(func() {
+				ScrollView().Style(style.Background(style.RGB(255, 255, 255))).Children(func() {
+					For(ints(40), self, func(i int) {
+						row := Box().Style(style.Width(80), style.Height(40))
+						if i == 0 {
+							row.Style(red, tc.attr).Children(func() {
+								child = Box().Style(style.Width(40), style.Height(30), red)
+							})
+						}
+					})
+				})
+			}, 80, 100)
+			defer tt.Close()
+			nearPixel(t, tt.Image(), 15, 15, tc.before)
+			child.Style(style.Background(style.RGB(0, 0, 255)))
+			tt.Scroll(Point{30, 50}, 0, 120)
+			nearPixel(t, tt.Image(), 15, 15, [3]int{255, 255, 255})
+			tt.Scroll(Point{30, 50}, 0, -120)
+			nearPixel(t, tt.Image(), 15, 15, tc.after)
+		})
+	}
+}

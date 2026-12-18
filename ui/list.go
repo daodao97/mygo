@@ -91,7 +91,6 @@ type ListElement[T any, K comparable] struct {
 	// keep shows the chosen rows in the accent without the focus too
 	// (KeepAccent).
 	keep     bool
-	styles   chosenStyles
 	rowStyle style.Attr
 	// selBg and selText color the rows chosen in place of the accent
 	// (SelectionColor, SelectionTextColor).
@@ -396,8 +395,8 @@ func chosenRowMenu(e *engine, focused nodeID) (nodeID, Point) {
 func (l *ListElement[T, K]) setRowStyle(s style.Attr) {
 	t := &l.c.e.styles
 	dim, focus := selectionStyles(l.selBg, l.selText)
-	l.styles = chosenStyles{t.pin(t.styleID(s)), t.pin(t.styleID(s, dim)), t.pin(t.styleID(s, focus))}
-	l.v.rowStyle = l.styles[0]
+	l.v.chosen = chosenStyles{t.styleID(s), t.styleID(s, dim), t.styleID(s, focus)}
+	l.v.rowStyle = l.v.chosen[0]
 }
 
 // takesPresses reports whether the list's rows do something with a press:
@@ -468,7 +467,7 @@ func (l *ListElement[T, K]) mountRow(r *vrow[T, K]) {
 		}
 	}
 	if (l.ch.sel != nil || l.ch.set != nil) && !l.ownLook {
-		bindChosen(e, id, r.key, l.ch.chosen, l.focus, &l.styles)
+		bindChosen(e, id, r.key, l.ch.chosen, l.focus, &l.v.chosen)
 	}
 	switch {
 	case l.reorder != nil:
@@ -555,7 +554,11 @@ func (l *ListElement[T, K]) EstimatedRowHeight(h float32) *ListElement[T, K] {
 // Overscan makes n rows beyond each edge of the view, 2 by default, for
 // Tab to reach and assistive technology to read.
 func (l *ListElement[T, K]) Overscan(n int) *ListElement[T, K] {
-	l.v.overscan = max(n, 0)
+	n = max(n, 0)
+	if l.Valid() && l.v.overscan != n {
+		l.v.overscan = n
+		l.c.e.mark(l.id, dirtyWindow)
+	}
 	return l
 }
 

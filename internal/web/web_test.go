@@ -16,6 +16,87 @@ import (
 	"github.com/egoist/mygo/internal/platform"
 )
 
+type fullscreenTestHandler struct{ platform.WindowHandler }
+
+func (fullscreenTestHandler) EnteredFullScreen() {}
+func (fullscreenTestHandler) LeftFullScreen()    {}
+
+func TestFullscreenWithoutEval(t *testing.T) {
+	// A page's content security policy can forbid new Function even for
+	// an empty body. Record the attempt without logging inside the JS
+	// callback (go test -v writes synchronously via fsCall, which would
+	// deadlock inside a synchronous syscall/js callback).
+	g := js.Global()
+	fn := g.Get("Function")
+	constructed := false
+	eval := js.FuncOf(func(js.Value, []js.Value) any {
+		constructed = true
+		return fn.Get("prototype")
+	})
+	defer eval.Release()
+	g.Set("Function", g.Get("Proxy").New(fn, map[string]any{"construct": eval, "apply": eval}))
+	defer g.Set("Function", fn)
+
+	var handler js.Value
+	catch := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		handler = args[0]
+		return nil
+	})
+	defer catch.Release()
+	promise := js.FuncOf(func(js.Value, []js.Value) any {
+		return map[string]any{"catch": catch}
+	})
+	defer promise.Release()
+
+	checkHandler := func(name string) {
+		t.Helper()
+		if constructed {
+			t.Errorf("%s: constructed a function from a string", name)
+			constructed = false
+		}
+		if handler.Type() != js.TypeFunction || !handler.Invoke("denied").IsUndefined() {
+			t.Errorf("%s: expected a no-op rejection handler", name)
+		}
+		handler = js.Undefined()
+	}
+
+	el := js.ValueOf(map[string]any{"requestFullscreen": promise})
+	w := window{h: fullscreenTestHandler{}, el: el}
+	w.SetFullScreen(true)
+	checkHandler("requestFullscreen")
+
+	if g.Get("document").IsUndefined() {
+		g.Set("document", map[string]any{"fullscreenElement": el, "exitFullscreen": promise})
+		defer g.Delete("document")
+		w.SetFullScreen(false)
+		checkHandler("exitFullscreen")
+	}
+
+	if nav := g.Get("navigator"); !nav.IsUndefined() {
+		obj := g.Get("Object")
+		origDesc := obj.Call("getOwnPropertyDescriptor", nav, "clipboard")
+		obj.Call("defineProperty", nav, "clipboard", map[string]any{
+			"value":        map[string]any{"writeText": promise},
+			"configurable": true,
+		})
+		defer func() {
+			if origDesc.IsUndefined() {
+				nav.Delete("clipboard")
+			} else {
+				obj.Call("defineProperty", nav, "clipboard", origDesc)
+			}
+		}()
+		clipboard{b: &Backend{}}.WriteText("hello")
+		checkHandler("clipboard.writeText")
+	}
+
+	// A real rejected promise settles cleanly without an unhandled rejection.
+	ignoreRejection(g.Get("Promise").Call("reject", "denied"))
+	if constructed {
+		t.Error("ignoreRejection: constructed a function from a string")
+	}
+}
+
 func TestKeyOf(t *testing.T) {
 	for _, tc := range []struct {
 		key, code string

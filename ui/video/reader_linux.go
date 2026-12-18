@@ -48,7 +48,9 @@ var (
 const (
 	gstStateChangeFailure = 0
 	gstPlayFlagVideo      = 1 << 0
-	gstClockTimeNone      = ^uint64(0)
+	// gstPlayFlagForceSWDecoders is GST_PLAY_FLAG_FORCE_SW_DECODERS.
+	gstPlayFlagForceSWDecoders = 1 << 12
+	gstClockTimeNone           = ^uint64(0)
 	// readerWait is how long the reader waits for the pipeline to preroll
 	// or for a picture before it gives up.
 	readerWait = 10 * time.Second
@@ -92,7 +94,9 @@ type gstReader struct {
 	pipe, sink, bus uintptr
 	vc              uintptr
 	alpha           bool
-	inf             readerInfo
+	// software has the playbin take software decoders only.
+	software bool
+	inf      readerInfo
 	// cur is the sample frame returned last, held, curPTS when it starts;
 	// next the one pulled after it, held back as it starts after the time
 	// asked for. ended says the stream ended; started that the pipeline
@@ -108,11 +112,11 @@ type gstReader struct {
 	keyPTS     []time.Duration
 }
 
-func newFrameReader(path string) (frameReader, error) {
+func newFrameReader(path string, o ReaderOptions) (frameReader, error) {
 	if err := loadGStreamerReader(); err != nil {
 		return nil, err
 	}
-	r := &gstReader{path: path}
+	r := &gstReader{path: path, software: o.Software}
 	// Prerolled once at the video's native NV12 size, reused by frame.
 	if err := r.build(); err != nil {
 		r.close()
@@ -240,6 +244,11 @@ func (r *gstReader) build() error {
 	if t := gTypeFromName("GstPlayFlags"); t != 0 {
 		// The picture alone: no sound decoded, no subtitles.
 		setProperty(r.pipe, "flags", t, func(v *gValue) { gValueSetFlags(v, gstPlayFlagVideo) })
+		if r.software {
+			// Set apart: GStreamer before 1.18 does not know the flag and
+			// refuses the value, which keeps the flags set above.
+			setProperty(r.pipe, "flags", t, func(v *gValue) { gValueSetFlags(v, gstPlayFlagVideo|gstPlayFlagForceSWDecoders) })
+		}
 	}
 	setProperty(r.pipe, "uri", gTypeString, func(v *gValue) { gValueSetString(v, fileURL(r.path)) })
 	r.bus = gstElementGetBus(r.pipe)

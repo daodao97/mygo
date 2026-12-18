@@ -214,8 +214,35 @@ func (c *compiler) doc() *Doc {
 	n := &node{m: identity}
 	c.group(n, root, &st)
 	c.finish(n, &st)
+	n.m = c.transform(&st, n.bbox, n.hasBox)
 	d.root, d.current = n, c.current
 	return d
+}
+
+// transform returns the element's transform matrix, applied around its
+// transform-origin relative to its transform-box.
+func (c *compiler) transform(st *style, bbox box, hasBox bool) matrix {
+	if st.transform == "" {
+		return identity
+	}
+	ref := box{0, 0, c.vw, c.vh}
+	if st.transformBox == transformBoxFill && hasBox {
+		ref = bbox
+	}
+	m, ok := parseTransformBox(st.transform, ref.w, ref.h, st.fontSize)
+	if !ok || m == identity {
+		return identity
+	}
+	ox, oy := ref.x, ref.y
+	if st.transformOrigin != "" {
+		if x, y, ok := parseTransformOrigin(st.transformOrigin, ref, st.fontSize); ok {
+			ox, oy = x, y
+		}
+	}
+	if ox == 0 && oy == 0 {
+		return m
+	}
+	return translate(ox, oy).mul(m).mul(translate(-ox, -oy))
 }
 
 // absLength parses an absolute length, ignoring percentages.
@@ -339,23 +366,21 @@ func (c *compiler) elem(e *elem, parent *style) *node {
 			body := &node{m: identity, shape: n.shape}
 			c.finish(body, &c.base)
 			n.shape, n.kids = nil, append([]*node{body}, ms...)
-			if t, ok := e.attrs["transform"]; ok {
-				n.m = parseTransform(t)
-			}
 			c.finish(n, &st)
 			// What is in its objectBoundingBox units spans the shape
 			// alone.
 			n.bbox, n.hasBox = body.bbox, body.hasBox
+			n.m = c.transform(&st, n.bbox, n.hasBox)
 			return n
 		}
 	}
 	if n.shape == nil && n.text == nil && len(n.kids) == 0 {
 		return nil
 	}
-	if t, ok := e.attrs["transform"]; ok {
-		n.m = parseTransform(t).mul(n.m)
-	}
 	c.finish(n, &st)
+	if m := c.transform(&st, n.bbox, n.hasBox); m != identity {
+		n.m = m.mul(n.m)
+	}
 	return n
 }
 
@@ -661,8 +686,8 @@ func (c *compiler) clipRef(id string) *clipDef {
 		return cd // nil while it is being compiled: it clips itself
 	}
 	c.clips[el] = nil
-	cd := &clipDef{m: parseTransform(el.attrs["transform"]), bbox: strings.TrimSpace(el.attrs["clipPathUnits"]) == "objectBoundingBox"}
 	st := c.domStyle(el)
+	cd := &clipDef{m: c.transform(st, box{}, false), bbox: strings.TrimSpace(el.attrs["clipPathUnits"]) == "objectBoundingBox"}
 	for _, k := range el.kids {
 		if n := c.clipKid(k, st, 0); n != nil {
 			cd.kids = append(cd.kids, n)
@@ -684,7 +709,7 @@ func (c *compiler) clipKid(k *elem, parent *style, depth int) *node {
 	if !st.display || !st.visible {
 		return nil
 	}
-	n := &node{m: parseTransform(k.attrs["transform"])}
+	n := &node{m: identity}
 	switch {
 	case k.name == "use":
 		ref := c.ids[hrefID(k)]
@@ -695,13 +720,15 @@ func (c *compiler) clipKid(k *elem, parent *style, depth int) *node {
 		if kid == nil {
 			return nil
 		}
-		n.m = n.m.mul(translate(c.length(k, "x", c.vw, 0), c.length(k, "y", c.vh, 0)))
+		n.m = c.transform(&st, box{}, false).mul(translate(c.length(k, "x", c.vw, 0), c.length(k, "y", c.vh, 0)))
 		n.kids = []*node{kid}
 	case isShape(k.name):
 		pa := c.shapePath(k)
 		if len(pa.ops) == 0 {
 			return nil
 		}
+		bbox, hasBox := pa.bounds()
+		n.m = c.transform(&st, bbox, hasBox)
 		n.shape = &shape{path: pa, evenOdd: st.clipEvenOdd}
 	case k.name == "text":
 		c.rep.add("<text> in <clipPath>")

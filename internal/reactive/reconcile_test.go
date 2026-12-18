@@ -726,3 +726,99 @@ func BenchmarkReconcileByIndex3000(b *testing.B) {
 		ReconcileByIndex(&old, srcs[i%2])
 	}
 }
+
+func TestReconcileFlatSnapshots(t *testing.T) {
+	key := func(r reconcileFlat) int { return r.ID }
+	for _, tc := range []struct {
+		name       string
+		start, end int
+	}{
+		{"unchanged", 1, 4}, {"overlap", 0, 3}, {"grow", 0, 4}, {"shrink", 2, 4}, {"one", 1, 4}, {"reorder", 1, 4}, {"duplicate", 1, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			all := []reconcileFlat{{ID: 0}, {ID: 1}, {ID: 2}, {ID: 3}}
+			old := all[1:]
+			src := all[tc.start:tc.end]
+			switch tc.name {
+			case "one":
+				src = slices.Clone(old)
+				src[1].Label = "changed"
+			case "reorder":
+				src = slices.Clone(old)
+				slices.Reverse(src)
+			case "duplicate":
+				src = slices.Clone(old)
+				src[2].ID = 1
+			case "unchanged":
+				src = slices.Clone(old)
+			}
+			before, input := slices.Clone(all), slices.Clone(src)
+			got := old
+			Reconcile(&got, src, key)
+			if !slices.Equal(got, input) || !slices.Equal(all, before) || !slices.Equal(src, input) {
+				t.Fatal("wrong result or modified input")
+			}
+			if tc.name == "unchanged" {
+				if &got[0] != &old[0] {
+					t.Fatal("replaced unchanged rows")
+				}
+				return
+			}
+			for i := range got {
+				got[i].Label = "edited"
+			}
+			if !slices.Equal(all, before) || !slices.Equal(src, input) {
+				t.Fatal("result aliases a caller's rows")
+			}
+		})
+	}
+}
+
+func TestReconcilePreservesEqualSignedZero(t *testing.T) {
+	type row struct {
+		ID    int
+		Value [1]float64
+	}
+	dst := []row{{ID: 1, Value: [1]float64{math.Copysign(0, -1)}}, {ID: 2}}
+	src := []row{{ID: 2}, {ID: 1}}
+	Reconcile(&dst, src, func(r row) int { return r.ID })
+	if dst[1].ID != 1 || !math.Signbit(dst[1].Value[0]) {
+		t.Fatal("lost sign of matched zero")
+	}
+}
+
+func TestReconcileFlatKeyOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  []int
+		want []int
+	}{
+		{"same", []int{1, 2, 3}, []int{1, 1, 2, 2, 3, 3}},
+		{"reverse", []int{3, 2, 1}, []int{1, 3, 1, 2, 3, 3, 2, 1}},
+		{"grow", []int{1, 2, 3, 4}, []int{1, 1, 2, 2, 3, 3}},
+		{"shrink", []int{1, 2}, []int{1, 1, 2, 2}},
+		{"suffix", []int{1, 2, 4}, []int{1, 1, 2, 2, 3, 4, 1, 2, 3, 3, 4}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := []int{1, 2, 3}
+			var calls []int
+			Reconcile(&old, tc.src, func(i int) int { calls = append(calls, i); return i })
+			if !slices.Equal(calls, tc.want) {
+				t.Fatalf("key calls %v, want %v", calls, tc.want)
+			}
+		})
+	}
+}
+
+func TestReconcileReorderedCapacity(t *testing.T) {
+	rows := make([]int, 33)
+	for i := range rows {
+		rows[i] = i
+	}
+	src := slices.Clone(rows)
+	slices.Reverse(src)
+	Reconcile(&rows, src, func(i int) int { return i })
+	if cap(rows) != len(src) {
+		t.Fatalf("capacity %d, want %d", cap(rows), len(src))
+	}
+}

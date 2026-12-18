@@ -1040,3 +1040,58 @@ func TestListRowsTakePressesWhenUsed(t *testing.T) {
 		}
 	}
 }
+
+// After showing the visible rows the app can prepare the next ones for
+// Tab, without having to scroll, resize, or replace the list's items.
+func TestListUpdatesOverscanAfterShowing(t *testing.T) {
+	var l *ListElement[int, int]
+	tt := NewTester(func() {
+		l = List(ints(100), self, textRow).RowHeight(20).Overscan(0)
+	}, 300, 400)
+	defer tt.Close()
+	if _, ok := tt.Find("Row 20"); ok {
+		t.Fatal("built the first offscreen row before it was requested")
+	}
+	l.ScrollTo(30, style.Start)
+	tt.Frame()
+	l.Overscan(2)
+	tt.Frame()
+	if _, ok := tt.Find("Row 28"); !ok {
+		t.Fatal("no second row above the viewport")
+	}
+	if _, ok := tt.Find("Row 51"); !ok {
+		t.Fatal("no second row beyond the viewport for keyboard navigation")
+	}
+	l.Overscan(0)
+	tt.Frame()
+	if _, ok := tt.Find("Row 29"); ok {
+		t.Fatal("kept a row above the viewport")
+	}
+	if _, ok := tt.Find("Row 50"); ok {
+		t.Fatal("kept the first offscreen row after shrinking the window")
+	}
+	checkRows(t, l)
+}
+
+func TestListOverscanWithoutExtraRows(t *testing.T) {
+	shown := NewSignal(true)
+	var l *ListElement[int, int]
+	tt := NewTester(func() {
+		Show(shown, func() {
+			l = List(ints(5), self, textRow).RowHeight(20).Overscan(0)
+		})
+	}, 300, 400)
+	defer tt.Close()
+	before := tt.Stats()
+	l.Overscan(2)
+	tt.Frame()
+	if diff(tt.Stats(), before).Painted != 0 {
+		t.Error("repainted a list whose rows were all visible")
+	}
+	shown.Set(false)
+	tt.Frame()
+	l.Overscan(3)
+	if tt.e.needsFrame() {
+		t.Error("changing overscan on a removed list woke the window")
+	}
+}

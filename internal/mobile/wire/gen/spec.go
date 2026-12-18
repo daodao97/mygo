@@ -104,10 +104,12 @@ var calls = []msg{
 	{name: "SetClipboardText", args: []field{f("Text", "string")}},
 	{name: "OpenURL", doc: "opens a URL in the app the system has for it", wait: true, args: []field{f("URL", "string")}, reply: []field{f("OK", "bool")}},
 
-	{name: "SecretGet", wait: true, args: []field{f("Service", "string"), f("Account", "string")},
-		reply: []field{f("Value", "bytes"), f("Found", "bool"), f("Error", "string")}},
-	{name: "SecretSet", wait: true, args: []field{f("Service", "string"), f("Account", "string"), f("Value", "bytes")},
-		reply: []field{f("Error", "string")}},
+	{name: "SecretGet", doc: "the secret, or Pending when reading it asks the user (Prompt the reason): SecretResult answers Req then; Code: 1 canceled, 2 invalidated, 3 unsupported",
+		wait: true, args: []field{f("Service", "string"), f("Account", "string"), f("Req", "int"), f("Prompt", "string")},
+		reply: []field{f("Value", "bytes"), f("Found", "bool"), f("Error", "string"), f("Code", "int"), f("Pending", "bool")}},
+	{name: "SecretSet", doc: "Presence: 0 none, 1 the user (biometry or passcode), 2 biometry as enrolled; Code as SecretGet's; Pending when the host stores it off its UI thread: SecretResult answers Req then",
+		wait: true, args: []field{f("Service", "string"), f("Account", "string"), f("Value", "bytes"), f("ThisDeviceOnly", "bool"), f("Presence", "int"), f("Req", "int")},
+		reply: []field{f("Error", "string"), f("Code", "int"), f("Pending", "bool")}},
 	{name: "SecretDelete", wait: true, args: []field{f("Service", "string"), f("Account", "string")},
 		reply: []field{f("Error", "string")}},
 
@@ -162,9 +164,9 @@ var calls = []msg{
 	{name: "SetBackAvailable", doc: "whether the content takes the system's back", args: []field{f("ID", "int"), f("On", "bool")}},
 	{name: "ShowMagnifier", doc: "the system's magnifier of what is at a point", args: []field{f("ID", "int"), f("X", "float"), f("Y", "float")}},
 	{name: "HideMagnifier", args: []field{f("ID", "int")}},
-	{name: "TextMetrics", doc: "the metrics of a font (Android's Paint): ascent and descent, x-height, underline and strikethrough", wait: true,
+	{name: "TextMetrics", doc: "the metrics of a font (Android's Paint): ascent and descent, x-height and cap height, underline and strikethrough", wait: true,
 		args: []field{f("Family", "string"), f("Size", "float"), f("Weight", "int"), f("Italic", "bool")},
-		reply: []field{f("Ascent", "float"), f("Descent", "float"), f("XHeight", "float"), f("UnderlinePosition", "float"),
+		reply: []field{f("Ascent", "float"), f("Descent", "float"), f("XHeight", "float"), f("CapHeight", "float"), f("UnderlinePosition", "float"),
 			f("UnderlineThickness", "float"), f("StrikePosition", "float")}},
 	{name: "MeasureText", doc: "how wide each of Texts is in a font, kerned unless NoKern", wait: true,
 		args: []field{f("Family", "string"), f("Size", "float"), f("Weight", "int"), f("Italic", "bool"), f("NoKern", "bool"),
@@ -260,6 +262,8 @@ var events = []msg{
 	{name: "MessageBoxResult", args: []field{f("Req", "int"), f("Response", "int")}},
 	{name: "FilesResult", args: []field{f("Req", "int"), f("Paths", "strings"), f("Error", "string")}},
 	{name: "NotifyDone", args: []field{f("Req", "int"), f("Error", "string")}},
+	{name: "SecretResult", doc: "the answer to a SecretGet or SecretSet that was Pending, on any thread",
+		args: []field{f("Req", "int"), f("Value", "bytes"), f("Found", "bool"), f("Error", "string"), f("Code", "int")}},
 	{name: "NotificationClicked", args: []field{f("NotificationID", "string")}},
 
 	// Native UI.

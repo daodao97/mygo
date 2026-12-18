@@ -170,6 +170,14 @@ type Params struct {
 	// MaxLines cuts wraps as it would without it. It takes effect once
 	// System.UsePretty was called.
 	Pretty bool
+	// TrimStart trims the top of the first line to its Over edge, and
+	// TrimEnd the bottom of the last line to its Under edge, as CSS's
+	// text-box-trim and text-box-edge: the lines move up as much as the
+	// first loses, and the layout's Height is less by both. Their ink may
+	// reach past the box. They take effect once System.UseTextBoxTrim
+	// was called.
+	TrimStart, TrimEnd bool
+	Over, Under        Edge
 	// Spans styles runs of the text apart from Style, as EncodeSpans
 	// writes them.
 	Spans string
@@ -620,6 +628,10 @@ type System struct {
 	outGlyphs map[glyphKey]struct{}
 	outRuns   map[runKey]struct{}
 	outMasks  map[uint64]struct{}
+	// Unlike outGlyphs, these pixels survive MakeRoom, but only until
+	// the end of this frame.
+	retryGlyphs map[glyphKey]bitmap
+	retryBytes  int
 	// glyphsOut tells that the coverage atlas left out glyphs, rather than
 	// masks only (GlyphsLeftOut).
 	glyphsOut bool
@@ -648,6 +660,9 @@ type System struct {
 	// UseTruncateStart was called, so that apps that only cut text at its
 	// end do not link it.
 	inside func(s *System, text []rune, spans []Span, start int, p Params, width float32, rtl bool) (shapedLine, bool)
+	// trim is trimBox once UseTextBoxTrim was called, so that apps that
+	// never trim the box of their text do not link it.
+	trim func(s *System, l *Layout, p Params, m lineMetrics)
 	// breakAll is breakAllLines once UseBreakAll was called, so that apps
 	// that never break lines between any graphemes do not link it.
 	breakAll func(s *System, text []rune, style Style, spans []Span, width, indent float32, rtl bool, hy *hyphens) []shapedLine
@@ -690,14 +705,16 @@ func hashParams(p *Params) uint64 {
 	h = (h ^ (uint64(math.Float32bits(p.Style.Size+0)) | uint64(math.Float32bits(p.Width+0))<<32)) * prime
 	h = (h ^ (uint64(p.Style.Weight) ^ uint64(p.MaxLines)<<16 ^ uint64(p.Align)<<32)) * prime
 	var flags uint64
-	for i, b := range [11]bool{
+	for i, b := range [13]bool{
 		p.Style.Italic, p.NoWrap, p.RTL, p.KeepSpaces, p.NoBreakWords,
 		p.Justify, p.Balance, p.Pretty, p.TruncateMiddle, p.TruncateStart, p.BreakAll,
+		p.TrimStart, p.TrimEnd,
 	} {
 		if b {
 			flags |= 1 << i
 		}
 	}
+	flags |= uint64(p.Over)<<16 | uint64(p.Under)<<24
 	h = (h ^ flags) * prime
 	if p.Style.LineHeight != 0 || p.Style.LetterSpacing != 0 || p.Style.TabSize != 0 || p.Indent != 0 {
 		h = (h ^ (uint64(math.Float32bits(p.Style.LineHeight+0)) | uint64(math.Float32bits(p.Style.LetterSpacing+0))<<32)) * prime
@@ -805,6 +822,7 @@ func (s *System) Reuse() {
 	s.frame += liveLayoutFrames
 	s.MaskAtlas, s.ColorAtlas = newAtlases()
 	clear(s.glyphs)
+	s.clearRetryGlyphs()
 	s.clearFastGlyphs()
 	clear(s.runs)
 	clear(s.masks)
@@ -1019,6 +1037,7 @@ func (s *System) SetFontRendering(antialias, hinting, subpixels string) {
 		s.clearLayouts()
 		clear(s.marks)
 		clear(s.glyphs)
+		s.clearRetryGlyphs()
 		clear(s.places)
 		s.clearFastGlyphs()
 		clear(s.runs)
@@ -1085,6 +1104,15 @@ func (s *System) UsePretty() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pretty = (*System).prettyLines
+}
+
+// UseTextBoxTrim lets layouts trim their first and last lines to the
+// edges of their fonts (Params.TrimStart, TrimEnd), which package ui
+// calls as a text or a text shaped to paint asks for it.
+func (s *System) UseTextBoxTrim() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.trim = (*System).trimBox
 }
 
 // UseBreakAll lets layouts break lines between any two graphemes
@@ -1224,6 +1252,7 @@ func (s *System) forgetAll(f fontForgetter) {
 	clear(s.marks)
 	clear(s.fonts)
 	clear(s.glyphs)
+	s.clearRetryGlyphs()
 	clear(s.places)
 	s.clearFastGlyphs()
 	clear(s.runs)
@@ -1245,6 +1274,7 @@ func (s *System) Forget() {
 func (s *System) EndFrame() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.clearRetryGlyphs()
 	for k, f := range s.recent {
 		// Windows take turns: a mask drawn again within a few frames is
 		// probably drawn by every frame of its window.
@@ -1302,7 +1332,8 @@ type heightMeasurer interface {
 // whole-line shaping without allocating lines or glyph slices. Returns (0, false)
 // when full LayoutFrom is needed.
 func (s *System) MeasureHeight(l *Layout, p Params) (float32, bool) {
-	if l == nil || p.Width <= 0 || p.NoWrap || p.MaxLines > 0 || p.Balance || p.Pretty || p.BreakAll || p.Indent > 0 || p.Spans != "" || p.After != "" {
+	if l == nil || p.Width <= 0 || p.NoWrap || p.MaxLines > 0 || p.Balance || p.Pretty || p.BreakAll || p.Indent > 0 || p.Spans != "" || p.After != "" ||
+		p.TrimStart || p.TrimEnd {
 		return 0, false
 	}
 	s.mu.Lock()
@@ -1709,6 +1740,33 @@ func (s *System) Metrics(style Style) (ascent, descent, lineHeight float32) {
 	return m.ascent, m.descent, m.lineHeight
 }
 
+// Heights returns how high a flat capital letter (H) and a lowercase x
+// of a style's font reach above the baseline, in DIPs: the font's own
+// when its engine knows them, else estimates.
+func (s *System) Heights(style Style) (capHeight, xHeight float32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.takeAppFonts()
+	return fontHeights(s.font(style), style)
+}
+
+// fontHeights returns a font's cap height and x-height, or where its
+// engine doesn't know them, those of a typical Latin font: capitals
+// 0.7 of an em high, an x half an em.
+func fontHeights(f *Font, style Style) (capHeight, xHeight float32) {
+	if f != nil {
+		capHeight, xHeight = f.CapHeight, f.XHeight
+	}
+	size := style.FontSize()
+	if capHeight <= 0 {
+		capHeight = size * 0.7
+	}
+	if xHeight <= 0 {
+		xHeight = size * 0.5
+	}
+	return capHeight, xHeight
+}
+
 // font returns the font of a style.
 func (s *System) font(style Style) *Font {
 	key := Style{Family: style.Family, Size: style.FontSize(), Weight: style.weight(), Italic: style.Italic}
@@ -1803,6 +1861,9 @@ func (s *System) populateLayout(l *Layout, p Params, runes []rune, glyphBuf *[]G
 		l.Width = max(l.Width, line.Width)
 	}
 	l.Height = y
+	if (p.TrimStart || p.TrimEnd) && s.trim != nil && len(l.Lines) > 0 {
+		s.trim(s, l, p, m)
+	}
 	// Align each line within the wrap width, or the longest line, the
 	// first beside its indent.
 	box := l.Width

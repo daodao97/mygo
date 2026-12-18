@@ -90,6 +90,24 @@ func Reconcile[E any, K comparable](dst *[]E, src []E, key func(E) K) {
 		start = prefix
 	}
 
+	// The length or a key changed. Flat values with no signed zero
+	// need no identity lookup: matching an equal value gives the same
+	// result as copying it. Keep the key visits in order, including
+	// the suffix after a monotonic prefix. Interface keys still need
+	// the map's dynamic comparability checks.
+	if info.copyValues && noInterface(reflect.TypeFor[K]()) {
+		for i := start; i < len(old); i++ {
+			key(old[i])
+		}
+		for i := start; i < len(src); i++ {
+			key(src[i])
+		}
+		out := make([]E, len(src))
+		copy(out, src)
+		*dst = out
+		return
+	}
+
 	at := make(map[K]int, len(old)-start)
 	for i := start; i < len(old); i++ {
 		if k := key(old[i]); k == k {
@@ -180,6 +198,7 @@ func ReconcileByIndex[E any](dst *[]E, src []E) {
 // reconcileInfo caches reflection-derived comparison rules per element type.
 type reconcileInfo struct {
 	isPtr      bool
+	copyValues bool
 	flat       bool
 	comparable bool
 	safeEq     bool // comparable with no interface fields: == never panics
@@ -199,6 +218,7 @@ func reconcileInfoOf[E any]() *reconcileInfo {
 		flat:       flatType(t),
 		comparable: t.Comparable(),
 	}
+	info.copyValues = info.flat && info.comparable && !hasSignedZero(t)
 	if info.comparable {
 		info.safeEq = info.flat || noInterface(t)
 	}
@@ -215,6 +235,24 @@ func reconcileInfoOf[E any]() *reconcileInfo {
 	}
 	actual, _ := reconcileInfos.LoadOrStore(t, info)
 	return actual.(*reconcileInfo)
+}
+
+// Equal floats can have different signs of zero. Keep the old value
+// of an equal keyed entry for those types, including nested fields.
+func hasSignedZero(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
+		return true
+	case reflect.Array:
+		return hasSignedZero(t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if hasSignedZero(t.Field(i).Type) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // noInterface reports whether t contains no interface types, so == on a

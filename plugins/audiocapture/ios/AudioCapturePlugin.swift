@@ -206,8 +206,6 @@ final class AudioCapturePlugin: MyGoPlugin {
     }
 
     private func releaseSession() {
-        if let interruption { NotificationCenter.default.removeObserver(interruption) }
-        interruption = nil
         let session = AVAudioSession.sharedInstance()
         if preferredBuiltInMic {
             try? session.setPreferredInput(nil)
@@ -220,6 +218,10 @@ final class AudioCapturePlugin: MyGoPlugin {
         let cur = activeID
         if let id, !id.isEmpty, let cur, id != cur { return }
         activeID = nil
+        if let interruption {
+            NotificationCenter.default.removeObserver(interruption)
+            self.interruption = nil
+        }
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()

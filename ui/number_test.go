@@ -55,10 +55,10 @@ func disabled(tt *Tester, s string) bool {
 	return id != 0 && tt.e.n(id).flags&flagDisabled != 0
 }
 
-func numberTester(v *Signal[float64], lo, hi, step float64) *Tester {
+func numberTester(v *Signal[float64], lo, hi, step float64, options ...NumberInputOptions) *Tester {
 	return NewTester(func() {
 		Column().Style(style.Padding(10), style.Gap(8), style.Align(style.Start)).Children(func() {
-			NumberInput(v, lo, hi, step).Label("Count")
+			NumberInput(v, lo, hi, step, options...).Label("Count")
 			TextInput(NewSignal("")).Label("Note")
 		})
 	}, 400, 120)
@@ -173,6 +173,124 @@ func TestNumberInputShowsWhatTheAppSets(t *testing.T) {
 	// Rounded to step's decimals.
 	if v.Peek() != 3.3 || ed.text != "3.3" {
 		t.Errorf("typed 3.25, then the focus went: %v, showing %q", v.Peek(), ed.text)
+	}
+}
+
+// KeepPrecision keeps what is typed as the float64 it parses to, instead
+// of rounding it to the step's decimals, while the step still moves it.
+func TestNumberInputKeepPrecision(t *testing.T) {
+	v := NewSignal(2.0)
+	tt := numberTester(v, 0, 10, 0.1, NumberInputOptions{KeepPrecision: true})
+	ed := inputIn(t, tt, "Count")
+	if ed.text != "2.0" {
+		t.Fatalf("2 shows as %q", ed.text)
+	}
+	retype(t, tt, "Count", "0.375")
+	if v.Peek() != 0.375 || ed.text != "0.375" {
+		t.Fatalf("typed 0.375: %v, showing %q", v.Peek(), ed.text)
+	}
+	tt.Key(0, KeyUp)
+	if v.Peek() != 0.475 || ed.text != "0.475" {
+		t.Errorf("Up from 0.375: %v, showing %q", v.Peek(), ed.text)
+	}
+	tt.Click("Decrease")
+	if v.Peek() != 0.375 || ed.text != "0.375" {
+		t.Errorf("Decrease from 0.475: %v, showing %q", v.Peek(), ed.text)
+	}
+	tt.Click("Note")
+	if v.Peek() != 0.375 || ed.text != "0.375" {
+		t.Errorf("0.375 once the focus went: %v, showing %q", v.Peek(), ed.text)
+	}
+	retype(t, tt, "Count", "1.625")
+	if v.Peek() != 1.625 {
+		t.Fatalf("typed 1.625: %v", v.Peek())
+	}
+	tt.Click("Increase")
+	if v.Peek() != 1.725 || ed.text != "1.725" {
+		t.Errorf("Increase from 1.625: %v, showing %q", v.Peek(), ed.text)
+	}
+	// An app-set value shows in full, padded to at least the step's decimals.
+	v.Set(512)
+	tt.Frame()
+	if ed.text != "512.0" {
+		t.Errorf("the app set 512, the input shows %q", ed.text)
+	}
+	// Out of range leaves the value as it was, shown again once the focus goes.
+	retype(t, tt, "Count", "-5")
+	if v.Peek() != 512 {
+		t.Errorf("-5 is out of range, yet the value is %v", v.Peek())
+	}
+	tt.Click("Note")
+	if ed.text != "512.0" {
+		t.Errorf("after -5 and blur, showing %q", ed.text)
+	}
+	// Steps smaller than a billionth keep their decimals too.
+	tiny := NewSignal(1e-13)
+	small := numberTester(tiny, 0, 1e-11, 1e-13, NumberInputOptions{KeepPrecision: true})
+	retype(t, small, "Count", "0.0000000000001")
+	small.Key(0, KeyUp)
+	if tiny.Peek() != 2e-13 || inputIn(t, small, "Count").text != "0.0000000000002" {
+		t.Errorf("Up from 1e-13 by 1e-13: %v, showing %q", tiny.Peek(), inputIn(t, small, "Count").text)
+	}
+	// Stepping past 10^22 decimals or with high-precision floats still rounds off float noise.
+	f := newNumberFit(0, 1e6, 0.1)
+	f.keep = true
+	if got := f.step(1e-25, 3e-25); got != 4e-25 {
+		t.Errorf("step(1e-25, 3e-25) = %v, want 4e-25", got)
+	}
+	if got := f.step(1000.000000000001, 0.1); got != 1000.100000000001 {
+		t.Errorf("step(1000.000000000001, 0.1) = %v, want 1000.100000000001", got)
+	}
+	// Non-finite values format without trailing decimal padding.
+	if got := f.format(math.NaN()); got != "NaN" {
+		t.Errorf("format(NaN) = %q", got)
+	}
+	if got := f.format(math.Inf(1)); got != "+Inf" {
+		t.Errorf("format(+Inf) = %q", got)
+	}
+	if got := f.format(math.Copysign(0, -1)); got != "0.0" {
+		t.Errorf("format(-0) = %q", got)
+	}
+	// Two-decimal step pads shorter values on blur while keeping finer ones.
+	two := NewSignal(2.5)
+	twoTT := numberTester(two, 0, 10, 0.05, NumberInputOptions{KeepPrecision: true})
+	twoEd := inputIn(t, twoTT, "Count")
+	if twoEd.text != "2.50" {
+		t.Errorf("initial 2.5 with step 0.05 shows as %q", twoEd.text)
+	}
+	retype(t, twoTT, "Count", "2.512")
+	twoTT.Click("Note")
+	if two.Peek() != 2.512 || twoEd.text != "2.512" {
+		t.Errorf("typed 2.512 and blur: %v, showing %q", two.Peek(), twoEd.text)
+	}
+	retype(t, twoTT, "Count", "2.5")
+	twoTT.Click("Note")
+	if two.Peek() != 2.5 || twoEd.text != "2.50" {
+		t.Errorf("typed 2.5 and blur: %v, showing %q", two.Peek(), twoEd.text)
+	}
+}
+
+// KeepPrecision bounds keep their own decimals: 2.5 with a step of 1 is
+// reachable, and a step past a bound stops at the bound itself.
+func TestNumberInputKeepPrecisionBounds(t *testing.T) {
+	v := NewSignal(2.0)
+	tt := numberTester(v, -2.5, 2.5, 1, NumberInputOptions{KeepPrecision: true})
+	retype(t, tt, "Count", "2.5")
+	if v.Peek() != 2.5 || !disabled(tt, "Increase") {
+		t.Errorf("typed 2.5 at the top: %v, Increase disabled %v", v.Peek(), disabled(tt, "Increase"))
+	}
+	tt.Key(0, KeyUp)
+	if v.Peek() != 2.5 {
+		t.Errorf("Up at 2.5: %v", v.Peek())
+	}
+	retype(t, tt, "Count", "-2.5")
+	if v.Peek() != -2.5 || !disabled(tt, "Decrease") {
+		t.Errorf("typed -2.5 at the bottom: %v, Decrease disabled %v", v.Peek(), disabled(tt, "Decrease"))
+	}
+	retype(t, tt, "Count", "2")
+	tt.Key(0, KeyUp)
+	if v.Peek() != 2.5 || !disabled(tt, "Increase") {
+		t.Errorf("Up from 2 with step 1: %v, Increase disabled %v", v.Peek(), disabled(tt, "Increase"))
 	}
 }
 

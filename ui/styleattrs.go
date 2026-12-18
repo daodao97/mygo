@@ -399,6 +399,11 @@ func (t *styleTable) dynamicID(x style.Attr, prev uint32, own bool, ping *[2]uin
 			// while keeping prev intact for restyle's styleDiff.
 			pi := 0
 			if ping != nil {
+				if ping[0] != prev && ping[1] != prev {
+					// The element holds neither: they are another's, or
+					// will be, as after a compaction (compactStyles).
+					*ping = [2]uint32{}
+				}
 				if ping[0] == prev {
 					pi = 1
 				}
@@ -570,10 +575,12 @@ func resolved(attrs ...style.Attr) cstyle {
 	return *m
 }
 
-// restyled is the style a binding of Style interned, for the element.
+// restyled is the style a binding of Style interned, for the element,
+// and the serial of the table it named a style of: a binding's last,
+// kept, names none of a table compacted since (compactStyles).
 type restyled struct {
-	el    Element
-	style uint32
+	el            Element
+	style, serial uint32
 }
 
 // setBound sets layer k of the element's style, which a binding redoes,
@@ -584,14 +591,14 @@ func (el Element) setBound(k int, v uint32, again bool) restyled {
 	id := el.node()
 	if id == 0 {
 		// Gone, or its id another's: the binding outlived it.
-		return restyled{el, 0}
+		return restyled{el: el}
 	}
 	e := el.c.e
 	if again && e.n(id).styled == appLayers && reactive.Flushing() {
 		e.queueLayer(id, k, v)
 		return restyled{}
 	}
-	return restyled{el, e.setLayer(id, k, v)}
+	return restyled{el, e.setLayer(id, k, v), uint32(e.styles.serial)}
 }
 
 // restyleTo sets the style a binding of Style interned, while its

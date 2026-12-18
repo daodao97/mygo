@@ -22,7 +22,7 @@ const (
 // to KeyframeSpacing otherwise. Because the pipeline is separate from
 // r.pipe, r.Frame continues from where it was afterwards.
 func (r *gstReader) keyframes(dw, dh int, fn func(*ui.YUVImage, time.Duration) bool) error {
-	kf := &gstReader{path: r.path, inf: r.inf}
+	kf := &gstReader{path: r.path, inf: r.inf, software: r.software}
 	defer kf.close()
 	if err := kf.build(); err != nil {
 		return err

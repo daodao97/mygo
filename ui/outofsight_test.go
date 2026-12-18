@@ -105,7 +105,7 @@ func TestOutOfSightLetsGo(t *testing.T) {
 
 // TestOutOfSightTidiesNothingShown checks that a window that shows is
 // unchanged: removing elements arms no idle timer, its next frame frees
-// them, and the idle after it sweeps nothing a frame would not have.
+// them, and no tidy waits for the idle after it.
 func TestOutOfSightTidiesNothingShown(t *testing.T) {
 	o := newRemadeOutOfSight(t, 10)
 	o.idleArmed = false
@@ -118,17 +118,25 @@ func TestOutOfSightTidiesNothingShown(t *testing.T) {
 	if o.e.stats.Frames != frames+1 || len(o.e.retired) != 0 {
 		t.Fatalf("shown: %d frames drawn, %d nodes left retired; want 1 and 0", o.e.stats.Frames-frames, len(o.e.retired))
 	}
-	slots, grown := len(o.e.styles.list), o.e.styles.grown
+	// No tidy waits: the idle after it sweeps only the styles made since
+	// the last sweep, as any window at rest does.
+	if o.e.tidyAsked {
+		t.Fatalf("shown: a tidy waits after the frame")
+	}
 	o.lastPresent = time.Time{}
 	o.idle()
-	if len(o.e.styles.list) != slots || o.e.styles.grown != grown {
-		t.Fatalf("shown: idle changed the style table (%d slots, %d grown; was %d, %d)", len(o.e.styles.list), o.e.styles.grown, slots, grown)
+	if len(o.e.retired) != 0 || o.e.tidyAsked {
+		t.Fatalf("shown: idle left %d nodes retired, a tidy asked %v", len(o.e.retired), o.e.tidyAsked)
+	}
+	// At rest, the styles made since the last sweep are swept (restStyles).
+	if o.e.styles.grown != 0 {
+		t.Fatalf("shown: idle left %d styles made since the last sweep", o.e.styles.grown)
 	}
 }
 
 // TestOutOfSightShownBeforeIdle checks that a window shown again before
 // its idle timer fires frees what it removed out of sight at its frame,
-// and that the idle after does nothing more.
+// and that no tidy waits for the idle after it.
 func TestOutOfSightShownBeforeIdle(t *testing.T) {
 	o := newRemadeOutOfSight(t, 10)
 	o.s.hidden = true
@@ -144,11 +152,19 @@ func TestOutOfSightShownBeforeIdle(t *testing.T) {
 	if len(o.e.retired) != 0 {
 		t.Fatalf("shown again, the frame left %d nodes retired", len(o.e.retired))
 	}
-	slots, grown := len(o.e.styles.list), o.e.styles.grown
+	// No tidy waits: the idle after it sweeps only the styles made since
+	// the last sweep, as any window at rest does.
+	if o.e.tidyAsked {
+		t.Fatalf("shown again: a tidy waits after the frame")
+	}
 	o.lastPresent = time.Time{}
 	o.idle()
-	if len(o.e.styles.list) != slots || o.e.styles.grown != grown {
-		t.Fatalf("shown again: idle changed the style table (%d slots, %d grown; was %d, %d)", len(o.e.styles.list), o.e.styles.grown, slots, grown)
+	if len(o.e.retired) != 0 || o.e.tidyAsked {
+		t.Fatalf("shown again: idle left %d nodes retired, a tidy asked %v", len(o.e.retired), o.e.tidyAsked)
+	}
+	// At rest, the styles made since the last sweep are swept (restStyles).
+	if o.e.styles.grown != 0 {
+		t.Fatalf("shown again: idle left %d styles made since the last sweep", o.e.styles.grown)
 	}
 }
 

@@ -836,7 +836,8 @@ func shapedWithWindows(t *testing.T, text []rune, style Style, spans []Span, wid
 }
 
 // Alternate cached base attributes with temporary tracking/kerning attributes:
-// neither may contaminate the other, including their language and direction.
+// neither may contaminate the other, including their language and direction,
+// and a cache hit does not rebuild attribute keys or allocate a language tag.
 func TestCoreTextCachedAttributes(t *testing.T) {
 	s := newSystem()
 	for _, lang := range []string{"en", "zh-Hans", "ja"} {
@@ -865,5 +866,42 @@ func TestCoreTextCachedAttributes(t *testing.T) {
 				t.Fatal("temporary attributes contaminated the base layout")
 			}
 		}
+	}
+
+	// On a cached base hit with a language tag, newTypesetter must reuse the
+	// cached dictionary directly without rebuilding keys or allocating a
+	// temporary language tag (so it allocates no more than a lang-less hit).
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.engine().(*coreText)
+	st := Style{Size: 14, Lang: "zh-Hans"}
+	font := e.ctFont(st)
+	runes := []rune("直骨 AV")
+	u16 := make([]uint16, len(runes))
+	for i, r := range runes {
+		u16[i] = uint16(r)
+	}
+	if ts := e.newTypesetter(font, u16, runes, st, nil, false, ""); ts != 0 {
+		ct.release(ts)
+	}
+	if ts := e.newTypesetter(font, u16, runes, st, nil, false, st.Lang); ts != 0 {
+		ct.release(ts)
+	}
+	e.keys = e.keys[:0]
+	allocsNoLang := testing.AllocsPerRun(50, func() {
+		if ts := e.newTypesetter(font, u16, runes, st, nil, false, ""); ts != 0 {
+			ct.release(ts)
+		}
+	})
+	allocsLang := testing.AllocsPerRun(50, func() {
+		if ts := e.newTypesetter(font, u16, runes, st, nil, false, st.Lang); ts != 0 {
+			ct.release(ts)
+		}
+	})
+	if len(e.keys) != 0 {
+		t.Fatalf("cache hit rebuilt %d attribute keys, want 0", len(e.keys))
+	}
+	if allocsLang > allocsNoLang {
+		t.Fatalf("cached lang hit allocated %.1f times vs %.1f without lang", allocsLang, allocsNoLang)
 	}
 }

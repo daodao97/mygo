@@ -1096,7 +1096,7 @@ func normalizeTwist(degrees float64) int {
 // pressure: a tablet's pen (NSEventSubtypeTabletPoint, or
 // TabletProximity as it comes near), whose pressure AppKit tells.
 // A mouse's pressure, 1 while a button is down, and a Force Touch
-// trackpad's are left out: the content gives
+// trackpad's, are left out: the content gives
 // devices without pressure Pointer Events' 0.5.
 func mouseDevice(ev id) (platform.PointerKind, float64) {
 	switch int16(sendInt(ev, "subtype")) {
@@ -1591,6 +1591,7 @@ func registerSurfaceClass() {
 				return
 			}
 			scrollWheel(s, ev)
+
 		}),
 		method("magnifyWithEvent:", func(self id, _ objc.SEL, ev id) {
 			s := b().surfaceOf(self)
