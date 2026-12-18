@@ -1732,15 +1732,20 @@ func (r *renderer) image(op *scene.Op) {
 // sampleOp reads op's image at (u, v), where a pixel spans du by dv of
 // its pixels, as op samples, grays and tints it.
 func sampleOp(op *scene.Op, u, v, du, dv float32) [4]float32 {
+	var c [4]float32
 	if op.Pixelated {
 		u, v = pixelated(u, du), pixelated(v, dv)
+		if s := op.Image.Surface; s == nil || s.Format != scene.SurfaceNV12 || s.Planes[1].Pix == nil {
+			c = samplePixelatedRGBA(op.Image, u, v, unflipped(op.Src))
+			goto color
+		}
 	}
-	var c [4]float32
 	if s := op.Image.Surface; s != nil && s.Format == scene.SurfaceNV12 && s.Planes[1].Pix != nil {
 		c = sampleNV12(op.Image, s, u, v, unflipped(op.Src))
 	} else {
 		c = sample(op.Image, u, v, unflipped(op.Src))
 	}
+color:
 	if op.Grayscale {
 		l := 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]
 		c[0], c[1], c[2] = l, l, l
