@@ -21,6 +21,21 @@ input loses the focus. Bounds with more decimals than the step round
 inward so the value stays within range. A value the app sets on the signal
 replaces what was typed.
 
+With `NumberInputOptions{KeepPrecision: true}`, what is typed applies as
+the `float64` it parses to between the bounds instead of rounding to the
+step's decimals: `0.375` and `1.625` stay as typed with a step of `0.1`.
+Up, Down and the buttons still move the value by the step, rounding off
+the noise of binary floats (`0.375` + `0.1` is `0.475`). Bounds keep their
+own decimals, so `2.5` is reachable with bounds `-2.5` to `2.5` and a step
+of `1`, and values show in full with at least the step's decimals.
+
+```go
+multiplier := ui.NewSignal(2.0)
+precise := ui.NumberInputOptions{KeepPrecision: true}
+
+ui.NumberInput(multiplier, 0.1, 10, 0.1, precise).Label("Multiplier")
+```
+
 To react to a change, read the signal in a binding, `ui.Watch` or
 `ui.Effect`.
 
