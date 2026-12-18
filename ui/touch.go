@@ -810,7 +810,10 @@ func (f *fingers) scrollsAlong(id nodeID) (v, h bool) {
 
 func (f *fingers) dismissKeyboardOnPan(x, y float32) {
 	e := f.e
-	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+	if e.focused == 0 && e.textInput == 0 {
+		return
+	}
+	for id := e.aroundDisabled(e.deepHit(Point{x, y})); id != 0; id = e.n(id).parent {
 		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss {
 			e.ctx.Blur()
 			return

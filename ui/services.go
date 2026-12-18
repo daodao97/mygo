@@ -52,6 +52,8 @@ func (c *Context) Blur() {
 		return
 	}
 	c.e.byFinger = false
+	c.e.focusAfter = nil
+	c.e.revealFocus = false
 	c.e.setFocus(0, false)
 	c.e.updateTextInput()
 }
