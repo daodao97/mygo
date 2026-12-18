@@ -243,6 +243,9 @@ type routeEntry struct {
 	title      string
 	// inTab says the browser's history has the entry (tabHistory).
 	inTab bool
+	// restoring is set on entries unmarshaled from JSON until their pages
+	// are first built and their shared layouts rediscovered.
+	restoring bool
 }
 
 // keptPages is how many pages of the history besides the one shown keep
@@ -319,6 +322,9 @@ func (r *Router) pageAt(e *routeEntry, level int) uint64 {
 	for len(e.pages) <= level {
 		r.pages++
 		e.pages = append(e.pages, r.pages)
+		if e.restoring {
+			r.restoreSharing(e, len(e.pages)-1, -1)
+		}
 	}
 	return e.pages[level]
 }
@@ -393,7 +399,7 @@ func (r *Router) Push(target string) {
 	if !ok || loc == cur.loc || !r.allow(loc, NavigatePush) {
 		return
 	}
-	e := &routeEntry{loc: loc}
+	e := &routeEntry{loc: loc, restoring: cur.restoring}
 	e.pages, _ = r.shared(cur, p)
 	r.add(e)
 }
@@ -433,6 +439,7 @@ func (r *Router) replace(target string, step int) {
 	if len(r.entries) == 0 {
 		r.entries = []*routeEntry{e}
 	} else {
+		e.restoring = r.entries[r.at].restoring
 		var samePath bool
 		e.pages, samePath = r.shared(r.entries[r.at], p)
 		if samePath {
@@ -563,6 +570,31 @@ func (r *Router) Go(n int) {
 	if h := getBrowserHistory(); h != nil {
 		h.moved(r)
 	}
+}
+
+// History returns a copy of the locations up to and including the current
+// entry, oldest first. Forward entries are excluded. To persist complete
+// navigation, including its current index, marshal the Router itself as JSON.
+func (r *Router) History() []string {
+	r.track()
+	r.current()
+	h := make([]string, r.at+1)
+	for i := range h {
+		h[i] = r.entries[i].loc
+	}
+	return h
+}
+
+// Transitioning reports whether any view of the router has an outgoing page
+// transition or back gesture in progress.
+func (r *Router) Transitioning() bool {
+	r.track()
+	for _, v := range r.views {
+		if v.moving[0] != nil || v.peek != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // browserHistoryStore is the browser tab's history, which the first router
@@ -998,6 +1030,9 @@ func (r *Route) View(fn func(r *Route)) Element {
 		rt.layouts = map[uint64]int{}
 	}
 	rt.layouts[r.page.id] = r.offset + r.rest
+	if cur := rt.current(); cur.restoring {
+		rt.restoreSharing(cur, r.level, r.offset+r.rest)
+	}
 	box := Column().baseStyle(pageStyle())
 	newRouteView(c, rt, box, r, fn)
 	return box
@@ -1182,6 +1217,7 @@ func (v *routeView) make(id uint64, cur *routeEntry, active bool) *routePage {
 				pg.el = Column().baseStyle(pageStyle()).TabStop(false).FocusRing(false)
 				pg.el.Label(pg.title).OnKey(func(k KeyEvent) bool { return v.tab(pg, k) })
 				pg.el.Children(func() { v.fn(route) })
+				cur.restoring = false
 			})
 		})
 	})
