@@ -45,8 +45,11 @@ const (
 	nifMessage = 0x01
 	nifIcon    = 0x02
 	nifTip     = 0x04
+	nifState   = 0x08
 	nifInfo    = 0x10
 	nifShowTip = 0x80
+
+	nisHidden = 0x01
 
 	niifNone      = 0x00
 	niifUser      = 0x04
@@ -119,6 +122,13 @@ func (b *Backend) addNewTrays() {
 	}
 }
 
+// hideTemporaryTrayIcon reports whether the notification area still delivers
+// NIF_INFO balloons for an icon marked NIS_HIDDEN. Classic Win32 TrayNotify
+// (Windows 10 and Windows 11 before the XAML system tray rewrite) silently
+// drops balloons on hidden icons; Windows 11 23H2 (build 22631) and later
+// always run the XAML tray, which delivers them without showing the icon.
+func hideTemporaryTrayIcon() bool { return windowsBuild() >= 22631 }
+
 func (t *tray) data(flags uint32) notifyIconData {
 	d := notifyIconData{Wnd: t.b.appHwnd, ID: t.id, Flags: flags | nifMessage, CallbackMessage: wmAppTray, Icon: t.icon}
 	d.Size = uint32(unsafe.Sizeof(d))
@@ -128,6 +138,11 @@ func (t *tray) data(flags uint32) notifyIconData {
 	if t.tip != "" {
 		d.Flags |= nifTip | nifShowTip
 		copyUTF16(d.Tip[:], t.tip)
+	}
+	if t.temporary && hideTemporaryTrayIcon() {
+		// An icon made just for a balloon need not show in the tray.
+		d.Flags |= nifState
+		d.State, d.StateMask = nisHidden, nisHidden
 	}
 	return d
 }
