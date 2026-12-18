@@ -494,6 +494,10 @@ printf 'go 1.27.3\n\nuse %s\n\nreplace github.com/egoist/mygo => %s\n' "$APP" "$
 | PR | 状态 | 分支 | 内容 |
 |---|---|---|---|
 | [#4037](https://github.com/egoist/mygo/pull/4037) | Ready | `pr/chart-sparkline` | `ui/chart` 增加 `Sparkline` 与 `DrawSparkline` |
+| [#4057](https://github.com/egoist/mygo/pull/4057) | Ready | `pr/push-ios-presentation` | `plugins/push` 增加 `SetPresentation` 控制 iOS 前台通知展示 |
+| [#4058](https://github.com/egoist/mygo/pull/4058) | Ready | `pr/audiocapture-ios-builtin-mic` | `plugins/audiocapture` 增加 `Options.IOSBuiltInMic` 强制使用 iOS 内置麦克风 |
+| [#4059](https://github.com/egoist/mygo/pull/4059) | Ready | `pr/terminal-copy-visible` | `plugins/terminal` 复制选区默认忽略 SGR 8 隐藏文本并增加 `CopyRawText` |
+| [#4060](https://github.com/egoist/mygo/pull/4060) | Ready | `pr/terminal-adaptive-colors` | `plugins/terminal` 增加 `Options.AdaptiveColors` 适配主题切换时的缓存 RGB 面板与对比度 |
 
 以下 PR 已关闭，未直接合并。
 
