@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -194,9 +195,28 @@ func VerifyFile(key ed25519.PublicKey, f File, digest []byte, signature string) 
 // versioning does: numbers numerically, a pre-release before its release.
 func Compare(a, b string) int { return version.Compare(a, b) }
 
+// archiveFileMode returns the permissions of a regular file in an archive or
+// delta: 0755 for the named executables, 0644 for other files built on
+// Windows (whose FileInfo carries 0666, which extracted files would keep),
+// and mode as on disk otherwise.
+func archiveFileMode(rel string, mode fs.FileMode, executables []string) fs.FileMode {
+	if len(executables) == 0 {
+		return mode
+	}
+	if slices.Contains(executables, rel) {
+		return 0o755
+	}
+	if runtime.GOOS == "windows" {
+		return 0o644
+	}
+	return mode
+}
+
 // WriteArchive writes the entries of dir (files, directories and symbolic
-// links, with their permissions) as a gzip compressed tar archive.
-func WriteArchive(w io.Writer, dir string, entries []string) error {
+// links, with their permissions) as a gzip compressed tar archive. The
+// names in executables are regular files that get mode 0755 whatever their
+// mode on disk: a build on Windows leaves no executable bit on its files.
+func WriteArchive(w io.Writer, dir string, entries []string, executables ...string) error {
 	gz, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
 		return err
@@ -228,6 +248,16 @@ func WriteArchive(w io.Writer, dir string, entries []string) error {
 			hdr.Name = filepath.ToSlash(rel)
 			if d.IsDir() {
 				hdr.Name += "/"
+			}
+			if len(executables) > 0 {
+				switch {
+				case info.Mode().IsRegular():
+					if m := archiveFileMode(filepath.ToSlash(rel), info.Mode().Perm(), executables); m != info.Mode().Perm() {
+						hdr.Mode = int64(m)
+					}
+				case runtime.GOOS == "windows" && d.IsDir():
+					hdr.Mode = 0o755
+				}
 			}
 			hdr.Uid, hdr.Gid, hdr.Uname, hdr.Gname = 0, 0, "", ""
 			if err := tw.WriteHeader(hdr); err != nil {

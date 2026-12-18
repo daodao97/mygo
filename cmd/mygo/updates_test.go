@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -707,7 +709,7 @@ func TestWriteDeltas(t *testing.T) {
 	// app writes the app of a version into dir.
 	app := func(dir, version string) []string {
 		os.MkdirAll(dir, 0o755)
-		os.WriteFile(filepath.Join(dir, "app"), append(slices.Clone(code), version...), 0o755)
+		os.WriteFile(filepath.Join(dir, "app"), append(slices.Clone(code), version...), 0o644)
 		os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("MIT"), 0o644)
 		return []string{"LICENSE", "app"}
 	}
@@ -795,6 +797,11 @@ func TestWriteDeltas(t *testing.T) {
 			}
 			if b, _ := os.ReadFile(filepath.Join(out, "app")); !bytes.Equal(b, append(slices.Clone(code), "1.2.0"...)) {
 				t.Errorf("the delta from %s made another app", d.From)
+			}
+			if runtime.GOOS != "windows" {
+				if info, err := os.Stat(filepath.Join(out, "app")); err != nil || info.Mode().Perm() != 0o755 {
+					t.Errorf("the delta from %s app mode = %v, %v; want 755", d.From, info, err)
+				}
 			}
 		}
 		mu.Lock()
@@ -1011,4 +1018,86 @@ func TestDeltaPath(t *testing.T) {
 			t.Errorf("deltaPath(%q) = %q, want under %q", tc.name, path, stage)
 		}
 	}
+}
+
+func TestArchivePermissionsByTarget(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	t.Setenv("MYGO_UPDATER_PRIVATE_KEY", base64.StdEncoding.EncodeToString(priv))
+	deltas := 0
+	c := &Config{
+		root:    t.TempDir(),
+		Name:    "My App",
+		Version: "1.0.0",
+		Updates: &Updates{PublicKey: base64.StdEncoding.EncodeToString(pub), URL: "https://example.com", Deltas: &deltas},
+	}
+	readModes := func(t *testing.T, archive string) map[string]int64 {
+		t.Helper()
+		f, err := os.Open(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer gz.Close()
+		modes := map[string]int64{}
+		tr := tar.NewReader(gz)
+		for {
+			hdr, err := tr.Next()
+			if err == io.EOF {
+				return modes
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			modes[hdr.Name] = hdr.Mode
+		}
+	}
+
+	t.Run("darwin", func(t *testing.T) {
+		stage := t.TempDir()
+		exe := filepath.Join(stage, "My App.app", "Contents", "MacOS", "My App")
+		plist := filepath.Join(stage, "My App.app", "Contents", "Info.plist")
+		for _, p := range []string{exe, plist} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		written, err := writeArchive(c, stage, "darwin-arm64", []string{"My App.app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		modes := readModes(t, written[0])
+		if modes["My App.app/Contents/MacOS/My App"] != 0o755 {
+			t.Errorf("darwin app mode = %o, want 755", modes["My App.app/Contents/MacOS/My App"])
+		}
+		if modes["My App.app/Contents/Info.plist"] != 0o644 {
+			t.Errorf("darwin plist mode = %o, want 644", modes["My App.app/Contents/Info.plist"])
+		}
+	})
+
+	t.Run("windows", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Unix permission bits")
+		}
+		stage := t.TempDir()
+		for _, name := range []string{"My App.exe", "my-app"} {
+			if err := os.WriteFile(filepath.Join(stage, name), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		written, err := writeArchive(c, stage, "windows-amd64", []string{"My App.exe", "my-app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		modes := readModes(t, written[0])
+		if modes["my-app"] != 0o644 {
+			t.Errorf("windows resource named like slug got mode %o, want 644", modes["my-app"])
+		}
+	})
 }

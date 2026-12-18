@@ -205,10 +205,7 @@ func writeDeb(c *Config, stage, name, goarch string, app []string, manifests []l
 				if err != nil {
 					return err
 				}
-				mode := int64(0o644)
-				if info.Mode()&0o111 != 0 {
-					mode = 0o755
-				}
+				mode := linuxPackageMode(rel, name, info.Mode())
 				data.file(target, b, mode)
 				size += int64(len(b))
 				fmt.Fprintf(md5sums, "%x  %s\n", md5.Sum(b), target)
@@ -288,6 +285,18 @@ func writeDeb(c *Config, stage, name, goarch string, app []string, manifests []l
 	}
 	out := filepath.Join(stage, fmt.Sprintf("%s_%s_%s.deb", name, debVersion(c.Version), arch))
 	return out, os.WriteFile(out, deb.Bytes(), 0o644)
+}
+
+// linuxPackageMode returns the permissions of a file of the app in its
+// Linux packages: 0755 for the app's executable and for files executable on
+// the build host, 0644 for the rest. A build on Windows leaves no
+// executable bit on its files, so the executable is named rather than
+// read from its mode.
+func linuxPackageMode(rel, name string, mode fs.FileMode) int64 {
+	if filepath.ToSlash(rel) == name || mode&0o111 != 0 {
+		return 0o755
+	}
+	return 0o644
 }
 
 // optEntries returns the entries of app, the executable name and the files
