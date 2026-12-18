@@ -242,6 +242,7 @@ type Result struct {
 // StreamRequest describes the hardware stream parameters passed to a [Backend].
 type StreamRequest struct {
 	DeviceID      string
+	IOSBuiltInMic bool
 	SystemAudio   bool
 	ExcludePIDs   []int
 	Format        Format
@@ -279,6 +280,10 @@ type Options struct {
 	// DeviceID selects a specific device from Devices(). When empty, uses the
 	// default microphone (or default system audio when SystemAudio is true).
 	DeviceID string
+	// IOSBuiltInMic requires the built-in microphone on iOS, overriding
+	// DeviceID and excluding Bluetooth hands-free input for this session.
+	// Other platforms ignore it.
+	IOSBuiltInMic bool
 	// SystemAudio captures desktop/system output audio (loopback) instead of a
 	// microphone. Supported natively on macOS 14.2+ (CoreAudio Process Tap),
 	// Windows (WASAPI loopback), and Linux (PulseAudio/PipeWire monitor).

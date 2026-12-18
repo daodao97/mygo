@@ -221,11 +221,12 @@ func (mobileBackend) Open(req StreamRequest) (Stream, error) {
 		Channels   int `json:"channels"`
 	}
 	args := map[string]any{
-		"id":         id,
-		"deviceId":   req.DeviceID,
-		"sampleRate": req.Format.SampleRate,
-		"channels":   req.Format.Channels,
-		"frameMs":    int(req.FrameDuration.Milliseconds()),
+		"id":            id,
+		"deviceId":      req.DeviceID,
+		"iosBuiltInMic": req.IOSBuiltInMic,
+		"sampleRate":    req.Format.SampleRate,
+		"channels":      req.Format.Channels,
+		"frameMs":       int(req.FrameDuration.Milliseconds()),
 	}
 	if err := callMobileNative(context.Background(), "start", args, &res); err != nil {
 		s.offSample()
