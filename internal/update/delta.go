@@ -73,8 +73,9 @@ const stapledTicket = "Contents/CodeResources"
 
 // WriteDelta writes the delta that turns the app in oldDir, of version from,
 // into the app in newDir, of version to: the entries of newDir, or all of
-// it when entries is nil.
-func WriteDelta(w io.Writer, from, to, oldDir, newDir string, entries []string) error {
+// it when entries is nil. The names in executables are regular files that
+// get mode 0755 whatever their mode on disk, as in WriteArchive.
+func WriteDelta(w io.Writer, from, to, oldDir, newDir string, entries []string, executables ...string) error {
 	// The files of the old app, and the first of each content.
 	type oldFile struct {
 		sum  string // SHA-256
@@ -147,7 +148,8 @@ func WriteDelta(w io.Writer, from, to, oldDir, newDir string, entries []string) 
 					return err
 				}
 				sum := sha256.Sum256(b)
-				e.Mode, e.Size, e.SHA256 = uint32(info.Mode().Perm()), int64(len(b)), hex.EncodeToString(sum[:])
+				mode := archiveFileMode(e.Path, info.Mode().Perm(), executables)
+				e.Mode, e.Size, e.SHA256 = uint32(mode), int64(len(b)), hex.EncodeToString(sum[:])
 				o := old[e.Path]
 				if o.sum == e.SHA256 {
 					e.From = e.Path

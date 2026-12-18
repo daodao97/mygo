@@ -109,27 +109,17 @@ type touchExt struct {
 	onLongPress func()
 	// drags is the way its OnPointer follows a finger (DragAxis);
 	// onPinch hears two fingers pinch (OnPinch).
-	drags        panAxes
-	alwaysBounce bool
-	onPinch      func(Pinch)
+	drags           panAxes
+	alwaysBounce    bool
+	keyboardDismiss bool
+	onPinch         func(Pinch)
 	// refreshing and onRefresh are a pull to refresh's (PullToRefresh).
 	refreshing *Signal[bool]
 	onRefresh  func()
 	// Fork touch extensions (FORK.md).
-	touchPointer    bool
-	keyboardDismiss KeyboardDismissMode
-	onGesture       func(GestureEvent)
+	touchPointer bool
+	onGesture    func(GestureEvent)
 }
-
-// KeyboardDismissMode controls when touch scrolling dismisses the software
-// keyboard (Element.KeyboardDismiss).
-type KeyboardDismissMode uint8
-
-const (
-	KeyboardDismissNone KeyboardDismissMode = iota
-	KeyboardDismissOnDrag
-	KeyboardDismissInteractive
-)
 
 // GestureKind identifies a two-finger touch gesture (Element.OnGesture).
 type GestureKind string
@@ -166,15 +156,6 @@ type GestureEvent struct {
 func (el Element) TouchPointer() Element {
 	if id := el.node(); id != 0 {
 		el.c.e.touchOf(id).touchPointer = true
-	}
-	return el
-}
-
-// KeyboardDismiss dismisses the on-screen keyboard when a finger begins
-// panning inside this element.
-func (el Element) KeyboardDismiss(mode KeyboardDismissMode) Element {
-	if id := el.node(); id != 0 {
-		el.c.e.touchOf(id).keyboardDismiss = mode
 	}
 	return el
 }
@@ -264,6 +245,15 @@ func (el Element) OnLongPress(fn func()) Element {
 func (el Element) AlwaysBounce() Element {
 	if id := el.node(); id != 0 && overscrollKind != overscrollNone {
 		el.c.e.touchOf(id).alwaysBounce = true
+	}
+	return el
+}
+
+// KeyboardDismiss clears focus and dismisses the software keyboard when a
+// finger begins panning inside the element.
+func (el Element) KeyboardDismiss() Element {
+	if id := el.node(); id != 0 {
+		el.c.e.touchOf(id).keyboardDismiss = true
 	}
 	return el
 }
@@ -606,7 +596,7 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 		if !t.panning {
 			dx, dy := x-t.x0, y-t.y0
 			if math.Hypot(float64(dx), float64(dy)) < float64(f.slop()) {
-				return t.waiting
+				return t.waiting || t.holds != 0 && e.gesture != nil && e.gesture.lifts(t.holds)
 			}
 			f.stopHold()
 			axis := panY
@@ -905,8 +895,11 @@ func (f *fingers) scrollsAlong(id nodeID) (v, h bool) {
 
 func (f *fingers) dismissKeyboardOnPan(x, y float32) {
 	e := f.e
-	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
-		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss != KeyboardDismissNone {
+	if e.focused == 0 && e.textInput == 0 {
+		return
+	}
+	for id := e.aroundDisabled(e.deepHit(Point{x, y})); id != 0; id = e.n(id).parent {
+		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss {
 			e.ctx.Blur()
 			return
 		}

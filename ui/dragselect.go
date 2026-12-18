@@ -96,7 +96,7 @@ func (l *ListElement[T, K]) dragPointer(i int, ev PointerEvent) {
 		d.at = ev.Window
 		l.dragTo(ev.Window.Y)
 		l.dragScroll()
-	case PointerRelease:
+	case PointerRelease, PointerCancel:
 		l.endDrag()
 	}
 }

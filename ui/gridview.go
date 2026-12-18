@@ -40,9 +40,11 @@ type GridElement[T any, K comparable] struct {
 	minW, cellH float32
 	gen         uint32
 	// reorder moves items dragged (Reorder); held is a press on an item
-	// chosen among several, which chooses it alone as it is released.
+	// chosen among several, which chooses it alone as it is released;
+	// tapped is a finger's press, which chooses as it lifts.
 	reorder func(items []int, to int)
 	held    bool
+	tapped  bool
 	// cells are the cells made, by their items' keys: a row of the grid
 	// is made anew as the items change, but the cells of the items that
 	// stay move into the rows they go to, with what they hold. parked
@@ -284,6 +286,16 @@ func (g *GridElement[T, K]) mountCell(c *Context, cr *gridCellRow[T], cell func(
 		i, ok := g.current(cr.i, k)
 		switch ev.Kind {
 		case PointerRelease:
+			if g.tapped {
+				g.tapped = false
+				if ok {
+					g.ch.click(i, ev.Mods)
+					if ev.Clicks == 2 && g.activate != nil {
+						g.activate(g.items[i])
+					}
+				}
+				return
+			}
 			if g.held {
 				g.held = false
 				if ok {
@@ -292,13 +304,18 @@ func (g *GridElement[T, K]) mountCell(c *Context, cr *gridCellRow[T], cell func(
 			}
 			return
 		case PointerCancel:
-			g.held = false
+			g.held, g.tapped = false, false
 			return
 		case PointerPress:
+			g.held, g.tapped = false, false
 			if !ok {
 				return
 			}
 		default:
+			return
+		}
+		if e.byFinger && x.fingerPans {
+			g.tapped = true
 			return
 		}
 		if g.reorder != nil && ev.Mods == 0 && ev.Clicks < 2 && g.ch.set != nil && g.ch.set.PeekLen() > 1 && g.ch.set.PeekHas(k) {
@@ -311,6 +328,7 @@ func (g *GridElement[T, K]) mountCell(c *Context, cr *gridCellRow[T], cell func(
 			g.activate(g.items[i])
 		}
 	})
+	x.fingerPans = true
 	if g.reorder != nil {
 		el.DragFrom(func() any {
 			if i, ok := g.current(cr.i, k); ok {

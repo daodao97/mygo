@@ -311,8 +311,9 @@ func writeArchive(c *Config, stage, target string, entries []string) ([]string, 
 	}
 	name := c.slug() + "-" + c.Version + "-" + target + ".tar.gz"
 	archive := filepath.Join(stage, name)
+	executables := archiveExecutables(c, target, entries)
 	size, sig, sig2, sigs, err := writeSigned(archive, key, update.File{App: c.Identifier, Kind: "archive", Target: target, Version: c.Version}, func(w io.Writer) error {
-		return update.WriteArchive(w, stage, entries)
+		return update.WriteArchive(w, stage, entries, executables...)
 	})
 	if err != nil {
 		return nil, err
@@ -348,6 +349,20 @@ func writeArchive(c *Config, stage, target string, entries []string) ([]string, 
 		return nil, err
 	}
 	return append(files, manifest), nil
+}
+
+// archiveExecutables returns the slash-separated paths in stage of the
+// executables for target's archive, which WriteArchive gives mode 0755 even
+// when built on Windows.
+func archiveExecutables(c *Config, target string, entries []string) []string {
+	switch {
+	case strings.HasPrefix(target, "linux-"):
+		return []string{c.slug()}
+	case strings.HasPrefix(target, "darwin-") && len(entries) > 0 && strings.HasSuffix(entries[0], ".app"):
+		return []string{filepath.ToSlash(bundleExecutable(entries[0]))}
+	default:
+		return nil
+	}
 }
 
 // Keep the extra bytes small on each check. Count the encoded history
@@ -481,8 +496,16 @@ func writeDeltas(c *Config, key *signingKeys, stage, target string, entries []st
 	defer os.RemoveAll(work)
 	// The app as the delta has it: inside the bundle on macOS.
 	newDir, newEntries := stage, entries
-	if strings.HasPrefix(target, "darwin-") {
+	var executables []string
+	switch {
+	case strings.HasPrefix(target, "linux-"):
+		executables = []string{c.slug()}
+	case strings.HasPrefix(target, "darwin-"):
 		newDir, newEntries = filepath.Join(stage, entries[0]), nil
+		if strings.HasSuffix(entries[0], ".app") {
+			name := strings.TrimSuffix(filepath.Base(entries[0]), ".app")
+			executables = []string{"Contents/MacOS/" + name}
+		}
 	}
 	get := c.archiveGetter()
 	var files []string
@@ -493,7 +516,7 @@ func writeDeltas(c *Config, key *signingKeys, stage, target string, entries []st
 			warnf("No delta update from %s for %s: its delta path escapes the staging directory", base.Version, target)
 			continue
 		}
-		d, err := writeDelta(get, key, base, filepath.Join(work, strconv.Itoa(i)), path, update.File{App: c.Identifier, Target: target, Version: c.Version}, newDir, newEntries)
+		d, err := writeDelta(get, key, base, filepath.Join(work, strconv.Itoa(i)), path, update.File{App: c.Identifier, Target: target, Version: c.Version}, newDir, newEntries, executables)
 		switch {
 		case err != nil:
 			warnf("No delta update from %s for %s: %v", base.Version, target, err)
@@ -526,7 +549,7 @@ func deltaPath(stage, name string) (string, bool) {
 // writeDelta downloads the archive of base into work with get, checks that
 // it is signed with key, and writes the delta from it to the app in newDir,
 // the delta file (its From is base's version), to path.
-func writeDelta(get archiveGetter, key *signingKeys, base update.Archive, work, path string, file update.File, newDir string, newEntries []string) (update.Delta, error) {
+func writeDelta(get archiveGetter, key *signingKeys, base update.Archive, work, path string, file update.File, newDir string, newEntries, executables []string) (update.Delta, error) {
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return update.Delta{}, err
 	}
@@ -553,7 +576,7 @@ func writeDelta(get archiveGetter, key *signingKeys, base update.Archive, work, 
 	}
 	file.Kind, file.From = "delta", base.Version
 	size, sig, sig2, sigs, err := writeSigned(path, key, file, func(w io.Writer) error {
-		return update.WriteDelta(w, base.Version, file.Version, oldDir, newDir, newEntries)
+		return update.WriteDelta(w, base.Version, file.Version, oldDir, newDir, newEntries, executables...)
 	})
 	if err != nil {
 		os.Remove(path)

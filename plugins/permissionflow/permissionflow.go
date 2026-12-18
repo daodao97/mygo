@@ -207,11 +207,14 @@ const (
 	// macOS doesn't tell for Accessibility, Screen Recording and Input
 	// Monitoring, which are Denied until granted.
 	NotDetermined
-	// Denied is when the user, or the administrator, said no: only the
-	// system's settings change it (see OpenSettings and Guide).
+	// Denied is when the user said no: only the system's settings change
+	// it (see OpenSettings and Guide).
 	Denied
 	// Granted is when the app has the permission.
 	Granted
+	// Restricted is when system policy or parental controls deny the
+	// permission and the user cannot change it in system settings.
+	Restricted
 )
 
 func (s Status) String() string {
@@ -222,6 +225,8 @@ func (s Status) String() string {
 		return "denied"
 	case Granted:
 		return "granted"
+	case Restricted:
+		return "restricted"
 	}
 	return "unknown"
 }
@@ -289,7 +294,8 @@ const pollInterval = 250 * time.Millisecond
 
 // Wait waits until the app has p, and returns Granted, or until ctx is
 // done. It returns at once, with the status, when Check can't tell
-// (Unknown) or returns an error.
+// (Unknown), when system policy restricts p (Restricted), or when Check
+// returns an error.
 func Wait(ctx context.Context, p Permission) (Status, error) {
 	return wait(ctx, func() (Status, error) { return Check(p) }, pollInterval)
 }
@@ -299,7 +305,7 @@ func wait(ctx context.Context, check func() (Status, error), every time.Duration
 	defer t.Stop()
 	for {
 		st, err := check()
-		if err != nil || st == Granted || st == Unknown {
+		if err != nil || st == Granted || st == Unknown || st == Restricted {
 			return st, err
 		}
 		select {
@@ -335,11 +341,11 @@ type GuideOptions struct {
 // it never takes the focus. One panel shows at a time: another Guide
 // closes the one before, whose Guide returns.
 //
-// Guide returns when the app has p (when Check can tell), when the user
-// closes the panel or System Settings, or when ctx is done, with ctx's
-// error. It returns the status of p then, which is Unknown when Check
-// can't tell. On Windows it returns when the app has p or when ctx is
-// done.
+// Guide returns when the app has p (when Check can tell), when p is
+// Restricted, when the user closes the panel or System Settings, or when
+// ctx is done, with ctx's error. It returns the status of p then, which
+// is Unknown when Check can't tell. On Windows it returns when the app
+// has p or when ctx is done.
 func Guide(ctx context.Context, p Permission, opts GuideOptions) (Status, error) {
 	if !p.valid() {
 		return Unknown, fmt.Errorf("permissionflow: unknown permission %q", p)

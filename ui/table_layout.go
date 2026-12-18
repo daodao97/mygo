@@ -231,7 +231,7 @@ func (t *tableCore) geom(rowW float32) *tableGeom {
 		share := max(room, 0) / float32(flex)
 		took := false
 		for k, j := range order {
-			if g.w[k] < 0 {
+			if g.w[k] == -1 {
 				if least := max(t.cols[j].MinWidth, tableFlexMin); least > share {
 					g.w[k] = -least - 1 // taken, told apart from those sharing
 					room -= least

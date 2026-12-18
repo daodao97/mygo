@@ -307,7 +307,7 @@ func guide(ctx context.Context, p Permission, opts GuideOptions) (Status, error)
 	defer t.Stop()
 	for {
 		if ticks%int(pollInterval/trackInterval) == 0 {
-			if st, err := check(p); err != nil || st == Granted {
+			if st, err := check(p); err != nil || st == Granted || st == Restricted {
 				return st, err
 			}
 		}

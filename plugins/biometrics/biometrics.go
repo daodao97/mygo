@@ -2,9 +2,6 @@
 // has: Face ID or Touch ID on iOS (LocalAuthentication), and fingerprints or
 // faces on Android 9 and later (BiometricPrompt), falling back to the device's
 // passcode. Elsewhere its functions report errors.ErrUnsupported.
-//
-// The errors after ErrFailed are the fork's (FORK.md): #940 tells only a
-// cancel and a failure apart.
 package biometrics
 
 import (
@@ -95,7 +92,7 @@ func classify(err error) error {
 		return err
 	}
 	if kind == ErrCanceled || kind == ErrFailed {
-		return kind // as #940 returns them
+		return kind
 	}
 	return fmt.Errorf("%w: %w", kind, err)
 }

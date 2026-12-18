@@ -349,11 +349,11 @@ func writePlistValue(b *bytes.Buffer, v any, indent string) {
 		}
 		b.WriteString(indent + "</dict>\n")
 	case []string:
-		values := make([]any, len(v))
-		for i, x := range v {
-			values[i] = x
+		b.WriteString(indent + "<array>\n")
+		for _, x := range v {
+			fmt.Fprintf(b, "%s\t<string>%s</string>\n", indent, esc(x))
 		}
-		writePlistValue(b, values, indent)
+		b.WriteString(indent + "</array>\n")
 	case []any:
 		b.WriteString(indent + "<array>\n")
 		for _, x := range v {
