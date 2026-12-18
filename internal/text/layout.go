@@ -1449,7 +1449,7 @@ func (s *System) LayoutFrom(l *Layout, p Params) *Layout {
 			p.Text = strings.Clone(p.Text)
 		}
 		cloneParams(prev, &p)
-		c = s.layoutWithRunes(p, reuseRunes)
+		c = s.layoutWithRunes(p, reuseRunes, prev)
 		c.bytes = int32(layoutBytes(c))
 	}
 	c.layout.gen = uint32(s.gen)
@@ -1801,18 +1801,78 @@ func metricsOf(f *Font, style Style) lineMetrics {
 }
 
 func (s *System) layout(p Params) *cached {
-	return s.layoutWithRunes(p, nil)
+	return s.layoutWithRunes(p, nil, nil)
 }
 
-func (s *System) layoutWithRunes(p Params, runes []rune) *cached {
+func (s *System) layoutWithRunes(p Params, runes []rune, prev *Layout) *cached {
 	if runes == nil {
 		runes = []rune(p.Text)
 	}
 	c := &cached{layout: Layout{Params: p, Runes: runes}}
 	l := &c.layout
 	l.Lines = c.line[:0]
+	if runtime.GOOS == "windows" && prev != nil && prev.gen == uint32(s.gen) {
+		if keep := stableLines(prev, p, runes); keep > 0 {
+			l.Lines = make([]Line, keep, len(prev.Lines)+1)
+			copy(l.Lines, prev.Lines[:keep])
+			for i := range l.Lines {
+				l.Lines[i].caret = nil
+			}
+		}
+	}
 	s.populateLayout(l, p, runes, nil)
 	return c
+}
+
+// stableLines keeps whole lines before the last two in an appended
+// paragraph. Restart only at a word boundary or between Han characters.
+// Leave contextual scripts, multiple styles and paragraph-wide wrapping
+// to the normal full layout.
+func stableLines(prev *Layout, p Params, runes []rune) int {
+	q := prev.Params
+	if len(prev.Lines) < 5 || len(q.Text) >= len(p.Text) || p.Width <= 0 || p.NoWrap || p.RTL ||
+		p.MaxLines != 0 || p.Indent != 0 || p.Align != Start || p.Justify || p.Pretty ||
+		p.Balance || p.BreakAll || p.After != "" || !strings.HasPrefix(p.Text, q.Text) {
+		return 0
+	}
+	a, b := DecodeSpans(q.Spans), DecodeSpans(p.Spans)
+	if len(a) != 1 || len(b) != 1 || a[0].End != len(prev.Runes) ||
+		b[0].End != len(runes) || a[0].ObjectWidth != 0 || padded(a) {
+		return 0
+	}
+	a[0].End = b[0].End
+	q.Text, q.Spans = p.Text, p.Spans
+	if a[0] != b[0] || q != p {
+		return 0
+	}
+	han := func(r rune) bool { return r >= 0x4e00 && r <= 0x9fff }
+	// Mixed paragraphs have shorter shaping runs. Reserve reuse for
+	// long ones and restart inside a Han run to retain script context.
+	const minMixedRunes = 2048
+	var latin, chinese bool
+	for _, r := range runes {
+		switch {
+		case han(r), strings.ContainsRune("，。！？、：；", r):
+			chinese = true
+		case r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z':
+			latin = true
+		case r < ' ' || r > '~':
+			return 0
+		}
+		if latin && chinese && len(prev.Runes) < minMixedRunes {
+			return 0
+		}
+	}
+	for i := len(prev.Lines) - 2; i > 0; i-- {
+		at := prev.Lines[i].Start
+		if at <= 0 || at >= len(prev.Runes) || prev.Lines[i-1].End != at {
+			continue
+		}
+		if (!latin || !chinese) && runes[at-1] == ' ' || han(runes[at-1]) && han(runes[at]) {
+			return i
+		}
+	}
+	return 0
 }
 
 func (s *System) populateLayout(l *Layout, p Params, runes []rune, glyphBuf *[]Glyph) {
@@ -1832,7 +1892,12 @@ func (s *System) populateLayout(l *Layout, p Params, runes []rune, glyphBuf *[]G
 	// goesOn is set when the text's last line ends as wrapped before
 	// p.After.
 	goesOn := false
-	for start := 0; start <= len(runes); {
+	start := 0
+	if n := len(l.Lines); n > 0 {
+		last := l.Lines[n-1]
+		start, y = last.End, last.Y+last.Height
+	}
+	for start <= len(runes) {
 		end := start
 		for end < len(runes) && runes[end] != '\n' {
 			end++

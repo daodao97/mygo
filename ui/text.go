@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"strconv"
 	"sync/atomic"
 	"unsafe"
@@ -465,9 +466,9 @@ func (e *engine) shape(id nodeID, width float32) *text.Layout {
 		return e.shapeOwned(tc, &p, width, tsGen, ts.color, plain)
 	}
 	var prev *text.Layout
-	if !tc.owned && sameKey {
-		// The same text in the same font: its shaping is kept, only its
-		// lines break again.
+	if !tc.owned && (sameKey || runtime.GOOS == "windows" && tc.l != nil && len(tc.l.Lines) >= 5 && p.Spans != "" && len(p.Text) > len(tc.l.Params.Text)) {
+		// Reuse a previous layout when wrapping changes or a long
+		// styled paragraph grows.
 		prev = tc.l
 	}
 	l := e.text.LayoutFrom(prev, p)
