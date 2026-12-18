@@ -38,20 +38,24 @@ final class BiometricsPlugin: MyGoPlugin {
             return
         }
         let c = LAContext()
+        let purpose = (Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
            c.biometryType == .faceID,
-           Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") == nil {
+           purpose.isEmpty {
             reply(.failure(PluginFailure("MissingPurpose")))
             return
         }
         busy = true
         let reason = args["reason"] as? String ?? ""
         c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason.isEmpty ? " " : reason) { ok, error in
-            DispatchQueue.main.async { self.busy = false }
-            if ok {
-                reply(.success(nil))
-            } else {
-                reply(.failure(BiometricsPlugin.failure(error)))
+            DispatchQueue.main.async {
+                self.busy = false
+                if ok {
+                    reply(.success(nil))
+                } else {
+                    reply(.failure(BiometricsPlugin.failure(error)))
+                }
             }
         }
     }

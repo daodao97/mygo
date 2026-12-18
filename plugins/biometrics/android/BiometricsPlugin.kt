@@ -44,29 +44,37 @@ class BiometricsPlugin : MyGoPlugin {
         val activity = PluginHost.activity
         when {
             busy -> { reply.failure(PluginFailure("Busy")); return }
-            activity == null || activity.isFinishing || !activity.hasWindowFocus() -> { reply.failure(PluginFailure("Inactive")); return }
+            activity == null || activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus() -> { reply.failure(PluginFailure("Inactive")); return }
             !keyguard.isDeviceSecure -> { reply.failure(PluginFailure("PasscodeNotSet")); return }
         }
         busy = true
+        var finished = false
         val done = { f: PluginFailure? ->
-            busy = false
-            if (f == null) reply.success(null) else reply.failure(f)
+            if (!finished) {
+                finished = true
+                busy = false
+                if (f == null) reply.success(null) else reply.failure(f)
+            }
         }
-        val b = BiometricPrompt.Builder(activity)
-            .setTitle(args.optString("reason").ifEmpty { " " })
-        if (Build.VERSION.SDK_INT >= 30) {
-            b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-        } else if (Build.VERSION.SDK_INT >= 29) {
-            @Suppress("DEPRECATION")
-            b.setDeviceCredentialAllowed(true)
-        } else {
-            b.setNegativeButton(ctx.getString(android.R.string.cancel), ctx.mainExecutor) { _, _ -> done(PluginFailure("Canceled")) }
+        try {
+            val b = BiometricPrompt.Builder(activity)
+                .setTitle(args.optString("reason").ifEmpty { " " })
+            if (Build.VERSION.SDK_INT >= 30) {
+                b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                @Suppress("DEPRECATION")
+                b.setDeviceCredentialAllowed(true)
+            } else {
+                b.setNegativeButton(ctx.getString(android.R.string.cancel), ctx.mainExecutor) { _, _ -> done(PluginFailure("Canceled")) }
+            }
+            b.build().authenticate(CancellationSignal(), ctx.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = done(null)
+                override fun onAuthenticationError(code: Int, msg: CharSequence) = done(failure(code, msg.toString()))
+            })
+        } catch (e: Exception) {
+            done(PluginFailure("Exception", e.toString()))
         }
-        b.build().authenticate(CancellationSignal(), ctx.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = done(null)
-            override fun onAuthenticationError(code: Int, msg: CharSequence) = done(failure(code, msg.toString()))
-        })
     }
 
     @androidx.annotation.RequiresApi(28)
