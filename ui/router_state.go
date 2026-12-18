@@ -26,6 +26,7 @@ func (r *Router) MarshalJSON() ([]byte, error) {
 	if r == nil {
 		return []byte("null"), nil
 	}
+	r.track()
 	r.current()
 	s := routerSnapshot{Version: 1, Index: r.at, Entries: make([]string, len(r.entries))}
 	for i, e := range r.entries {
@@ -105,29 +106,44 @@ func (r *Router) restoreSharing(e *routeEntry, level, layout int) {
 		}
 		r.layouts[e.pages[level]] = layout
 	}
+	matches := func(n *routeEntry) bool {
+		if level > 0 && (len(n.pages) < level || n.pages[level-1] != e.pages[level-1]) {
+			return false
+		}
+		other := escapedPathOf(n.loc)
+		if layout < 0 {
+			return other == path
+		}
+		nparts := pathParts(other)
+		return layout <= len(nparts) && slices.Equal(parts[:layout], nparts[:layout])
+	}
+	// When matching query variants (layout < 0), adopt any authoritative
+	// already-built neighbor first so both directions receive the same page id.
+	if layout < 0 {
+	findBuilt:
+		for _, step := range []int{-1, 1} {
+			for i := at + step; i >= 0 && i < len(r.entries); i += step {
+				n := r.entries[i]
+				if !matches(n) {
+					break
+				}
+				if !n.restoring && len(n.pages) > level {
+					e.pages[level] = n.pages[level]
+					break findBuilt
+				}
+			}
+		}
+	}
 	for _, step := range []int{-1, 1} {
 		for i := at + step; i >= 0 && i < len(r.entries); i += step {
 			n := r.entries[i]
-			if level > 0 && (len(n.pages) < level || n.pages[level-1] != e.pages[level-1]) {
+			if !matches(n) {
 				break
 			}
-			other := escapedPathOf(n.loc)
-			if layout < 0 {
-				if other != path {
-					break
-				}
-			} else {
-				nparts := pathParts(other)
-				if layout > len(nparts) || !slices.Equal(parts[:layout], nparts[:layout]) {
-					break
-				}
-			}
 			if !n.restoring {
-				// Already-built state is authoritative. Query variants can
-				// adopt it; a distinct built layout must not be overwritten.
-				if layout < 0 && len(n.pages) > level {
-					e.pages[level] = n.pages[level]
-				} else if len(n.pages) <= level || n.pages[level] != e.pages[level] {
+				// Already-built state is authoritative; a distinct built layout
+				// must not be overwritten.
+				if len(n.pages) <= level || n.pages[level] != e.pages[level] {
 					break
 				}
 				continue

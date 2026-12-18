@@ -338,3 +338,255 @@ func TestRouterDisabledEdgeSwipeDoesNotTransition(t *testing.T) {
 		t.Fatal("disabling swipe blocked the back key")
 	}
 }
+
+func TestRouterTransitioningReactiveAndFade(t *testing.T) {
+	r := NewRouter("/notes")
+	r.Transition = PageSlide
+	var seen []bool
+	tt := NewTester(func() {
+		// Binding before Router.View must still see transitions start and settle.
+		Watch(r.Transitioning, func(v, _ bool) {
+			seen = append(seen, v)
+		})
+		Button("Next").Disabled(r.Transitioning)
+		r.View(func(rt *Route) {
+			switch {
+			case rt.Match("/notes"):
+				Text("All notes")
+			case rt.Match("/notes/{id}"):
+				Text("Note " + rt.Param("id"))
+			case rt.Match("/settings"):
+				Text("Settings")
+			}
+		})
+	}, 400, 300)
+	defer tt.Close()
+
+	if r.Transitioning() {
+		t.Fatal("idle router reported transitioning")
+	}
+	seen = nil
+
+	// Slide transition: starts true, settles false.
+	r.Push("/notes/1")
+	tt.Frame()
+	if !r.Transitioning() {
+		t.Fatal("slide push did not report transitioning")
+	}
+	if !slices.Equal(seen, []bool{true}) {
+		t.Fatalf("slide push reactive updates = %v, want [true]", seen)
+	}
+	tt.Advance(time.Second)
+	if r.Transitioning() {
+		t.Fatal("settled slide still reported transitioning")
+	}
+	if !slices.Equal(seen, []bool{true, false}) {
+		t.Fatalf("settled slide reactive updates = %v, want [true false]", seen)
+	}
+
+	// Fade transition (PageFade): starts true, settles false.
+	seen = nil
+	r.Transition = PageFade
+	r.Push("/settings")
+	tt.Frame()
+	if !r.Transitioning() {
+		t.Fatal("fade push did not report transitioning")
+	}
+	if !slices.Equal(seen, []bool{true}) {
+		t.Fatalf("fade push reactive updates = %v, want [true]", seen)
+	}
+	tt.Advance(time.Second)
+	if r.Transitioning() {
+		t.Fatal("settled fade still reported transitioning")
+	}
+	if !slices.Equal(seen, []bool{true, false}) {
+		t.Fatalf("settled fade reactive updates = %v, want [true false]", seen)
+	}
+
+	// Back gesture cancel: starts true on BeginBack, settles false after Cancel.
+	seen = nil
+	r.Transition = PageSlide
+	g := r.BeginBack()
+	g.Update(0.3)
+	tt.Frame()
+	if !r.Transitioning() {
+		t.Fatal("back gesture did not report transitioning")
+	}
+	if !slices.Equal(seen, []bool{true}) {
+		t.Fatalf("back gesture start reactive updates = %v, want [true]", seen)
+	}
+	g.Cancel()
+	tt.Advance(time.Second)
+	if r.Transitioning() {
+		t.Fatal("cancelled back gesture still reported transitioning")
+	}
+	if !slices.Equal(seen, []bool{true, false}) {
+		t.Fatalf("cancelled back gesture reactive updates = %v, want [true false]", seen)
+	}
+
+	// Back gesture finish: stays true seamlessly through slide, then false.
+	seen = nil
+	g = r.BeginBack()
+	g.Update(0.6)
+	tt.Frame()
+	g.Finish()
+	tt.Frame()
+	if !r.Transitioning() {
+		t.Fatal("committed back gesture did not stay transitioning")
+	}
+	tt.Advance(time.Second)
+	if r.Transitioning() {
+		t.Fatal("finished back gesture still reported transitioning")
+	}
+	if !slices.Equal(seen, []bool{true, false}) {
+		t.Fatalf("finished back gesture reactive updates = %v, want [true false]", seen)
+	}
+}
+
+func TestRouterMarshalJSONReactive(t *testing.T) {
+	r := NewRouter("/a")
+	var snapshots []string
+	tt := NewTester(func() {
+		Watch(func() string {
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Error(err)
+			}
+			return string(b)
+		}, func(s, _ string) {
+			snapshots = append(snapshots, s)
+		})
+		r.View(func(rt *Route) { Text(rt.Path()) })
+	}, 200, 120)
+	defer tt.Close()
+
+	r.Push("/b")
+	tt.Frame()
+	r.Back()
+	tt.Frame()
+	if len(snapshots) != 3 {
+		t.Fatalf("expected 3 reactive JSON snapshots (initial, push, back), got %d: %v", len(snapshots), snapshots)
+	}
+}
+
+func TestRestoredRouterSwipeBackPreservesSharedLayouts(t *testing.T) {
+	var r Router
+	if err := json.Unmarshal([]byte(`{"version":1,"entries":["/list/group/a","/list/group/b","/other"],"index":2}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	r.Transition = PageSlide
+	outerSigs := map[uint64]*Signal[string]{}
+	innerSigs := map[uint64]*Signal[string]{}
+	tt := NewTester(func() {
+		r.View(func(p *Route) {
+			if !p.Match("/list/{rest...}") {
+				Text("Other")
+				return
+			}
+			outer := NewSignal("outer")
+			outerSigs[p.page.id] = outer
+			TextInput(outer).Label("Outer").Style(style.Width(250))
+			p.View(func(p *Route) {
+				if !p.Match("/group/{rest...}") {
+					Text("Section")
+					return
+				}
+				inner := NewSignal("inner")
+				innerSigs[p.page.id] = inner
+				TextInput(inner).Label("Inner").Style(style.Width(250))
+				p.View(func(p *Route) { Text(p.Path()) })
+			})
+		})
+	}, 375, 480)
+	defer tt.Close()
+
+	g := r.BeginBack()
+	g.Update(0.6)
+	tt.Frame()
+	g.Finish()
+	tt.Advance(time.Second)
+
+	if err := tt.Click("Outer"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(" edited")
+	if err := tt.Click("Inner"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(" edited")
+	wantOuter := outerSigs[r.current().pages[0]].Peek()
+	wantInner := innerSigs[r.current().pages[1]].Peek()
+
+	r.Back()
+	tt.Advance(time.Second)
+	if got := outerSigs[r.current().pages[0]].Peek(); got != wantOuter {
+		t.Fatalf("outer layout lost after swipe-back restore: got %q, want %q", got, wantOuter)
+	}
+	if got := innerSigs[r.current().pages[1]].Peek(); got != wantInner {
+		t.Fatalf("inner layout lost after swipe-back restore: got %q, want %q", got, wantInner)
+	}
+}
+
+func TestRestoredRouterCachedLayoutAndRightBuiltQueryVariant(t *testing.T) {
+	t.Run("cached-outer-layout", func(t *testing.T) {
+		var r Router
+		if err := json.Unmarshal([]byte(`{"version":1,"entries":["/list/other/a","/list/group/b","/list/group/c","/away"],"index":0}`), &r); err != nil {
+			t.Fatal(err)
+		}
+		r.Transition = PageNone
+		innerSigs := map[uint64]*Signal[string]{}
+		tt := NewTester(func() {
+			r.View(func(p *Route) {
+				if !p.Match("/list/{rest...}") {
+					Text("Away")
+					return
+				}
+				p.View(func(p *Route) {
+					if !p.Match("/group/{rest...}") {
+						Text("Other section")
+						return
+					}
+					inner := NewSignal("inner")
+					innerSigs[p.page.id] = inner
+					TextInput(inner).Label("Inner").Style(style.Width(250))
+					p.View(func(p *Route) { Text(p.Path()) })
+				})
+			})
+		}, 375, 480)
+		defer tt.Close()
+
+		// Visit /away so the outer /list layout is cached while inactive.
+		r.Go(3)
+		tt.Frame()
+		// Return into /list/group/b, re-activating the cached outer layout.
+		r.Go(-2)
+		tt.Frame()
+		if err := tt.Click("Inner"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(" edited")
+		want := innerSigs[r.current().pages[1]].Peek()
+		r.Forward()
+		tt.Frame()
+		if got := innerSigs[r.current().pages[1]].Peek(); got != want {
+			t.Fatalf("inner layout not shared after cached outer layout reactivation: got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("right-built-query-variant", func(t *testing.T) {
+		r := &Router{
+			pages: 20,
+			entries: []*routeEntry{
+				{loc: "/list/a?q=1", pages: []uint64{10}, restoring: true},
+				{loc: "/list/a?q=2", pages: []uint64{10}, restoring: true},
+				{loc: "/list/a?q=3", pages: []uint64{10, 20}, restoring: false},
+			},
+			at: 1,
+		}
+		id := r.pageAt(r.entries[1], 1)
+		if id != 20 || len(r.entries[0].pages) < 2 || r.entries[0].pages[1] != 20 {
+			t.Fatalf("left restoring neighbor diverged from right built query variant: got pages %v, %v, %v",
+				r.entries[0].pages, r.entries[1].pages, r.entries[2].pages)
+		}
+	})
+}

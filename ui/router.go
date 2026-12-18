@@ -140,6 +140,8 @@ type Router struct {
 	stacked, stackMoves bool
 	// popChanged wakes the stack when a page adds or removes a PreventPop binding.
 	popChanged *reactive.Signal[struct{}]
+	// moving tracks Transitioning lazily once read.
+	moving *reactive.Signal[bool]
 	// step is the way the latest page change went in the history, which
 	// PageSlide slides by. Push, Forward, ReplaceForward and Reset go
 	// forward (above 0), Back goes back (below 0) and Replace stays at 0.
@@ -585,16 +587,30 @@ func (r *Router) History() []string {
 	return h
 }
 
-// Transitioning reports whether any view of the router has an outgoing page
-// transition or back gesture in progress.
+// Transitioning reports whether any view of the router has a page
+// transition or back gesture in progress. It is read as a signal is:
+// a binding reading it follows transitions and gestures as they start
+// and end.
 func (r *Router) Transitioning() bool {
-	r.track()
+	if r.moving == nil {
+		r.moving = reactive.NewSignal(r.isTransitioning()).OwnedWrite()
+	}
+	return r.moving.Get()
+}
+
+func (r *Router) isTransitioning() bool {
 	for _, v := range r.views {
-		if v.moving[0] != nil || v.peek != nil {
+		if v.moving != [2]*routePage{} || v.peek != nil {
 			return true
 		}
 	}
 	return false
+}
+
+func (r *Router) syncTransitioning() {
+	if r.moving != nil {
+		r.moving.Set(r.isTransitioning())
+	}
 }
 
 // browserHistoryStore is the browser tab's history, which the first router
@@ -718,6 +734,7 @@ type Route struct {
 	router *Router
 	page   *routePage
 	view   *routeView
+	entry  *routeEntry
 	level  int
 	// segments are the parts of the path, unescaped, from part offset of
 	// the whole path for the pages of a Route.View. params are what the
@@ -1030,8 +1047,8 @@ func (r *Route) View(fn func(r *Route)) Element {
 		rt.layouts = map[uint64]int{}
 	}
 	rt.layouts[r.page.id] = r.offset + r.rest
-	if cur := rt.current(); cur.restoring {
-		rt.restoreSharing(cur, r.level, r.offset+r.rest)
+	if r.entry != nil && r.entry.restoring {
+		rt.restoreSharing(r.entry, r.level, r.offset+r.rest)
 	}
 	box := Column().baseStyle(pageStyle())
 	newRouteView(c, rt, box, r, fn)
@@ -1088,6 +1105,9 @@ func (v *routeView) showPage(parentActive bool) {
 	if pg := v.pages[id]; pg != nil && id == v.shown {
 		pg.active.Set(true)
 		pg.loc.Set(cur.loc)
+		if _, isLayout := r.layouts[id]; !isLayout {
+			cur.restoring = false
+		}
 		if v.unpeek != nil && (v.peek == nil || r.at == 0 || v.peek.entry != r.entries[r.at-1]) {
 			v.unpeek(true)
 		}
@@ -1113,7 +1133,7 @@ func (v *routeView) showPage(parentActive bool) {
 		}
 		v.unpeek(swiped < 0)
 	}
-	v.done()
+	v.clearTransition()
 	from := ""
 	if old != nil {
 		from = old.loc.Peek()
@@ -1122,6 +1142,9 @@ func (v *routeView) showPage(parentActive bool) {
 		v.deactivate(old)
 	}
 	pg := v.show(id, cur, true)
+	if _, isLayout := r.layouts[id]; !isLayout {
+		cur.restoring = false
+	}
 	if old != nil && !v.transition(old, pg, from, cur.loc, swiped) {
 		old.hide()
 		if swiped >= 0 {
@@ -1133,6 +1156,7 @@ func (v *routeView) showPage(parentActive bool) {
 			v.stage.baseStyle(pageStyle())
 		}
 	}
+	r.syncTransitioning()
 	v.shown = id
 	v.keep()
 	if old == nil {
@@ -1193,7 +1217,7 @@ func (v *routeView) make(id uint64, cur *routeEntry, active bool) *routePage {
 		loc:    reactive.NewSignal(cur.loc).OwnedWrite(),
 		title:  reactive.NewSignal("").OwnedWrite(),
 		active: reactive.NewSignal(active).OwnedWrite()}
-	route := &Route{router: r, page: pg, view: v, level: v.level, rest: -1}
+	route := &Route{router: r, page: pg, view: v, entry: cur, level: v.level, rest: -1}
 	if p := v.parent; p != nil {
 		route.offset = p.offset + p.rest
 		route.base = append(slices.Clip(p.base), p.params...)
@@ -1217,7 +1241,6 @@ func (v *routeView) make(id uint64, cur *routeEntry, active bool) *routePage {
 				pg.el = Column().baseStyle(pageStyle()).TabStop(false).FocusRing(false)
 				pg.el.Label(pg.title).OnKey(func(k KeyEvent) bool { return v.tab(pg, k) })
 				pg.el.Children(func() { v.fn(route) })
-				cur.restoring = false
 			})
 		})
 	})
@@ -1397,6 +1420,11 @@ func (v *routeView) slide() (upper, lower cstyle, at func(cstyle, float32) cstyl
 // done ends the transition going on, if any: the page going away hides,
 // and the one shown stands in the stage as it did before.
 func (v *routeView) done() {
+	v.clearTransition()
+	v.r.syncTransitioning()
+}
+
+func (v *routeView) clearTransition() {
 	if v.watch != nil {
 		v.watch.Stop()
 		v.watch = nil
