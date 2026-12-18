@@ -817,3 +817,30 @@ func TestTableResizeTouchInDraggable(t *testing.T) {
 		t.Errorf("Kind %v, row %v, want 130 and the row still", w, off.Peek())
 	}
 }
+
+func TestTableFlexColumnsWithUnequalMinWidths(t *testing.T) {
+	cols := []TableColumn{
+		{ID: "name", Title: "Name", Width: 112, Fixed: true, Frozen: true},
+		{ID: "cpu", Title: "CPU", MinWidth: 68, Align: style.End},
+		{ID: "memory", Title: "Memory", MinWidth: 92, Align: style.End},
+		{ID: "network", Title: "Network", MinWidth: 92, Align: style.End},
+	}
+	tt, _ := tableOf(cols, []string{"App"}, 376, nil)
+	for _, want := range []struct {
+		title string
+		minW  float32
+	}{
+		{"Name", 112},
+		{"CPU", 68},
+		{"Memory", 92},
+		{"Network", 92},
+	} {
+		r, ok := tt.Find(want.title)
+		if !ok {
+			t.Fatalf("missing column header %q", want.title)
+		}
+		if r.W < want.minW {
+			t.Errorf("header %q width = %v, want >= %v (rect=%+v)", want.title, r.W, want.minW, r)
+		}
+	}
+}
