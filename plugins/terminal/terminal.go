@@ -151,6 +151,10 @@ type Options struct {
 	// OptionAsAlt makes Option on macOS the Alt key of programs (Meta),
 	// rather than the key that types accented letters and symbols.
 	OptionAsAlt bool
+	// AdaptiveColors keeps neutral RGB/extended-palette panels and text
+	// readable when a program caches its startup palette across theme changes.
+	// Normal ANSI background colors and colored panels retain their colors.
+	AdaptiveColors bool
 	// CopyOnSelect copies what the pointer selects as the selection
 	// ends, and what Select All selects: CopyOnSelectClipboard to the
 	// clipboard, as Ghostty's copy-on-select = clipboard. On Linux the
@@ -1238,6 +1242,18 @@ func (t *Terminal) Text() string {
 		return ""
 	}
 	return t.term.Text()
+}
+
+// SetAdaptiveColors changes rendering without altering the terminal's cells
+// or selection.
+func (t *Terminal) SetAdaptiveColors(adaptive bool) {
+	t.mu.Lock()
+	changed := t.opts.AdaptiveColors != adaptive
+	t.opts.AdaptiveColors = adaptive
+	t.mu.Unlock()
+	if changed {
+		t.redraw()
+	}
 }
 
 // Resize sets the size of the screen in cells, for a terminal no view

@@ -279,8 +279,11 @@ type view struct {
 	ox, oy                 int
 	cols, rows             int
 
-	colors    vt.Colors
-	contrast  float32 // Options.MinimumContrast, as of the last refresh
+	colors             vt.Colors
+	contrast           float32 // Options.MinimumContrast, as of the last refresh
+	adaptiveColors     bool
+	contrastCache      map[contrastPair]style.Color
+	oppositeBackground style.Color
 	cursor    vt.Cursor
 	scrollbar vt.Scrollbar
 	// barStyle is how the scroll bar looks, the theme's as of the last
@@ -555,6 +558,26 @@ func (v *view) refresh() {
 		theme = defaultTheme(v.dark)
 	}
 	themeChanged := v.theme != theme
+	if themeChanged && v.theme != nil {
+		prev := v.theme.Background
+		if prev != (style.Color{}) {
+			v.oppositeBackground = prev
+		} else {
+			v.oppositeBackground = color(v.colors.Background)
+		}
+	}
+	if v.oppositeBackground == (style.Color{}) {
+		if v.dark {
+			v.oppositeBackground = style.RGB(255, 255, 255)
+		} else {
+			v.oppositeBackground = style.RGB(30, 30, 30)
+		}
+	}
+	if adaptive := t.opts.AdaptiveColors; adaptive != v.adaptiveColors {
+		v.adaptiveColors = adaptive
+		clear(v.contrastCache)
+		themeChanged = true
+	}
 	v.theme = theme
 	if t.term == nil {
 		v.release()

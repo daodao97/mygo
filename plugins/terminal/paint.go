@@ -288,6 +288,9 @@ func (v *view) resolve(s vt.Style) resolved {
 	var r resolved
 	r.fg, _ = col(s.FG, v.colors.Foreground)
 	r.bg, r.hasBg = col(s.BG, v.colors.Background)
+	if r.hasBg && (s.BG.Kind == 2 || s.BG.Kind == 1 && s.BG.Index >= 16) {
+		r.bg = v.adaptiveBackground(r.bg)
+	}
 	r.ul, r.hasUl = col(s.UnderlineColor, v.colors.Foreground)
 	if s.Inverse {
 		r.fg, r.bg, r.hasBg, r.inverse = r.bg, r.fg, true, true
@@ -299,6 +302,7 @@ func (v *view) resolve(s vt.Style) resolved {
 	if s.Faint {
 		r.fg, r.shapeFg = r.fg.Alpha(0.5), r.shapeFg.Alpha(0.5)
 	}
+	r.fg = v.readableForeground(r.fg, r.bg)
 	if s.Bold {
 		r.variant |= 1
 	}
@@ -417,6 +421,9 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cells []vt.Cell, col
 				bg = v.colors.Palette[c.Background.R]
 			}
 			st.bg, st.hasBg = color(bg), true
+			if !c.Palette || c.Background.R >= 16 {
+				st.bg = v.adaptiveBackground(st.bg)
+			}
 		}
 		if !st.hasBg || st.bg == def.bg {
 			line.filled = false
