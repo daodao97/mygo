@@ -3,6 +3,7 @@ package text
 import (
 	"image"
 	"math"
+	"slices"
 	"unsafe"
 
 	"github.com/egoist/mygo/internal/scene"
@@ -128,6 +129,7 @@ type atlasEntry struct {
 func (s *System) BeginFrame() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.clearRetryGlyphs()
 	s.MaskAtlas.ResetTransient()
 	clear(s.transient)
 	s.forgetLeftOut()
@@ -371,7 +373,7 @@ func (s *System) glyphMiss(fe *glyphFastEntry, key glyphKey, scale float32, q, n
 		case key.shadow > 0:
 			g = derive(s, key.font, key.id, scale, float32(q)/float32(n), key.shade, hint, float32(key.shadow-1)/16)
 		default:
-			g = s.rasterize(key.font, key.id, scale, float32(q)/float32(n), key.shade, key.subpixel, hint)
+			g = s.rasterize(key, scale, float32(q)/float32(n), hint)
 		}
 		e = &atlasEntry{g, s.frame}
 		if s.failed == failed { // not left out of a full atlas
@@ -567,14 +569,37 @@ func (s *System) engineGlyph(f *Font, id uint32, scale, dx float32, shade Shade,
 	return s.engine().glyph(f, id, scale, dx, shade, subpixel)
 }
 
-func (s *System) rasterize(f *Font, id uint32, scale, dx float32, shade Shade, subpixel, hint bool) GlyphImage {
-	b := s.engineGlyph(f, id, scale, dx, shade, subpixel, hint)
+func (s *System) clearRetryGlyphs() {
+	s.retryGlyphs = nil
+	s.retryBytes = 0
+}
+
+func (s *System) rasterize(key glyphKey, scale, dx float32, hint bool) GlyphImage {
+	var b bitmap
+	var cached bool
+	if s.rooms != 0 {
+		b, cached = s.retryGlyphs[key]
+	}
+	if !cached {
+		b = s.engineGlyph(key.font, key.id, scale, dx, key.shade, key.subpixel, hint)
+	}
 	if b.w <= 0 || b.h <= 0 || b.w > 2048 || b.h > 2048 {
 		return GlyphImage{}
 	}
 	inColor := b.color || b.subpixel
 	x, y, ok := s.alloc(inColor, b.w, b.h)
 	if !ok {
+		// The next paint needs the same pixels, but the engine may
+		// reuse them on its next call. Bound both the copies and the
+		// number of keys, even for a frame that never fits.
+		if !cached && len(s.retryGlyphs) < 1024 && len(b.pix) <= 512<<10-s.retryBytes {
+			if s.retryGlyphs == nil {
+				s.retryGlyphs = make(map[glyphKey]bitmap)
+			}
+			b.pix = slices.Clone(b.pix)
+			s.retryGlyphs[key] = b
+			s.retryBytes += len(b.pix)
+		}
 		return GlyphImage{}
 	}
 	if inColor {
@@ -582,7 +607,7 @@ func (s *System) rasterize(f *Font, id uint32, scale, dx float32, shade Shade, s
 	} else {
 		s.MaskAtlas.Put(x, y, b.w, b.h, b.pix, b.w)
 	}
-	return GlyphImage{OK: true, Colored: b.color, Subpixel: b.subpixel, Thin: f.thin && !b.color,
+	return GlyphImage{OK: true, Colored: b.color, Subpixel: b.subpixel, Thin: key.font.thin && !b.color,
 		X: uint16(x), Y: uint16(y), W: uint16(b.w), H: uint16(b.h), Left: float32(b.left), Top: float32(b.top)}
 }
 
