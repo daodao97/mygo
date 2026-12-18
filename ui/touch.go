@@ -109,9 +109,10 @@ type touchExt struct {
 	onLongPress func()
 	// drags is the way its OnPointer follows a finger (DragAxis);
 	// onPinch hears two fingers pinch (OnPinch).
-	drags        panAxes
-	alwaysBounce bool
-	onPinch      func(Pinch)
+	drags           panAxes
+	alwaysBounce    bool
+	keyboardDismiss bool
+	onPinch         func(Pinch)
 	// refreshing and onRefresh are a pull to refresh's (PullToRefresh).
 	refreshing *Signal[bool]
 	onRefresh  func()
@@ -161,6 +162,15 @@ func (el Element) OnLongPress(fn func()) Element {
 func (el Element) AlwaysBounce() Element {
 	if id := el.node(); id != 0 && overscrollKind != overscrollNone {
 		el.c.e.touchOf(id).alwaysBounce = true
+	}
+	return el
+}
+
+// KeyboardDismiss clears focus and dismisses the software keyboard when a
+// finger begins panning inside the element.
+func (el Element) KeyboardDismiss() Element {
+	if id := el.node(); id != 0 {
+		el.c.e.touchOf(id).keyboardDismiss = true
 	}
 	return el
 }
@@ -558,6 +568,7 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 				f.cancelPress()
 			}
 			t.target, t.axes = f.panTarget(t.x0, t.y0, axis)
+			f.dismissKeyboardOnPan(t.x0, t.y0)
 			// From where it went down, past the slop: the content does
 			// not jump.
 			t.lx, t.ly = x, y
@@ -795,6 +806,16 @@ func (f *fingers) scrollsAlong(id nodeID) (v, h bool) {
 	v = sy && (xe.contentH > n.h+0.5 || pull)
 	h = sx && (xe.contentW > n.w+0.5 || bounce)
 	return v, h
+}
+
+func (f *fingers) dismissKeyboardOnPan(x, y float32) {
+	e := f.e
+	for id := e.deepHit(Point{x, y}); id != 0; id = e.n(id).parent {
+		if xe := e.ext[id]; xe != nil && xe.touch != nil && xe.touch.keyboardDismiss {
+			e.ctx.Blur()
+			return
+		}
+	}
 }
 
 // pressNow presses where a finger waited.
