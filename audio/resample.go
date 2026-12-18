@@ -253,17 +253,40 @@ func (v *voice) sampleInter(step, scale float64, reach int) (l, r float32) {
 	if interReach*scale <= maxReach {
 		t := interTable()
 		dx := interRes / scale
-		for j := range n {
-			x := math.Abs(d0+float64(j)) * dx
+		// Walk both halves from the center out. Each pair uses two
+		// different weights, one on either side of the current position.
+		lLo, lHi := xl[:reach], xl[reach:][:reach]
+		rLo, rHi := xr[:reach], xr[reach:][:reach]
+		weight := func(x float64) float32 {
 			i := int(x)
 			e := t[i]
-			h := e[0] + float32(x-float64(i))*e[1]
-			sum += float64(h)
-			l += h * xl[j]
-			if !v.mono {
-				r += h * xr[j]
+			return e[0] + float32(x-float64(i))*e[1]
+		}
+		xLo, xHi := v.phase*dx, (1-v.phase)*dx
+		var l1, r1 float32
+		if v.mono {
+			for i := range lLo {
+				hLo, hHi := weight(xLo), weight(xHi)
+				sum += float64(hLo) + float64(hHi)
+				l += hLo * lLo[len(lLo)-1-i]
+				l1 += hHi * lHi[i]
+				xLo += dx
+				xHi += dx
+			}
+		} else {
+			for i := range lLo {
+				hLo, hHi := weight(xLo), weight(xHi)
+				sum += float64(hLo) + float64(hHi)
+				l += hLo * lLo[len(lLo)-1-i]
+				l1 += hHi * lHi[i]
+				r += hLo * rLo[len(lLo)-1-i]
+				r1 += hHi * rHi[i]
+				xLo += dx
+				xHi += dx
 			}
 		}
+		l += l1
+		r += r1
 	} else {
 		// The window is capped at maxReach. Rotate the sine by one
 		// source frame per tap at the adjusted cutoff.
